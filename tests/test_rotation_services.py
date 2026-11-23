@@ -165,5 +165,5 @@ class TestRotationServices:
             name="Other device",
         )
 
-        with pytest.raises(ServiceValidationError, match="does not belong"):
+        with pytest.raises(ServiceValidationError, match="not a GeekMagic display"):
             await call_service(hass, ADD_VIEW, device.id, "Office")

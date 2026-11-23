@@ -105,8 +105,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                             )
 
     hass.services.async_register(DOMAIN, "notify", async_handle_notify)
-
-    # Register rotation view services
     async_register_services(hass)
 
     _LOGGER.info("GeekMagic domain setup complete")
@@ -302,6 +300,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Remove coordinator
     if unload_ok and entry.entry_id in hass.data.get(DOMAIN, {}):
+        hass.data[DOMAIN][entry.entry_id].cancel_hold()
         del hass.data[DOMAIN][entry.entry_id]
         _LOGGER.debug("GeekMagic integration unloaded for %s", host)
 
