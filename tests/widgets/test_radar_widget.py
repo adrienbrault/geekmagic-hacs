@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import re
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -14,7 +15,7 @@ from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.hero_simple import HeroSimpleLayout
 from custom_components.geekmagic.renderer import Renderer
-from custom_components.geekmagic.view import render_still
+from custom_components.geekmagic.view import _radar_cell, render_animated, render_still
 from custom_components.geekmagic.widgets import RadarWidget, WidgetConfig, build_widget
 from custom_components.geekmagic.widgets.radar import LOOP_SECONDS, tick_windows
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
@@ -45,7 +46,7 @@ def _ctx(width: int, height: int) -> CellContext:
 
 
 def _render(widget, snapshot, width=240, height=240, *, now=NOW, entities=None) -> str:
-    cell = snapshot.for_cell(width, height) if snapshot is not None else None
+    cell = _radar_cell(snapshot, (0, 0, width, height), widget) if snapshot is not None else None
     state = WidgetState(radar=cell, now=now, entities=entities or {})
     return widget.render_html(_ctx(width, height), state)
 
@@ -56,7 +57,11 @@ def _render(widget, snapshot, width=240, height=240, *, now=NOW, entities=None) 
 def test_defaults():
     widget = _widget()
     assert widget.zoom == 7
-    assert widget.frame_count == 7
+    assert widget.source == "librewxr"
+    assert widget.map_style == "dark"
+    assert widget.history_seconds == 7200
+    assert widget.frame_count == 13
+    assert widget.smooth
     assert widget.is_animated()
     assert widget.animation_seconds() == LOOP_SECONDS
     assert widget.location is None
@@ -73,7 +78,8 @@ def test_options():
         forecast_entity="sensor.next_rain",
     )
     assert widget.zoom == 5
-    assert widget.frame_count == 4
+    assert widget.history_seconds == 3600  # the pre-2.0 "period" option
+    assert widget.frame_count == 7
     assert not widget.is_animated()
     assert widget.animation_seconds() is None
     assert widget.location == (50.0, 8.5)
@@ -103,7 +109,11 @@ def test_garbage_options_build():
     )
     assert isinstance(widget, RadarWidget)
     assert widget.zoom == 7
-    assert widget.frame_count == 7
+    assert widget.source == "librewxr"
+    assert widget.map_style == "dark"
+    assert widget.history_seconds == 7200
+    assert widget.frame_count == 13
+    assert widget.smooth
 
 
 # --- placeholder ------------------------------------------------------------------
@@ -127,17 +137,48 @@ def test_tick_windows():
     windows, hold = tick_windows(4, 28)
     assert hold == 10
     assert [end for _, end in windows] == [15.5, 21.5, 27.5]
+    # Smooth: one tick per moment after the newest frame's hold
+    windows, hold = tick_windows(19, 28, older_ticks=18)
+    assert hold == 10
+    assert windows[0] == (9.5, 10.5)
+    assert windows[-1] == (26.5, 27.5)
+
+
+def test_frame_times():
+    times = tuple(1000 + 600 * k for k in range(13))
+    newest = times[-1]
+    smooth = _widget().frame_times(times)
+    assert len(smooth) == 19
+    assert smooth[0] == times[0]
+    assert smooth[-1] == newest
+    steps = [b - a for a, b in itertools.pairwise(smooth)]
+    assert all(390 <= step <= 410 for step in steps)  # 7200 s over 18 steps
+    stepped = _widget(smooth=False).frame_times(times)
+    assert stepped == tuple(newest - 1200 * k for k in range(6, -1, -1))
+    assert _widget(history="1 hour", smooth=False).frame_times(times) == tuple(
+        newest - 1200 * k for k in range(3, -1, -1)
+    )
+    assert _widget(animate=False).frame_times(times) == (newest,)
+    assert _widget().frame_times((newest,)) == (newest,)
+    assert _widget().frame_times(()) == ()
 
 
 def _keyframes(html: str) -> dict[str, str]:
     return dict(re.findall(r"@keyframes (\w+)\{(.*?\})\}", html))
 
 
-@pytest.mark.parametrize("period", ["1 hour", "2 hours"])
-def test_newest_frame_shows_first_and_edges_avoid_ticks(snapshot, period):
-    html = _render(_widget(period=period), snapshot)
+@pytest.mark.parametrize(
+    ("options", "count"),
+    [
+        ({"history": "1 hour", "smooth": False}, 4),
+        ({"history": "2 hours", "smooth": False}, 7),
+        ({"history": "1 hour"}, 19),
+        ({}, 19),
+    ],
+)
+def test_newest_frame_shows_first_and_edges_avoid_ticks(snapshot, options, count):
+    html = _render(_widget(**options), snapshot)
     frames = _keyframes(html)
-    count = 4 if period == "1 hour" else 7
     assert len(frames) == count
     newest = frames[f"rf{count - 1}"]
     assert newest.startswith("0%,")
@@ -156,8 +197,9 @@ def test_newest_frame_shows_first_and_edges_avoid_ticks(snapshot, period):
             assert body.startswith("0%,") and body.split("{", 1)[1].startswith("opacity:0")
 
 
-def test_exactly_one_frame_visible_on_every_tick(snapshot):
-    html = _render(_widget(), snapshot)
+@pytest.mark.parametrize(("smooth", "newest"), [(True, "rf18"), (False, "rf6")])
+def test_exactly_one_frame_visible_on_every_tick(snapshot, smooth, newest):
+    html = _render(_widget(smooth=smooth), snapshot)
     frames = _keyframes(html)
     ticks = frame_timing(LOOP_SECONDS).frame_count
 
@@ -172,7 +214,7 @@ def test_exactly_one_frame_visible_on_every_tick(snapshot):
         pct = tick / ticks * 100
         shown = [name for name, body in frames.items() if visible(body, pct)]
         assert len(shown) == 1, (tick, shown)
-    assert [name for name, body in frames.items() if visible(body, 0.0)] == ["rf6"]
+    assert [name for name, body in frames.items() if visible(body, 0.0)] == [newest]
 
 
 def test_still_shows_only_the_newest_frame(snapshot):
@@ -217,9 +259,25 @@ def test_cell_size_rules(snapshot, size, capsule, timeline, labels):
     assert "background:var(--error)" in html  # home marker, always
     assert ("08:20" in html) is capsule
     assert ('background:rgba(0,0,0,0.55)">' in html) is timeline
-    assert ("RainViewer" in html) is labels
+    assert ("LibreWXR · Esri" in html) is labels
     images = html.count("<img")
-    assert images == 1 + 7 + (1 if labels else 0)
+    assert images == 1 + 19 + (1 if labels else 0)
+
+
+@pytest.mark.parametrize(
+    ("options", "credit"),
+    [
+        ({}, "LibreWXR · Esri"),
+        ({"source": "RainViewer"}, "RainViewer · Esri"),
+        ({"map_style": "Satellite"}, "LibreWXR · Esri"),
+        ({"map_style": "Streets"}, "LibreWXR · © OpenStreetMap"),
+    ],
+)
+def test_attribution_names_the_source_and_map(snapshot, options, credit):
+    widget = _widget(**options)
+    assert credit in _render(widget, snapshot)
+    assert widget.source in {"librewxr", "rainviewer"}
+    assert widget.map_style in {"dark", "satellite", "streets"}
 
 
 def test_next_hour_segments(snapshot):
@@ -252,8 +310,9 @@ def _states(layout, snapshot):
     for slot in layout.slots:
         if slot.widget is None:
             continue
-        x1, y1, x2, y2 = slot.rect
-        states[slot.index] = WidgetState(radar=snapshot.for_cell(x2 - x1, y2 - y1), now=NOW)
+        states[slot.index] = WidgetState(
+            radar=_radar_cell(snapshot, slot.rect, slot.widget), now=NOW
+        )
     return states
 
 
@@ -272,24 +331,34 @@ def test_still_render_is_the_first_animation_frame(snapshot):
     assert frames[10].tobytes() != frames[0].tobytes()
 
 
-@pytest.mark.parametrize("layout_class", [FullscreenLayout, HeroSimpleLayout])
-def test_heavy_rain_gif_fits_the_upload_budget(heavy, layout_class):
+@pytest.mark.parametrize(
+    ("layout_class", "smooth", "share"),
+    [
+        (FullscreenLayout, True, 0.8),
+        (HeroSimpleLayout, True, 0.8),
+        (FullscreenLayout, False, 0.5),
+        (HeroSimpleLayout, False, 0.5),
+    ],
+)
+def test_heavy_rain_gif_fits_the_upload_budget(heavy, layout_class, smooth, share):
+    # Smooth motion changes most pixels on every tick: it costs far more
+    # than stepped frames, but stays within the device's budget
     renderer = Renderer()
     layout = layout_class()
     layout.theme = get_theme("neon")  # the glow pass is the costliest
-    layout.set_widget(0, _widget())
+    layout.set_widget(0, _widget(smooth=smooth))
     timing = frame_timing(LOOP_SECONDS)
     frames = layout.render_animation(renderer, _states(layout, heavy), list(timing.times))
     assert frames is not None
     gif = renderer.to_gif(frames, fps=timing.fps)
-    assert len(gif) < MAX_IMAGE_SIZE / 2
+    assert len(gif) < MAX_IMAGE_SIZE * share
 
 
 def test_newest_frame_is_visible_without_animation(snapshot):
     html = _render(_widget(), snapshot)
     styles = re.findall(r'<img src="data:[^"]*" style="([^"]*)"', html)
     frame_styles = [st for st in styles if "animation:" in st]
-    assert len(frame_styles) == 7
+    assert len(frame_styles) == 19
     assert "opacity:0" not in frame_styles[-1]
     assert all("opacity:0" in st for st in frame_styles[:-1])
 
@@ -297,8 +366,9 @@ def test_newest_frame_is_visible_without_animation(snapshot):
 def test_still_radar_fetches_and_shows_only_now(snapshot):
     still = _widget(animate=False)
     assert still.frames_to_fetch == 1
-    assert _widget().frames_to_fetch == 7
-    assert _widget(period="1 hour").frames_to_fetch == 4
+    assert _widget().frames_to_fetch == 13
+    assert _widget(history="1 hour").frames_to_fetch == 7
+    assert _widget(history="30 min").frames_to_fetch == 4
     # No past to show: no timeline without a forecast...
     assert "background:var(--warning)" not in _render(still, snapshot)
     # ...and only the next hour with one, "now" at its left edge
@@ -387,3 +457,37 @@ def test_timeline_cursor_keeps_its_colour_in_the_gif(snapshot, theme, layout_cla
     warning = tuple(layout.theme.warning[:3])
     exact = sum(1 for pixel in first.getdata() if pixel == warning)
     assert exact >= 10, (warning, exact)
+
+
+def test_over_budget_smooth_loop_falls_back_to_stepped(heavy, monkeypatch):
+    # Over the upload budget, the smooth loop gives way to stepped frames
+    # (smaller) instead of the device falling back to a still
+    from custom_components.geekmagic import view
+
+    renderer = Renderer()
+    layout = FullscreenLayout()
+    layout.set_widget(0, _widget())
+    states = _states(layout, heavy)
+    cell = states[0].radar
+    assert cell.smooth
+    assert cell.fallback is not None
+    assert len(cell.fallback.frames) == 7
+    smooth = render_animated(renderer, layout, states)
+    assert smooth is not None
+    monkeypatch.setattr(view, "MAX_IMAGE_SIZE", len(smooth.gif) - 1)
+    stepped = render_animated(renderer, layout, states)
+    assert stepped is not None
+    assert len(stepped.gif) < len(smooth.gif)
+    # Same newest frame first: the still doesn't change
+    assert stepped.frames[0].tobytes() == smooth.frames[0].tobytes()
+    # Both start the replay on the oldest frame; then the smooth one moves on
+    assert stepped.frames[10].tobytes() == smooth.frames[10].tobytes()
+    assert stepped.frames[12].tobytes() != smooth.frames[12].tobytes()
+
+
+def test_stepped_and_still_cells_have_no_fallback(snapshot):
+    stepped = _radar_cell(snapshot, (0, 0, 240, 240), _widget(smooth=False))
+    still = _radar_cell(snapshot, (0, 0, 240, 240), _widget(animate=False))
+    assert stepped is not None and still is not None
+    assert not stepped.smooth and stepped.fallback is None
+    assert not still.smooth and still.fallback is None

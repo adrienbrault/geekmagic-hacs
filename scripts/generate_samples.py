@@ -51,6 +51,7 @@ from custom_components.geekmagic.radar_tiles import (
     RadarSnapshot,
 )
 from custom_components.geekmagic.renderer import Renderer
+from custom_components.geekmagic.view import _radar_cell as radar_cell_for
 from custom_components.geekmagic.widgets import (
     CandlestickWidget,
     ChartWidget,
@@ -201,8 +202,7 @@ def build_widget_states(
 
         radar_cell = None
         if radar is not None and isinstance(widget, RadarWidget):
-            x1, y1, x2, y2 = slot.rect
-            radar_cell = radar.for_cell(x2 - x1, y2 - y1)
+            radar_cell = radar_cell_for(radar, slot.rect, widget)
 
         widget_states[slot.index] = WidgetState(
             entity=entity,
@@ -384,7 +384,7 @@ def _fake_radar_tile(field: Image.Image) -> bytes:
 
 
 def create_fake_radar(
-    newest: datetime = SAMPLE_TIME - timedelta(minutes=5), frames: int = 7, heavy: bool = False
+    newest: datetime = SAMPLE_TIME - timedelta(minutes=5), frames: int = 13, heavy: bool = False
 ) -> RadarSnapshot:
     """A deterministic radar snapshot: a drawn map and rain cells drifting east.
 
@@ -411,7 +411,7 @@ def create_fake_radar(
     for k in range(frames):
         field = Image.new("L", (RADAR_TILE_PX, RADAR_TILE_PX), 0)
         draw = ImageDraw.Draw(field)
-        drift = (k - frames + 1) * 12
+        drift = (k - frames + 1) * 6
         for x, y, rx, ry, peak in cells:
             cx, cy = x + drift + 60, y - drift // 3
             for ring in range(6):

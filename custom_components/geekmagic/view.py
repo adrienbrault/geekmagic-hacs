@@ -19,7 +19,7 @@ no ``homeassistant`` import, and the engine only through
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from PIL import Image as PILImage
@@ -217,15 +217,36 @@ def render_animated(
     frames = layout.render_animation(renderer, widget_states, list(timing.times))
     if not frames:
         return None
-    return Animation(
-        frames,
-        renderer.to_gif(
-            frames,
-            fps=timing.fps,
-            rotation=rotation,
-            keep_colors=layout.animation_key_colors(),
-        ),
+    gif = renderer.to_gif(
+        frames, fps=timing.fps, rotation=rotation, keep_colors=layout.animation_key_colors()
     )
+    if len(gif) > MAX_IMAGE_SIZE and (stepped := _stepped_radar(widget_states)) is not None:
+        # A smooth radar loop over the budget: stepped frames rather than
+        # a still (their first frame is the same newest radar frame)
+        _LOGGER.debug("Smooth radar GIF is %d bytes: falling back to stepped frames", len(gif))
+        fallback = layout.render_animation(renderer, stepped, list(timing.times))
+        if fallback:
+            frames = fallback
+            gif = renderer.to_gif(
+                frames,
+                fps=timing.fps,
+                rotation=rotation,
+                keep_colors=layout.animation_key_colors(),
+            )
+    return Animation(frames, gif)
+
+
+def _stepped_radar(widget_states: dict[int, WidgetState]) -> dict[int, WidgetState] | None:
+    """The states with every smooth radar cell swapped for its stepped fallback.
+
+    None when no cell has one (nothing smaller to try).
+    """
+    swapped = {
+        index: replace(state, radar=state.radar.fallback)
+        for index, state in widget_states.items()
+        if state.radar is not None and state.radar.fallback is not None
+    }
+    return {**widget_states, **swapped} if swapped else None
 
 
 class FrameData(Protocol):
@@ -323,7 +344,7 @@ def assemble_widget_states(
 
         radar: RadarCell | None = None
         if isinstance(widget, RadarWidget) and (snapshot := data.radar.get(widget)) is not None:
-            radar = _radar_cell(snapshot, slot.rect)
+            radar = _radar_cell(snapshot, slot.rect, widget)
 
         html_data: dict[str, Any] = {}
         if isinstance(widget, HtmlWidget):
@@ -373,15 +394,23 @@ def _html_data(
     }
 
 
-def _radar_cell(snapshot: RadarSnapshot, rect: tuple[int, int, int, int]) -> RadarCell | None:
+def _radar_cell(
+    snapshot: RadarSnapshot, rect: tuple[int, int, int, int], widget: RadarWidget
+) -> RadarCell | None:
     """The radar snapshot cut to a cell; None (the placeholder) if it can't be.
 
-    Decoding happens here, in the executor, once per snapshot and cell
-    size. A corrupt tile costs this cell only, never the frame.
+    Decoding (and the smooth animation's in-between moments) happens
+    here, in the executor, once per snapshot, cell size and set of
+    moments. A corrupt tile costs this cell only, never the frame.
     """
     x1, y1, x2, y2 = rect
+    width, height = max(1, x2 - x1), max(1, y2 - y1)
     try:
-        return snapshot.for_cell(max(1, x2 - x1), max(1, y2 - y1))
+        cell = snapshot.for_cell(width, height, widget.frame_times(snapshot.times))
+        if not (widget.animate and widget.smooth and len(cell.frames) > 1):
+            return cell
+        stepped = snapshot.for_cell(width, height, widget.frame_times(snapshot.times, smooth=False))
+        return replace(cell, smooth=True, fallback=stepped)
     except Exception:
         _LOGGER.exception("Could not prepare the rain radar images")
         return None

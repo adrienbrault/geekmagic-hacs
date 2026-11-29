@@ -1,4 +1,4 @@
-"""Rain Radar widget: the last hours of RainViewer radar around home, animated.
+"""Rain Radar widget: the last hours of radar around home, animated.
 
 The frames, basemap and crop come from ``WidgetState.radar`` (a
 ``radar_tiles.RadarCell`` already cut to this cell's size, every image
@@ -13,8 +13,11 @@ optional next-hour forecast) and the attribution.
 Animation: the GIF loop is ``LOOP_SECONDS`` sampled at the shared frame
 grid (``animation.frame_timing``: 28 ticks at 7 fps). The NEWEST frame
 holds the first ticks, so the still frame (t = 0) shows it, then the
-older frames play oldest first, a few ticks each. Every keyframe edge
-sits half-way between two ticks, so no GIF frame catches a cross-fade.
+history replays oldest first. Smooth (the default), every remaining tick
+shows its own moment, the rain moved part-way between the two radar
+frames around it (``RadarSnapshot.field_at``); stepped, every second
+frame (20 minutes apart) holds a few ticks. Every keyframe edge sits
+half-way between two ticks, so no GIF frame catches a cross-fade.
 """
 
 from __future__ import annotations
@@ -47,8 +50,18 @@ LOOP_SECONDS = 4.0
 # Zoom choice -> RainViewer zoom (the basemap is one level deeper)
 ZOOMS: dict[str, int] = {"close": 7, "medium": 6, "wide": 5}
 DEFAULT_ZOOM = "Close"
-PERIODS: dict[str, int] = {"1 hour": 4, "2 hours": 7}
-DEFAULT_PERIOD = "2 hours"
+# History choice -> seconds of radar replayed before the newest frame
+HISTORIES: dict[str, int] = {"30 min": 1800, "1 hour": 3600, "2 hours": 7200}
+DEFAULT_HISTORY = "2 hours"
+# Keys of radar_source.SOURCES / MAP_STYLES (not imported: this module is HA-free)
+SOURCES: dict[str, str] = {"librewxr": "librewxr", "rainviewer": "rainviewer"}
+DEFAULT_SOURCE = "LibreWXR"
+SOURCE_LABELS = {"librewxr": "LibreWXR", "rainviewer": "RainViewer"}
+MAP_STYLES: dict[str, str] = {"dark": "dark", "satellite": "satellite", "streets": "streets"}
+DEFAULT_STYLE = "Dark"
+MAP_CREDITS = {"dark": "Esri", "satellite": "Esri", "streets": "© OpenStreetMap"}
+# Ticks the newest frame holds at the start of a smooth loop
+_SMOOTH_HOLD_TICKS = 10
 DEFAULT_FORECAST_ATTRIBUTE = "1_hour_forecast"
 # The newest frame turns the time label to the warning tint past this age
 STALE_SECONDS = 30 * 60
@@ -74,22 +87,25 @@ def _number(value: Any, low: float, high: float) -> float | None:
     return number
 
 
-def _choice(value: Any, choices: dict[str, int], default: str) -> int:
+def _choice[T](value: Any, choices: dict[str, T], default: str) -> T:
     key = str(value).strip().lower() if value is not None else ""
     return choices.get(key, choices[default.lower()])
 
 
-def tick_windows(frame_count: int, ticks: int) -> tuple[list[tuple[float, float]], int]:
+def tick_windows(
+    frame_count: int, ticks: int, older_ticks: int = _OLDER_FRAME_TICKS
+) -> tuple[list[tuple[float, float]], int]:
     """Visible window of each older frame, in ticks, and the newest frame's hold.
 
-    Older frames (oldest first) get ``step`` ticks each and the newest
-    frame holds ticks ``0 .. hold - 1``; windows are ``[start, end)`` on
-    half ticks. With 7 frames over 28 ticks: hold 10, step 3.
+    Older frames (oldest first) get ``step`` ticks each (``older_ticks``
+    shared among them) and the newest frame holds ticks ``0 .. hold - 1``;
+    windows are ``[start, end)`` on half ticks. With 7 frames over 28
+    ticks: hold 10, step 3.
     """
     older = frame_count - 1
     if older <= 0:
         return [], ticks
-    step = max(1, _OLDER_FRAME_TICKS // older)
+    step = max(1, older_ticks // older)
     hold = ticks - step * older
     if hold < 1:
         step = max(1, (ticks - 1) // older)
@@ -132,10 +148,24 @@ class RadarWidget(Widget):
         "name": "Rain Radar",
         "icon": "mdi:radar",
         "category": "time",
-        "description": "Animated rain radar around home (RainViewer)",
+        "description": "Animated rain radar around home (LibreWXR or RainViewer)",
         "uses_label": False,
         "needs_entity": False,
         "options": [
+            {
+                "key": "source",
+                "type": "select",
+                "label": "Radar Source",
+                "options": ["LibreWXR", "RainViewer"],
+                "default": DEFAULT_SOURCE,
+            },
+            {
+                "key": "map_style",
+                "type": "select",
+                "label": "Map",
+                "options": ["Dark", "Satellite", "Streets"],
+                "default": DEFAULT_STYLE,
+            },
             {
                 "key": "zoom",
                 "type": "select",
@@ -144,16 +174,22 @@ class RadarWidget(Widget):
                 "default": DEFAULT_ZOOM,
             },
             {
-                "key": "period",
+                "key": "history",
                 "type": "select",
-                "label": "Period",
-                "options": list(PERIODS),
-                "default": DEFAULT_PERIOD,
+                "label": "History",
+                "options": list(HISTORIES),
+                "default": DEFAULT_HISTORY,
             },
             {
                 "key": "animate",
                 "type": "boolean",
                 "label": "Animate (needs the device's Animations switch)",
+                "default": True,
+            },
+            {
+                "key": "smooth",
+                "type": "boolean",
+                "label": "Smooth Motion",
                 "default": True,
             },
             {"key": "show_time", "type": "boolean", "label": "Show Time", "default": True},
@@ -190,9 +226,15 @@ class RadarWidget(Widget):
         """Read the options; anything unreadable falls back to its default."""
         super().__init__(config)
         options = config.options
+        self.source = _choice(options.get("source"), SOURCES, DEFAULT_SOURCE)
+        self.map_style = _choice(options.get("map_style"), MAP_STYLES, DEFAULT_STYLE)
         self.zoom = _choice(options.get("zoom"), ZOOMS, DEFAULT_ZOOM)
-        self.frame_count = _choice(options.get("period"), PERIODS, DEFAULT_PERIOD)
+        # "period" is the option's name before 2.0 ("1 hour" / "2 hours")
+        history = options.get("history", options.get("period"))
+        self.history_seconds = _choice(history, HISTORIES, DEFAULT_HISTORY)
+        self.frame_count = self.history_seconds // FRAME_STEP_SECONDS + 1
         self.animate = bool(options.get("animate", True))
+        self.smooth = bool(options.get("smooth", True))
         self.show_time = bool(options.get("show_time", True))
         self.show_timeline = bool(options.get("show_timeline", True))
         entity = options.get("forecast_entity")
@@ -216,6 +258,31 @@ class RadarWidget(Widget):
     def frames_to_fetch(self) -> int:
         """Frames the snapshot needs: the period's, or only the newest when still."""
         return self.frame_count if self.animate else 1
+
+    def frame_times(self, times: tuple[int, ...], *, smooth: bool | None = None) -> tuple[int, ...]:
+        """The moments to draw, given the snapshot's frame times (oldest first).
+
+        The newest frame comes last (the widget holds it at the start of
+        the loop). Smooth: one moment per remaining tick of the loop,
+        evenly spread from the oldest frame of the history to the newest.
+        Stepped: every second frame (20 minutes apart). Still: the newest.
+        ``smooth`` overrides the option (the stepped fallback).
+        """
+        smooth = self.smooth if smooth is None else smooth
+        if not times:
+            return ()
+        newest = times[-1]
+        if not self.animate:
+            return (newest,)
+        shown = [t for t in times if t >= newest - self.history_seconds]
+        if len(shown) < 2:
+            return (newest,)
+        if smooth:
+            oldest = shown[0]
+            moments = frame_timing(LOOP_SECONDS).frame_count - _SMOOTH_HOLD_TICKS
+            steps = [oldest + round((newest - oldest) * k / moments) for k in range(moments)]
+            return (*steps, newest)
+        return tuple(t for t in shown if (newest - t) % (2 * FRAME_STEP_SECONDS) == 0)
 
     def is_animated(self) -> bool:
         """Animated unless the user turned it off."""
@@ -257,12 +324,13 @@ class RadarWidget(Widget):
         width, height = ctx.width, ctx.height
         short = min(width, height)
         s = max(width, height) / _DESIGN_PX
-        frames = cell.frames[-self.frame_count :] if self.animate else cell.frames[-1:]
+        frames = cell.frames if self.animate else cell.frames[-1:]
         count = len(frames)
         animated = self.animate and count > 1
 
         timing = frame_timing(LOOP_SECONDS)
-        windows, hold = tick_windows(count, timing.frame_count)
+        older_ticks = timing.frame_count - _SMOOTH_HOLD_TICKS if cell.smooth else _OLDER_FRAME_TICKS
+        windows, hold = tick_windows(count, timing.frame_count, older_ticks)
         ticks = timing.frame_count
         css: list[str] = []
         anims: list[str] = []
@@ -326,7 +394,10 @@ class RadarWidget(Widget):
         parts.append(timeline_html)
 
         if short >= 130:
-            attribution = "RainViewer · Esri" if cell.base_uri else "RainViewer"
+            radar_credit = SOURCE_LABELS[self.source]
+            attribution = (
+                f"{radar_credit} · {MAP_CREDITS[self.map_style]}" if cell.base_uri else radar_credit
+            )
             bottom = bar_bottom + bar_h + 3 * s if timeline else inset
             font = max(7.0, round(7.5 * s, 1))
             parts.append(
@@ -389,7 +460,7 @@ class RadarWidget(Widget):
         """
         next_hour = self._next_hour(state)
         newest = frames[-1][0]
-        past = max(1, self.frame_count - 1) * FRAME_STEP_SECONDS if self.animate else 0
+        past = self.history_seconds if self.animate and len(frames) > 1 else 0
         total = past + (NEXT_HOUR_MINUTES * 60 if next_hour is not None else 0)
         if total == 0:
             return ""
