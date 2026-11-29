@@ -1,15 +1,20 @@
 """Rain radar geometry, frame selection and per-cell images (HA-free).
 
-The Rain Radar widget shows RainViewer radar frames over an Esri basemap.
+The Rain Radar widget shows radar frames (LibreWXR or RainViewer) over a
+basemap (Esri or OpenStreetMap).
 ``radar_source`` fetches the bytes in Home Assistant; everything that
 works on them lives here, so tools and tests run it without Home
 Assistant (no ``homeassistant`` or ``aiohttp`` import):
 
 - web-mercator geometry: ``mercator_px``, ``basemap_cover``, ``home_offset``
-- which frames of the RainViewer index to show: ``parse_index``,
+- which frames of the radar index to show: ``parse_index``,
   ``select_frames``
+- intensity: ``decode_field`` turns either source's tiles into one dBZ
+  field, ``colorize`` draws it with the widget's colour ramp
 - ``RadarSnapshot``: the fetched frames and basemap of one location,
-  turned into ``RadarCell`` images cropped to one cell size
+  turned into ``RadarCell`` images cropped to one cell size, with
+  in-between moments interpolated along the rain's motion
+  (``radar_motion``)
 - ``parse_next_hour``: a next-hour precipitation forecast attribute,
   whatever its shape, as timeline segments
 
@@ -21,7 +26,9 @@ the same pixel grid as 256-px XYZ tiles at ``z + 1`` (the basemap zoom).
 from __future__ import annotations
 
 import base64
+import bisect
 import io
+import itertools
 import json
 import logging
 import math
@@ -30,7 +37,9 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from PIL import Image
+from PIL import Image, ImageChops
+
+from . import radar_motion
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -49,31 +58,70 @@ MAX_RADAR_ZOOM = 7
 VIEW_SPAN = 267
 # Square of source pixels kept around home: VIEW_SPAN plus rounding slack.
 REGION_PX = 272
-# Frames in the RainViewer index are 600 s apart; the widget shows every
-# second one (20 min apart).
-FRAME_STEP_SECONDS = 1200
+# Square of radar decoded around home: REGION_PX plus a margin, so rain
+# moving in from outside the view is there to interpolate (no smearing
+# of the border in the in-between moments)
+FIELD_PX = REGION_PX + 80
+# Frames in the radar index are 600 s apart; every one is fetched (the
+# smooth animation draws the minutes in between, the stepped one shows
+# every second frame).
+FRAME_STEP_SECONDS = 600
 # Requested coordinates are rounded to this many decimals (0.1°): the
 # exact home location never leaves Home Assistant, and nearby homes share
-# RainViewer's cache.
+# the servers' cache.
 COORD_DECIMALS = 1
 
-# Radar intensity classes. Index 0 is transparent (no echo); the others
-# are opaque, one fixed colour each, so a looping GIF of the radar needs
-# a handful of palette entries instead of every blend of RainViewer's
-# translucent ramp over the map.
-NO_ECHO, DRIZZLE, LIGHT, MODERATE, HEAVY, INTENSE = range(6)
-CLASS_COLORS: tuple[tuple[int, int, int], ...] = (
-    (0, 0, 0),
-    (38, 92, 140),  # drizzle, snow flurries
-    (100, 205, 240),  # light rain, snow (RainViewer's pale cyan rim)
-    (0, 140, 215),  # moderate rain (the blue core)
-    (255, 200, 0),  # heavy rain
-    (235, 45, 30),  # intense rain, hail
+# How a source's tiles encode intensity: "grey" is LibreWXR's black and
+# white scheme (grey level = dBZ + 32, alpha 0 where there is no echo);
+# "universal_blue" is RainViewer's colour ramp, decoded back to dBZ.
+SCHEME_GREY = "grey"
+SCHEME_UNIVERSAL_BLUE = "universal_blue"
+SCHEME_IDS: dict[str, int] = {SCHEME_GREY: 0, SCHEME_UNIVERSAL_BLUE: 2}
+# Tile options per scheme, "<smooth>_<snow>". Greyscale tiles come without
+# snow flags: smoothing blends a flagged snowy area (level 128) with empty
+# pixels into nonsense intensities at its edges.
+TILE_OPTIONS: dict[str, str] = {SCHEME_GREY: "1_0", SCHEME_UNIVERSAL_BLUE: "1_1"}
+GREY_DBZ_OFFSET = 32
+# Grey levels with this bit set are snow (the level is in the low 7 bits)
+SNOW_FLAG = 128
+# Fields hold dBZ as 0-255 (0 = no echo); echoes weaker than this are dropped
+MIN_DBZ = 4
+
+# Universal Blue: one colour per dB. Translucent tans below 10 dBZ, then
+# blues (10-29), yellow to orange (30-39), reds, magenta and white.
+_UB_BLUES = (
+    (136, 221, 238), (108, 209, 235), (81, 197, 232), (54, 186, 229), (27, 174, 226),
+    (0, 163, 224), (0, 154, 213), (0, 145, 202), (0, 136, 191), (0, 127, 180),
+    (0, 119, 170), (0, 112, 163), (0, 105, 156), (0, 98, 149), (0, 91, 142),
+    (0, 85, 136), (0, 81, 128), (0, 78, 120), (0, 74, 112), (0, 71, 104),
+)  # fmt: skip
+_UB_WARM = (
+    (255, 238, 0), (255, 224, 0), (255, 210, 0), (255, 197, 0), (255, 183, 0),
+    (255, 170, 0), (255, 159, 0), (255, 149, 0), (255, 139, 0), (255, 129, 0),
+)  # fmt: skip
+UNIVERSAL_BLUE: tuple[tuple[int, tuple[int, int, int]], ...] = (
+    *((10 + i, c) for i, c in enumerate(_UB_BLUES)),
+    *((30 + i, c) for i, c in enumerate(_UB_WARM)),
+    (42, (255, 100, 0)), (44, (255, 68, 0)), (45, (242, 54, 0)), (48, (200, 0, 0)),
+    (52, (160, 0, 40)), (56, (255, 0, 255)), (62, (255, 255, 255)),
+)  # fmt: skip
+
+# Colour ramp of the drawn radar: (dBZ, RGBA), linear in between. Weak
+# echoes are translucent so the map shows through; heavy rain is opaque.
+RAMP: tuple[tuple[float, tuple[int, int, int, int]], ...] = (
+    (MIN_DBZ, (110, 190, 255, 0)),
+    (12, (110, 190, 255, 140)),
+    (20, (50, 140, 255, 210)),
+    (29.9, (30, 85, 225, 240)),
+    # A hard step into heavy rain: a blend of blue and yellow reads as grey
+    (30, (255, 220, 0, 255)),
+    (40, (255, 130, 0, 255)),
+    (48, (240, 40, 60, 255)),
+    (56, (230, 60, 230, 255)),
 )
-# Translucent echoes fainter than this are drawn as nothing (RainViewer's
-# faintest drizzle tint is mostly ground clutter at a glance).
-_MIN_ECHO_ALPHA = 60
-_PALETTE: list[int] = [channel for color in CLASS_COLORS for channel in color]
+# The drawn ramp steps every this many dB: a few dozen palette entries keep
+# the GIF small and its colours stable from frame to frame
+RAMP_STEP = 2
 
 
 # --- geometry ----------------------------------------------------------------
@@ -144,10 +192,26 @@ def home_offset(lat: float, lon: float, zoom: int) -> tuple[float, float]:
     return dx, hy - cy
 
 
-def radar_tile_url(host: str, path: str, lat: float, lon: float, zoom: int) -> str:
-    """URL of the 512-px radar tile of one frame, centred on the rounded location."""
+def radar_tile_url(
+    host: str,
+    path: str,
+    lat: float,
+    lon: float,
+    zoom: int,
+    *,
+    scheme: int = 2,
+    options: str = "1_1",
+) -> str:
+    """URL of the 512-px radar tile of one frame, centred on the rounded location.
+
+    ``scheme``: the colour scheme id (``SCHEME_IDS``); ``options``:
+    ``<smooth>_<snow>`` (``TILE_OPTIONS``).
+    """
     rlat, rlon = rounded_location(lat, lon)
-    return f"{host}{path}/{RADAR_TILE_PX}/{clamp_zoom(zoom)}/{rlat:.1f}/{rlon:.1f}/2/1_1.png"
+    return (
+        f"{host}{path}/{RADAR_TILE_PX}/{clamp_zoom(zoom)}/{rlat:.1f}/{rlon:.1f}"
+        f"/{scheme}/{options}.png"
+    )
 
 
 # --- the RainViewer index ------------------------------------------------------
@@ -208,49 +272,76 @@ def select_frames(
 # --- images --------------------------------------------------------------------
 
 
-def classify_color(rgba: tuple[int, ...]) -> int:
-    """The intensity class of one RainViewer "Universal Blue" pixel.
-
-    Translucent tan/white tints are drizzle and light snow; opaque pale
-    cyans (the outer rim of an echo) and pale blues light rain and snow;
-    the darker blues inside them moderate rain; yellow and orange heavy
-    rain; reds, magentas and pinks intense rain and hail.
-    """
-    if len(rgba) < 4:
-        r, g, b = rgba[:3]
-        a = 255
-    else:
-        r, g, b, a = rgba[:4]
-    if a < _MIN_ECHO_ALPHA:
-        return NO_ECHO
-    if a < 255:
-        return DRIZZLE
-    if r >= 250 and b >= 250:
-        return INTENSE  # magenta
-    if b < r:
-        return HEAVY if b < 60 and g >= 120 else INTENSE
-    return MODERATE if r < 20 else LIGHT
+def _nearest_dbz(rgb: tuple[int, int, int]) -> int:
+    """The Universal Blue step closest to an opaque colour."""
+    return min(
+        UNIVERSAL_BLUE,
+        key=lambda entry: sum((a - b) ** 2 for a, b in zip(entry[1], rgb, strict=True)),
+    )[0]
 
 
-def posterize(tile: Image.Image) -> Image.Image:
-    """A radar tile as a palette image of the intensity classes (index 0 transparent).
+def _universal_blue_dbz(rgba: tuple[int, ...]) -> int:
+    """dBZ of one Universal Blue pixel (0: no echo)."""
+    r, g, b = rgba[:3]
+    a = rgba[3] if len(rgba) > 3 else 255
+    if a == 255:
+        return _nearest_dbz((r, g, b))
+    # Translucent tans (drizzle, flurries): alpha 190 at 9 dBZ, 10 per dB
+    dbz = round(9 - (190 - a) / 10)
+    return dbz if a >= 60 and dbz >= MIN_DBZ else 0
 
-    One lookup per distinct colour (a tile holds a few hundred), then a
-    table lookup per pixel.
-    """
+
+def decode_field(tile: Image.Image, scheme: str) -> Image.Image:
+    """A radar tile as an "L" image of dBZ (0 where there is no echo)."""
     rgba = tile.convert("RGBA")
+    if scheme == SCHEME_GREY:
+        # The high bit flags snow (128 alone: a snowy area without echo)
+        dbz = rgba.getchannel("R").point(
+            lambda v: (
+                (v & (SNOW_FLAG - 1)) - GREY_DBZ_OFFSET
+                if (v & (SNOW_FLAG - 1)) - GREY_DBZ_OFFSET >= MIN_DBZ
+                else 0
+            )
+        )
+        # Anti-aliased edges fade the echo out instead of ringing it
+        alpha = rgba.getchannel("A").point(lambda v: min(255, round(v * 1.5)))
+        return ImageChops.multiply(dbz, alpha)
     colors = rgba.getcolors(maxcolors=rgba.width * rgba.height) or []
-    lut = {color: classify_color(color) for _, color in colors if isinstance(color, tuple)}
+    lut = {color: _universal_blue_dbz(color) for _, color in colors if isinstance(color, tuple)}
     pixels = cast("Iterable[tuple[int, ...]]", rgba.getdata())
-    data = bytes(map(lut.__getitem__, pixels))
-    classes = Image.frombytes("P", rgba.size, data)
-    classes.putpalette(_PALETTE)
-    classes.info["transparency"] = 0
-    return classes
+    return Image.frombytes("L", rgba.size, bytes(map(lut.__getitem__, pixels)))
+
+
+def ramp_color(dbz: float) -> tuple[int, int, int, int]:
+    """The drawn RGBA of an echo of ``dbz`` (fully transparent below the ramp)."""
+    if dbz < RAMP[0][0]:
+        return (0, 0, 0, 0)
+    for (low, c0), (high, c1) in itertools.pairwise(RAMP):
+        if dbz <= high:
+            f = (dbz - low) / (high - low)
+            r, g, b, a = (round(x + (y - x) * f) for x, y in zip(c0, c1, strict=True))
+            return (r, g, b, a)
+    return RAMP[-1][1]
+
+
+_LEVELS = 256 // RAMP_STEP
+_LEVEL_COLORS = [ramp_color(level * RAMP_STEP + RAMP_STEP / 2) for level in range(_LEVELS)]
+_LEVEL_COLORS[0] = (0, 0, 0, 0)
+_RAMP_PALETTE = [channel for color in _LEVEL_COLORS for channel in color[:3]]
+_RAMP_ALPHA = bytes(color[3] for color in _LEVEL_COLORS)
+
+
+def colorize(field: Image.Image) -> Image.Image:
+    """A dBZ field drawn with the ramp: a palette image with per-entry alpha."""
+    levels = field.point(lambda v: v // RAMP_STEP if v >= MIN_DBZ else 0)
+    image = Image.frombytes("P", field.size, levels.tobytes())
+    image.putpalette(_RAMP_PALETTE)
+    image.info["transparency"] = _RAMP_ALPHA
+    return image
 
 
 def _home_region(data: bytes, offset: tuple[float, float]) -> Image.Image:
-    """The ``REGION_PX`` square around home of one radar tile (blocking)."""
+    """The ``FIELD_PX`` square around home of one radar tile (blocking)."""
     with Image.open(io.BytesIO(data)) as tile:
         if tile.width > 2 * RADAR_TILE_PX or tile.height > 2 * RADAR_TILE_PX:
             msg = f"unexpected tile size {tile.size}"
@@ -258,13 +349,13 @@ def _home_region(data: bytes, offset: tuple[float, float]) -> Image.Image:
         tile.load()
         cx = tile.width / 2 + offset[0]
         cy = tile.height / 2 + offset[1]
-        return _crop_centered(tile, cx, cy, REGION_PX, REGION_PX)
+        return _crop_centered(tile.convert("RGBA"), cx, cy, FIELD_PX, FIELD_PX)
 
 
 def _png_uri(image: Image.Image) -> str:
     buf = io.BytesIO()
     if image.mode == "P":
-        image.save(buf, format="PNG", transparency=0)
+        image.save(buf, format="PNG", transparency=image.info.get("transparency", 0))
     else:
         image.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -288,23 +379,29 @@ def cell_source_size(width: int, height: int) -> tuple[int, int]:
 class RadarCell:
     """One snapshot cropped to one cell size, ready for the widget's HTML.
 
-    ``frames`` are ``(epoch seconds, data URI)`` oldest first; every
-    image (frames, ``base_uri``, ``labels_uri``) is ``src_size`` source
-    pixels with home at its centre.
+    ``frames`` are ``(epoch seconds, data URI)`` in the order asked for
+    (oldest first by default); every image (frames, ``base_uri``,
+    ``labels_uri``) is ``src_size`` source pixels with home at its centre.
+    ``smooth``: the frames are a smooth animation's moments (one tick
+    each). ``fallback``: the same cell in stepped frames, for when the
+    smooth loop's GIF is over the upload budget (``view.render_animated``).
     """
 
     frames: tuple[tuple[int, str], ...]
     base_uri: str | None
     labels_uri: str | None
     src_size: tuple[int, int]
+    smooth: bool = False
+    fallback: RadarCell | None = None
 
 
 class RadarSnapshot:
     """The radar frames and basemap of one location, as fetched.
 
     Immutable once built; ``radar_source`` hands out the same instance
-    while nothing changes, so the per-size crops below are computed once
-    per new frame, not per render. Safe to share between executor threads.
+    while nothing changes, so the decoded fields, the motion between
+    frames and the per-size crops below are computed once per new frame,
+    not per render. Safe to share between executor threads.
     """
 
     def __init__(
@@ -313,55 +410,96 @@ class RadarSnapshot:
         offset: tuple[float, float],
         base: Image.Image | None = None,
         labels: Image.Image | None = None,
+        scheme: str = SCHEME_UNIVERSAL_BLUE,
     ) -> None:
         """``frames``: (time, radar tile PNG) oldest first.
 
         ``offset``: home relative to the tiles' centre (``home_offset``).
         ``base`` / ``labels``: basemap layers, ``REGION_PX`` square and
         centred on home (``basemap_cover``), or None when not loaded.
+        ``scheme``: how the tiles encode intensity (``SCHEME_IDS``).
         """
         self.frames: tuple[tuple[int, bytes], ...] = tuple(sorted(frames))
         self.offset = offset
         self.base = base
         self.labels = labels
-        self._lock = threading.Lock()
-        self._regions: list[tuple[int, Image.Image]] | None = None
-        self._cells: dict[tuple[int, int], RadarCell] = {}
+        self.scheme = scheme
+        self._lock = threading.RLock()
+        self._fields: list[tuple[int, Image.Image]] | None = None
+        self._motion: dict[int, Any] = {}
+        self._cells: dict[tuple[int, int, tuple[int, ...] | None], RadarCell] = {}
 
     @property
     def times(self) -> tuple[int, ...]:
         """Frame times, oldest first."""
         return tuple(stamp for stamp, _ in self.frames)
 
-    def for_cell(self, width: int, height: int) -> RadarCell:
-        """The snapshot cropped for a ``width`` x ``height`` cell (memoized per size)."""
-        key = (int(width), int(height))
+    def for_cell(self, width: int, height: int, times: Sequence[int] | None = None) -> RadarCell:
+        """The snapshot cropped for a ``width`` x ``height`` cell (memoized).
+
+        ``times``: the moments to draw, in display order; a moment between
+        two frames is interpolated along the rain's motion (``field_at``).
+        None draws every frame as fetched.
+        """
+        key = (int(width), int(height), tuple(int(t) for t in times) if times else None)
         with self._lock:
             if (cell := self._cells.get(key)) is None:
                 cell = self._cells[key] = self._build_cell(*key)
             return cell
 
-    def _posterized_regions(self) -> list[tuple[int, Image.Image]]:
-        """Each frame's ``REGION_PX`` square around home, posterized (decoded once)."""
-        if self._regions is None:
-            regions = []
-            for stamp, data in self.frames:
-                try:
-                    region = _home_region(data, self.offset)
-                except Exception as err:  # a corrupt frame costs itself only
-                    _LOGGER.debug("Skipping unreadable radar frame %s: %s", stamp, err)
-                    continue
-                regions.append((stamp, posterize(region)))
-            self._regions = regions
-        return self._regions
+    def fields(self) -> list[tuple[int, Image.Image]]:
+        """Each readable frame's ``FIELD_PX`` dBZ field around home (decoded once)."""
+        with self._lock:
+            if self._fields is None:
+                fields = []
+                for stamp, data in self.frames:
+                    try:
+                        region = _home_region(data, self.offset)
+                    except Exception as err:  # a corrupt frame costs itself only
+                        _LOGGER.debug("Skipping unreadable radar frame %s: %s", stamp, err)
+                        continue
+                    fields.append((stamp, decode_field(region, self.scheme)))
+                self._fields = fields
+            return self._fields
 
-    def _build_cell(self, width: int, height: int) -> RadarCell:
+    def field_at(self, stamp: int) -> Image.Image | None:
+        """The dBZ field at ``stamp``: a frame, or the rain moved part-way to the next.
+
+        Outside the frames' span, the nearest end frame. Without numpy, the
+        nearest frame.
+        """
+        fields = self.fields()
+        if not fields:
+            return None
+        times = [t for t, _ in fields]
+        if stamp <= times[0]:
+            return fields[0][1]
+        if stamp >= times[-1]:
+            return fields[-1][1]
+        i = bisect.bisect_right(times, stamp) - 1
+        (t0, a), (t1, b) = fields[i], fields[i + 1]
+        fraction = (stamp - t0) / (t1 - t0)
+        if fraction == 0:
+            return a
+        if not radar_motion.AVAILABLE:
+            return a if fraction < 0.5 else b
+        with self._lock:
+            motion = self._motion.get(t0)
+            if motion is None:
+                motion = self._motion[t0] = radar_motion.image_flow(a, b)
+        return radar_motion.image_morph(a, b, motion, fraction)
+
+    def _build_cell(self, width: int, height: int, times: tuple[int, ...] | None) -> RadarCell:
         src_w, src_h = cell_source_size(width, height)
         center = REGION_PX / 2
-        frames = tuple(
-            (stamp, _png_uri(_crop_centered(region, center, center, src_w, src_h)))
-            for stamp, region in self._posterized_regions()
-        )
+        wanted = times if times is not None else tuple(t for t, _ in self.fields())
+        frames = []
+        for stamp in wanted:
+            field = self.field_at(stamp)
+            if field is None:
+                continue
+            crop = _crop_centered(field, FIELD_PX / 2, FIELD_PX / 2, src_w, src_h)
+            frames.append((stamp, _png_uri(colorize(crop))))
         base_uri = labels_uri = None
         if self.base is not None:
             base_uri = _png_uri(
@@ -372,7 +510,7 @@ class RadarSnapshot:
                 _crop_centered(self.labels.convert("RGBA"), center, center, src_w, src_h)
             )
         return RadarCell(
-            frames=frames, base_uri=base_uri, labels_uri=labels_uri, src_size=(src_w, src_h)
+            frames=tuple(frames), base_uri=base_uri, labels_uri=labels_uri, src_size=(src_w, src_h)
         )
 
 
