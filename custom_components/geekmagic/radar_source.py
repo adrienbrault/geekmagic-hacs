@@ -1,11 +1,13 @@
-"""Fetch and cache what the Rain Radar widget shows: RainViewer frames and an Esri basemap.
+"""Fetch and cache what the Rain Radar widget shows: radar frames and a basemap.
 
 One cache per Home Assistant instance (``get_radar_cache``), shared by
 every device coordinator and the panel preview, so N displays (and every
 preview) showing one location fetch it once.
 
-- The RainViewer index (``weather-maps.json``) lists the last two hours
-  of frames, 10 minutes apart, under rotating paths. It is refetched once
+- Radar comes from LibreWXR (open EUMETNET OPERA data in Europe,
+  national networks elsewhere) or RainViewer; both publish the same
+  index (``weather-maps.json``) of the last two hours of frames, 10
+  minutes apart, under rotating paths. Each source has its own index. It is refetched once
   its newest frame is ``INDEX_STALE_AFTER`` old (a new frame is due),
   never more often than ``INDEX_MIN_INTERVAL``, and ``INDEX_RETRY`` after
   a failure. A tile answering 410 (its path rotated out) refetches the
@@ -14,10 +16,11 @@ preview) showing one location fetch it once.
   raw bytes, and dropped when its path leaves the index. They are
   requested at the location rounded to 0.1° (the exact home location
   never leaves Home Assistant); the crop is shifted so home stays centred.
-- The basemap (Esri dark gray canvas, base under the radar and place
-  names over it) is stitched once per location and zoom, in the executor,
-  and kept in memory; a failure is retried after ``BASEMAP_RETRY``. Esri
-  only ever sees tile indices.
+- The basemap (a ``MAP_STYLES`` entry: Esri's dark gray canvas or world
+  imagery, or OpenStreetMap; a base under the radar and, for some,
+  place names over it) is stitched once per location, zoom and style, in
+  the executor, and kept in memory; a failure is retried after
+  ``BASEMAP_RETRY``. Map servers only ever see tile indices.
 
 Nothing is written to disk. Nothing here raises: a failure keeps serving
 what was fetched before (or nothing), and is logged at WARNING once, then
@@ -38,9 +41,14 @@ from typing import TYPE_CHECKING
 from aiohttp import ClientTimeout
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.util.hass_dict import HassKey
+from PIL import Image, ImageEnhance
 
 from .radar_tiles import (
     REGION_PX,
+    SCHEME_GREY,
+    SCHEME_IDS,
+    SCHEME_UNIVERSAL_BLUE,
+    TILE_OPTIONS,
     RadarSnapshot,
     basemap_cover,
     clamp_zoom,
@@ -54,16 +62,53 @@ from .radar_tiles import (
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-    from PIL import Image
 
 _LOGGER = logging.getLogger(__name__)
 
-INDEX_URL = "https://api.rainviewer.com/public/weather-maps.json"
-ESRI_TILE_URL = (
-    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/{layer}/MapServer/tile/{z}/{y}/{x}"
-)
-BASE_LAYER = "World_Dark_Gray_Base"
-LABELS_LAYER = "World_Dark_Gray_Reference"
+
+@dataclass(frozen=True)
+class RadarSource:
+    """A radar tile server with a RainViewer-style index."""
+
+    index_url: str
+    scheme: str  # how its tiles encode intensity (``radar_tiles.SCHEME_IDS``)
+
+
+SOURCES: dict[str, RadarSource] = {
+    # Greyscale tiles carry dBZ exactly
+    "librewxr": RadarSource("https://api.librewxr.net/public/weather-maps.json", SCHEME_GREY),
+    # The free tier serves only the Universal Blue colours
+    "rainviewer": RadarSource(
+        "https://api.rainviewer.com/public/weather-maps.json", SCHEME_UNIVERSAL_BLUE
+    ),
+}
+DEFAULT_SOURCE = "librewxr"
+
+_ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/{service}/MapServer/tile/{{z}}/{{y}}/{{x}}"
+_DARK_LABELS = _ESRI.format(service="Canvas/World_Dark_Gray_Reference")
+
+
+@dataclass(frozen=True)
+class MapStyle:
+    """Basemap layers: a base under the radar, optional place names over it."""
+
+    base_url: str
+    labels_url: str | None = None
+    # The base is dimmed and desaturated so the radar stays readable
+    brightness: float = 1.0
+    saturation: float = 1.0
+
+
+MAP_STYLES: dict[str, MapStyle] = {
+    "dark": MapStyle(_ESRI.format(service="Canvas/World_Dark_Gray_Base"), _DARK_LABELS),
+    "satellite": MapStyle(
+        _ESRI.format(service="World_Imagery"), _DARK_LABELS, brightness=0.55, saturation=0.6
+    ),
+    "streets": MapStyle(
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png", brightness=0.45, saturation=0.25
+    ),
+}
+DEFAULT_STYLE = "dark"
 
 # Largest body accepted (index or tile); real radar tiles are under 110 KB.
 MAX_BODY_BYTES = 512 * 1024
@@ -108,10 +153,21 @@ class RadarGoneError(RadarFetchError):
     """HTTP 410: the frame's path left RainViewer's index."""
 
 
-# (lat, lon, radar zoom) of a requested location, lat/lon to 4 decimals
-_LocationKey = tuple[float, float, int]
-# (frame path, rounded lat, rounded lon, zoom)
-_TileKey = tuple[str, float, float, int]
+# (source, map style, lat, lon, radar zoom) of a requested location, lat/lon
+# to 4 decimals
+_LocationKey = tuple[str, str, float, float, int]
+# (source, frame path, rounded lat, rounded lon, zoom)
+_TileKey = tuple[str, str, float, float, int]
+
+
+@dataclass
+class _Index:
+    """One source's index and when it was fetched."""
+
+    frames: tuple[str, list[tuple[int, str]]] | None = None
+    fetched_at: float | None = None
+    retry_at: float = 0.0
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 @dataclass
@@ -139,10 +195,7 @@ class RadarCache:
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize an empty cache."""
         self._hass = hass
-        self._index: tuple[str, list[tuple[int, str]]] | None = None
-        self._index_fetched_at: float | None = None
-        self._index_retry_at = 0.0
-        self._index_lock = asyncio.Lock()
+        self._indexes: dict[str, _Index] = {name: _Index() for name in SOURCES}
         self._tiles: dict[_TileKey, bytes] = {}
         self._tile_retry_at: dict[_TileKey, float] = {}
         self._locations: dict[_LocationKey, _Location] = {}
@@ -157,21 +210,27 @@ class RadarCache:
         zoom: int,
         count: int,
         *,
+        source: str = DEFAULT_SOURCE,
+        style: str = DEFAULT_STYLE,
         wait: float | None = None,
         quiet: bool = False,
     ) -> RadarSnapshot | None:
         """The latest snapshot of ``count`` frames around lat/lon, or None.
 
-        Starts (or joins) the location's refresh when something is due and
-        waits for it at most ``wait`` seconds — at most ``CACHED_WAIT``
-        when a snapshot is already cached, so a hung server never stalls a
-        display that has something to show. Past that, what is cached is
-        returned and the refresh carries on in the background. The same
-        snapshot object is returned while nothing changed. Never raises.
+        ``source`` (``SOURCES``) and ``style`` (``MAP_STYLES``) fall back to
+        the defaults when unknown. Starts (or joins) the location's refresh
+        when something is due and waits for it at most ``wait`` seconds —
+        at most ``CACHED_WAIT`` when a snapshot is already cached, so a hung
+        server never stalls a display that has something to show. Past
+        that, what is cached is returned and the refresh carries on in the
+        background. The same snapshot object is returned while nothing
+        changed. Never raises.
         """
         try:
+            source = source if source in SOURCES else DEFAULT_SOURCE
+            style = style if style in MAP_STYLES else DEFAULT_STYLE
             zoom = clamp_zoom(zoom)
-            key: _LocationKey = (round(lat, 4), round(lon, 4), zoom)
+            key: _LocationKey = (source, style, round(lat, 4), round(lon, 4), zoom)
             now = _monotonic()
             loc = self._locations.get(key)
             if loc is None:
@@ -183,7 +242,7 @@ class RadarCache:
             elif self._refresh_due(key, loc, now):
                 loc.quiet = quiet
                 loc.task = self._hass.async_create_background_task(
-                    self._async_refresh(key, loc), f"geekmagic radar {zoom}"
+                    self._async_refresh(key, loc), f"geekmagic radar {source} {zoom}"
                 )
             if loc.task is not None and loc.refreshing:
                 timeout = DEFAULT_WAIT if wait is None else wait
@@ -197,64 +256,78 @@ class RadarCache:
             return None
 
     def invalidate(self) -> None:
-        """Make the index (and failed tiles/basemaps) refetch on the next request."""
-        self._index_fetched_at = None
-        self._index_retry_at = 0.0
+        """Make the indexes (and failed tiles/basemaps) refetch on the next request."""
+        for index in self._indexes.values():
+            index.fetched_at = None
+            index.retry_at = 0.0
         self._tile_retry_at.clear()
         for loc in self._locations.values():
             loc.basemap_retry_at = 0.0
 
     # --- what is due ----------------------------------------------------------
 
-    def _index_due(self, now: float) -> bool:
-        if now < self._index_retry_at:
+    def _index_due(self, source: str, now: float) -> bool:
+        index = self._indexes[source]
+        if now < index.retry_at:
             return False
-        if self._index is None or self._index_fetched_at is None:
+        if index.frames is None or index.fetched_at is None:
             return True
-        if now - self._index_fetched_at < INDEX_MIN_INTERVAL:
+        if now - index.fetched_at < INDEX_MIN_INTERVAL:
             return False
-        newest = self._index[1][-1][0]
+        newest = index.frames[1][-1][0]
         return _wall() >= newest + INDEX_STALE_AFTER
 
     def _missing_tiles(
         self, key: _LocationKey, count: int, now: float
     ) -> list[tuple[_TileKey, str]]:
         """(tile key, url) of the selected frames not fetched yet nor failing."""
-        if self._index is None:
+        source, _, lat, lon, zoom = key
+        index = self._indexes[source].frames
+        if index is None:
             return []
-        host, frames = self._index
-        lat, lon, zoom = key
+        host, frames = index
         rlat, rlon = rounded_location(lat, lon)
+        scheme_name = SOURCES[source].scheme
+        scheme = SCHEME_IDS[scheme_name]
+        options = TILE_OPTIONS[scheme_name]
         missing = []
         for _, path in select_frames(frames, count):
-            tile_key = (path, rlat, rlon, zoom)
+            tile_key = (source, path, rlat, rlon, zoom)
             if tile_key in self._tiles or now < self._tile_retry_at.get(tile_key, 0.0):
                 continue
-            missing.append((tile_key, radar_tile_url(host, path, lat, lon, zoom)))
+            missing.append(
+                (
+                    tile_key,
+                    radar_tile_url(host, path, lat, lon, zoom, scheme=scheme, options=options),
+                )
+            )
         return missing
 
     @staticmethod
-    def _basemap_due(loc: _Location, now: float) -> bool:
-        return (loc.base is None or loc.labels is None) and now >= loc.basemap_retry_at
+    def _basemap_due(key: _LocationKey, loc: _Location, now: float) -> bool:
+        style = MAP_STYLES[key[1]]
+        missing = loc.base is None or (style.labels_url is not None and loc.labels is None)
+        return missing and now >= loc.basemap_retry_at
 
     def _refresh_due(self, key: _LocationKey, loc: _Location, now: float) -> bool:
         return (
-            self._index_due(now)
+            self._index_due(key[0], now)
             or bool(self._missing_tiles(key, loc.max_count, now))
-            or self._basemap_due(loc, now)
+            or self._basemap_due(key, loc, now)
         )
 
     # --- fetching -----------------------------------------------------------
 
     async def _async_refresh(self, key: _LocationKey, loc: _Location) -> None:
+        source = key[0]
         try:
-            if self._index_due(_monotonic()):
-                await self._async_refresh_index(loc)
+            if self._index_due(source, _monotonic()):
+                await self._async_refresh_index(source, loc)
             if await self._async_fetch_tiles(key, loc):
                 # A path rotated out under us: the index is newer than ours
-                await self._async_refresh_index(loc, force=True)
+                await self._async_refresh_index(source, loc, force=True)
                 await self._async_fetch_tiles(key, loc)
-            if self._basemap_due(loc, _monotonic()):
+            if self._basemap_due(key, loc, _monotonic()):
                 await self._async_fetch_basemap(key, loc)
         except Exception as err:
             self._log_failure("radar", loc.quiet, "Rain radar refresh failed: %s", err)
@@ -274,30 +347,40 @@ class RadarCache:
                     raise RadarFetchError(f"larger than {MAX_BODY_BYTES} bytes")
             return bytes(data)
 
-    async def _async_refresh_index(self, loc: _Location, *, force: bool = False) -> None:
-        async with self._index_lock:
+    async def _async_refresh_index(
+        self, source: str, loc: _Location, *, force: bool = False
+    ) -> None:
+        index = self._indexes[source]
+        async with index.lock:
             # Another location's refresh may have fetched it meanwhile
-            if not force and not self._index_due(_monotonic()):
+            if not force and not self._index_due(source, _monotonic()):
                 return
             try:
-                index = _parse_index_body(await self._async_download(INDEX_URL))
+                body = await self._async_download(SOURCES[source].index_url)
+                frames = _parse_index_body(body)
             except Exception as err:
-                self._index_retry_at = _monotonic() + INDEX_RETRY
+                index.retry_at = _monotonic() + INDEX_RETRY
                 self._log_failure(
-                    "index", loc.quiet, "Failed to fetch the RainViewer index: %s", _reason(err)
+                    "index",
+                    loc.quiet,
+                    "Failed to fetch the %s radar index: %s",
+                    source,
+                    _reason(err),
                 )
                 return
-            self._index = index
-            self._index_fetched_at = _monotonic()
-            self._index_retry_at = 0.0
+            index.frames = frames
+            index.fetched_at = _monotonic()
+            index.retry_at = 0.0
             self._warned.discard("index")
             # Tiles of frames that left the index are never shown again
-            paths = {path for _, path in index[1]}
-            for tile_key in [k for k in self._tiles if k[0] not in paths]:
+            paths = {path for _, path in frames[1]}
+            for tile_key in [k for k in self._tiles if k[0] == source and k[1] not in paths]:
                 del self._tiles[tile_key]
-            for tile_key in [k for k in self._tile_retry_at if k[0] not in paths]:
+            for tile_key in [
+                k for k in self._tile_retry_at if k[0] == source and k[1] not in paths
+            ]:
                 del self._tile_retry_at[tile_key]
-            _LOGGER.debug("Fetched the RainViewer index: %d frames", len(index[1]))
+            _LOGGER.debug("Fetched the %s radar index: %d frames", source, len(frames[1]))
 
     async def _async_fetch_tiles(self, key: _LocationKey, loc: _Location) -> bool:
         """Fetch the missing radar tiles; True when one answered 410."""
@@ -325,26 +408,29 @@ class RadarCache:
             )
         return gone
 
-    async def _async_fetch_layer(self, layer: str, zoom: int, cover: list) -> Image.Image:
+    async def _async_fetch_layer(
+        self, url: str, zoom: int, cover: list, style: MapStyle | None = None
+    ) -> Image.Image:
         bodies = await asyncio.gather(
-            *(
-                self._async_download(ESRI_TILE_URL.format(layer=layer, z=zoom, x=x, y=y))
-                for x, y, _, _ in cover
-            )
+            *(self._async_download(url.format(z=zoom, x=x, y=y)) for x, y, _, _ in cover)
         )
         tiles = [(left, top, body) for (_, _, left, top), body in zip(cover, bodies, strict=True)]
-        return await self._hass.async_add_executor_job(stitch_basemap, tiles)
+        return await self._hass.async_add_executor_job(_stitch, tiles, style)
 
     async def _async_fetch_basemap(self, key: _LocationKey, loc: _Location) -> None:
         """Fetch whichever basemap layer is missing; each one is kept as it arrives."""
-        lat, lon, zoom = key
+        _, style_name, lat, lon, zoom = key
+        style = MAP_STYLES[style_name]
         cover = basemap_cover(lat, lon, zoom + 1, REGION_PX, REGION_PX)
         failure: BaseException | None = None
-        for layer, attr in ((BASE_LAYER, "base"), (LABELS_LAYER, "labels")):
+        layers = [("base", style.base_url, style)]
+        if style.labels_url is not None:
+            layers.append(("labels", style.labels_url, None))
+        for attr, url, effect in layers:
             if getattr(loc, attr) is not None:
                 continue
             try:
-                setattr(loc, attr, await self._async_fetch_layer(layer, zoom + 1, cover))
+                setattr(loc, attr, await self._async_fetch_layer(url, zoom + 1, cover, effect))
             except Exception as err:
                 failure = err
         if failure is not None:
@@ -354,7 +440,7 @@ class RadarCache:
             )
             return
         self._warned.discard("basemap")
-        _LOGGER.debug("Stitched the radar basemap from %d tiles per layer", len(cover))
+        _LOGGER.debug("Stitched the %s radar basemap from %d tiles", style_name, len(cover))
 
     # --- snapshots ----------------------------------------------------------
 
@@ -366,28 +452,34 @@ class RadarCache:
         than stepping back in time.
         """
         previous = loc.snapshots.get(count)
-        if self._index is None:
+        source, _, lat, lon, zoom = key
+        index = self._indexes[source].frames
+        if index is None:
             return previous[1] if previous else None
-        lat, lon, zoom = key
         rlat, rlon = rounded_location(lat, lon)
-        selected = select_frames(self._index[1], count)
+        selected = select_frames(index[1], count)
         frames = [
-            (stamp, path, self._tiles[(path, rlat, rlon, zoom)])
+            (stamp, path, self._tiles[(source, path, rlat, rlon, zoom)])
             for stamp, path in selected
-            if (path, rlat, rlon, zoom) in self._tiles
+            if (source, path, rlat, rlon, zoom) in self._tiles
         ]
         if not frames or (previous is not None and frames[-1][0] != selected[-1][0]):
             return previous[1] if previous else None
-        source = (tuple((stamp, path) for stamp, path, _ in frames), id(loc.base), id(loc.labels))
-        if previous is not None and previous[0] == source:
+        built_from = (
+            tuple((stamp, path) for stamp, path, _ in frames),
+            id(loc.base),
+            id(loc.labels),
+        )
+        if previous is not None and previous[0] == built_from:
             return previous[1]
         snapshot = RadarSnapshot(
             [(stamp, data) for stamp, _, data in frames],
             home_offset(lat, lon, zoom),
             loc.base,
             loc.labels,
+            SOURCES[source].scheme,
         )
-        loc.snapshots[count] = (source, snapshot)
+        loc.snapshots[count] = (built_from, snapshot)
         return snapshot
 
     def _evict(self, now: float) -> None:
@@ -409,8 +501,11 @@ class RadarCache:
             for k in candidates[:excess]:
                 del self._locations[k]
         # Tiles of locations no longer shown
-        live = {(*rounded_location(lat, lon), zoom) for lat, lon, zoom in self._locations}
-        for tile_key in [k for k in self._tiles if k[1:] not in live]:
+        live = {
+            (source, *rounded_location(lat, lon), zoom)
+            for source, _, lat, lon, zoom in self._locations
+        }
+        for tile_key in [k for k in self._tiles if (k[0], *k[2:]) not in live]:
             del self._tiles[tile_key]
 
     def _log_failure(self, kind: str, quiet: bool, msg: str, *args: object) -> None:
@@ -420,6 +515,18 @@ class RadarCache:
             return
         self._warned.add(kind)
         _LOGGER.warning(msg + " (further failures are logged at DEBUG)", *args)
+
+
+def _stitch(tiles: list[tuple[int, int, bytes]], style: MapStyle | None) -> Image.Image:
+    """Stitch basemap tiles, dimmed and desaturated as the style asks (blocking)."""
+    image = stitch_basemap(tiles)
+    if style is None or (style.brightness == 1.0 and style.saturation == 1.0):
+        return image
+    alpha = image.getchannel("A")
+    rgb = ImageEnhance.Color(image.convert("RGB")).enhance(style.saturation)
+    rgb = ImageEnhance.Brightness(rgb).enhance(style.brightness)
+    rgb.putalpha(alpha)
+    return rgb
 
 
 def _parse_index_body(body: bytes) -> tuple[str, list[tuple[int, str]]]:

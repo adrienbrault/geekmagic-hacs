@@ -199,7 +199,7 @@ def world(hass, aioclient_mock, recorder_history):
             "past": [{"time": newest - 600 * i, "path": f"/v2/radar/p{i}"} for i in range(13)]
         },
     }
-    aioclient_mock.get("https://api.rainviewer.com/public/weather-maps.json", json=radar_index)
+    aioclient_mock.get("https://api.librewxr.net/public/weather-maps.json", json=radar_index)
     aioclient_mock.get(RADAR_TILE_RE, content=_radar_tile())
     aioclient_mock.get(re.compile(r"^https://server\.arcgisonline\.com/"), content=_basemap_tile())
     aioclient_mock.get(ART_URL, content=ART_PNG)

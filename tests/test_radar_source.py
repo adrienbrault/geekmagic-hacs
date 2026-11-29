@@ -20,14 +20,17 @@ from custom_components.geekmagic.radar_source import (
     INDEX_MIN_INTERVAL,
     INDEX_RETRY,
     INDEX_STALE_AFTER,
-    INDEX_URL,
     MAX_BODY_BYTES,
     MAX_LOCATIONS,
+    SOURCES,
     UNUSED_EVICT_SECONDS,
     RadarCache,
     get_radar_cache,
 )
 
+INDEX_URL = SOURCES["librewxr"].index_url
+RAINVIEWER_INDEX_URL = SOURCES["rainviewer"].index_url
+OSM_RE = re.compile(r"^https://tile\.openstreetmap\.org/")
 LAT, LON = 50.0, 8.0
 HOST = "https://tilecache.example"
 NEWEST = 1_736_937_000
@@ -109,7 +112,8 @@ async def test_fetches_index_tiles_and_basemap_once(hass, aioclient_mock, clock)
     _serve(aioclient_mock)
     snapshot = await _get(hass)
     assert snapshot is not None
-    assert snapshot.times == tuple(NEWEST - 1200 * k for k in range(6, -1, -1))
+    # Every frame of the last hour (10 minutes apart)
+    assert snapshot.times == tuple(NEWEST - 600 * k for k in range(6, -1, -1))
     assert snapshot.base is not None
     assert snapshot.labels is not None
     assert len(_calls(aioclient_mock, "index")) == 1
@@ -122,7 +126,7 @@ async def test_fetches_index_tiles_and_basemap_once(hass, aioclient_mock, clock)
     assert again is snapshot
     assert len(aioclient_mock.mock_calls) == 7 + 1 + len(_calls(aioclient_mock, "esri"))
 
-    # The 1 hour period needs no new tile: it is a subset of the 2 hours
+    # A shorter history needs no new tile: it is a subset
     one_hour = await _get(hass, count=4)
     assert one_hour is not None
     assert one_hour.times == snapshot.times[-4:]
@@ -142,8 +146,8 @@ async def test_index_refetched_only_when_a_new_frame_is_due(hass, aioclient_mock
     _serve(aioclient_mock, index=newer)
     snapshot = await _get(hass)
     assert len(_calls(aioclient_mock, "index")) == 1
-    # Every second frame back from the new newest: the other half of the index
-    assert len(_calls(aioclient_mock, "tiles")) == 7
+    # Only the new frame: the others are already in hand
+    assert len(_calls(aioclient_mock, "tiles")) == 1
     assert snapshot is not None
     assert snapshot.times[-1] == NEWEST + 600
 
@@ -162,12 +166,12 @@ async def test_tiles_are_fetched_once_per_path(hass, aioclient_mock, clock):
     _serve(aioclient_mock, index=_index(NEWEST + 1200))
     snapshot = await _get(hass)
     tiles = _calls(aioclient_mock, "tiles")
-    assert len(tiles) == 1
-    assert f"/v2/radar/p{NEWEST + 1200}/" in tiles[0]
+    assert len(tiles) == 2
+    assert f"/v2/radar/p{NEWEST + 1200}/" in tiles[-1]
     assert snapshot is not None
     assert snapshot.times[-1] == NEWEST + 1200
     cache = get_radar_cache(hass)
-    assert all(key[0] != f"/v2/radar/p{NEWEST - 7200}" for key in cache._tiles)
+    assert all(key[1] != f"/v2/radar/p{NEWEST - 7200}" for key in cache._tiles)
 
 
 async def test_urls_carry_rounded_coordinates(hass, aioclient_mock, clock):
@@ -176,7 +180,9 @@ async def test_urls_carry_rounded_coordinates(hass, aioclient_mock, clock):
     assert snapshot is not None
     tiles = _calls(aioclient_mock, "tiles")
     assert tiles
-    assert all("/512/7/50.0/8.1/2/1_1.png" in url for url in tiles)
+    # LibreWXR's greyscale scheme (0) carries dBZ exactly
+    # (smoothed, without snow flags)
+    assert all("/512/7/50.0/8.1/0/1_0.png" in url for url in tiles)
     assert not any("50.04" in url or "8.06" in url for url in aioclient_mock_urls(aioclient_mock))
     # Home is off-centre in the tile, so the crop is shifted
     assert snapshot.offset[0] < 0
@@ -204,7 +210,7 @@ async def test_stale_on_error_with_backoff_and_one_warning(hass, aioclient_mock,
         assert len(_calls(aioclient_mock, "index")) == 2
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
-    assert "RainViewer index" in warnings[0].getMessage()
+    assert "librewxr radar index" in warnings[0].getMessage()
 
 
 async def test_quiet_never_warns(hass, aioclient_mock, clock, caplog):
@@ -304,13 +310,13 @@ async def test_idle_locations_are_evicted_beyond_the_cap(hass, aioclient_mock, c
     await _get(hass, lat=60.0, lon=2.0)
     assert len(cache._locations) == MAX_LOCATIONS
     # The least recently used idle ones went, with their tiles
-    assert (40.0, 2.0, 7) not in cache._locations
-    assert (41.0, 2.0, 7) not in cache._locations
+    assert ("librewxr", "dark", 40.0, 2.0, 7) not in cache._locations
+    assert ("librewxr", "dark", 41.0, 2.0, 7) not in cache._locations
     assert all(key[1] not in (40.0, 41.0) for key in cache._tiles)
 
     clock.advance(UNUSED_EVICT_SECONDS + 1)
     await _get(hass, lat=61.0, lon=2.0)
-    assert list(cache._locations) == [(61.0, 2.0, 7)]
+    assert list(cache._locations) == [("librewxr", "dark", 61.0, 2.0, 7)]
 
 
 async def test_more_live_locations_than_the_cap_do_not_refetch(hass, aioclient_mock, clock):
@@ -354,7 +360,7 @@ async def test_one_refresh_task_per_location(hass, aioclient_mock, clock):
     clock.advance(UNUSED_EVICT_SECONDS + 1)
     for i in range(MAX_LOCATIONS + 2):
         await _get(hass, lat=40.0 + i, lon=2.0)
-    assert (70.0, 2.0, 7) in cache._locations
+    assert ("librewxr", "dark", 70.0, 2.0, 7) in cache._locations
     await cache.async_get(70.0, 2.0, 7, 7, wait=0.05)
     hung = [u for u in _calls(aioclient_mock, "tiles") if "/70.0/2.0/" in u]
     assert len(hung) == 7
@@ -446,3 +452,51 @@ async def test_garbage_index_is_a_failure(hass, aioclient_mock, clock):
 def test_one_cache_per_hass(hass):
     assert get_radar_cache(hass) is get_radar_cache(hass)
     assert isinstance(get_radar_cache(hass), RadarCache)
+
+
+async def test_rainviewer_has_its_own_index_and_colour_tiles(hass, aioclient_mock, clock):
+    aioclient_mock.get(RAINVIEWER_INDEX_URL, json=_index())
+    aioclient_mock.get(TILE_RE, content=TILE)
+    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE)
+    snapshot = await _get(hass, source="rainviewer")
+    assert snapshot is not None
+    assert snapshot.scheme == "universal_blue"
+    urls = aioclient_mock_urls(aioclient_mock)
+    assert INDEX_URL not in urls
+    tiles = [u for u in urls if TILE_RE.match(u)]
+    assert tiles
+    assert all(u.endswith("/2/1_1.png") for u in tiles)
+    # The other source's location is separate: its own index and tiles
+    aioclient_mock.get(INDEX_URL, json=_index())
+    other = await _get(hass)
+    assert other is not None
+    assert other is not snapshot
+    assert other.scheme == "grey"
+
+
+async def test_streets_is_one_layer_and_does_not_refetch(hass, aioclient_mock, clock):
+    aioclient_mock.get(INDEX_URL, json=_index())
+    aioclient_mock.get(TILE_RE, content=TILE)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
+    snapshot = await _get(hass, style="streets")
+    assert snapshot is not None
+    assert snapshot.base is not None
+    assert snapshot.labels is None
+    # OSM tiles are dimmed for the radar to read on top
+    assert snapshot.base.getpixel((10, 10))[0] < 40
+    osm = [u for u in aioclient_mock_urls(aioclient_mock) if OSM_RE.match(u)]
+    assert osm
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(INDEX_URL, json=_index())
+    aioclient_mock.get(TILE_RE, content=TILE)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
+    clock.advance(10)
+    assert await _get(hass, style="streets") is snapshot
+    assert not aioclient_mock_urls(aioclient_mock)
+
+
+async def test_unknown_source_and_style_fall_back(hass, aioclient_mock, clock):
+    _serve(aioclient_mock)
+    snapshot = await _get(hass, source="nope", style="nope")
+    assert snapshot is not None
+    assert snapshot is await _get(hass)

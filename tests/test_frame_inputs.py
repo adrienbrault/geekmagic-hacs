@@ -210,7 +210,7 @@ async def test_html_non_literal_picture_is_never_fetched(hass):
 
 # --- rain radar --------------------------------------------------------------------
 
-RADAR_INDEX_URL = "https://api.rainviewer.com/public/weather-maps.json"
+RADAR_INDEX_URL = "https://api.librewxr.net/public/weather-maps.json"
 RADAR_TILE_RE = re.compile(r"^https://tilecache\.example/")
 NEWEST_FRAME = 1_736_937_000
 
@@ -243,7 +243,9 @@ async def test_radar_location_comes_from_home(hass, aioclient_mock):
     states = await _states(hass, {"layout": "fullscreen", "widgets": [{"type": "radar"}]})
     cell = states[0].radar
     assert cell is not None
-    assert len(cell.frames) == 7
+    # Smooth by default: one moment per tick after the newest frame's hold
+    assert len(cell.frames) == 19
+    assert len(_tile_urls(aioclient_mock)) == 13
     assert cell.base_uri is not None
     assert all("/512/7/50.0/8.0/" in url for url in _tile_urls(aioclient_mock))
 
@@ -258,7 +260,8 @@ async def test_radar_location_override(hass, aioclient_mock):
     states = await _states(hass, {"layout": "fullscreen", "widgets": [widget]})
     assert states[0].radar is not None
     urls = _tile_urls(aioclient_mock)
-    assert len(urls) == 4
+    # The pre-2.0 "period" option still sets the history: an hour of frames
+    assert len(urls) == 7
     assert all("/512/5/45.0/10.0/" in url for url in urls)
 
 
@@ -284,7 +287,7 @@ async def test_two_radar_widgets_share_one_fetch(hass, aioclient_mock):
     )
     assert states[0].radar is not None
     assert states[1].radar is not None
-    assert len(_tile_urls(aioclient_mock)) == 7
+    assert len(_tile_urls(aioclient_mock)) == 13
     indexes = [c for c in aioclient_mock.mock_calls if str(c[1]) == RADAR_INDEX_URL]
     assert len(indexes) == 1
 
