@@ -30,11 +30,16 @@ More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/bl
 
 ## The panel
 
-Build views and assign them to displays from a **GeekMagic** sidebar panel. The preview is the real render, and you click a cell on it to edit that widget. See [Using the GeekMagic panel](#using-the-geekmagic-panel).
+Build views and assign them to displays from a **GeekMagic** sidebar panel. The preview is the real render, and you click a cell on it to edit that widget. Each display also gets a device page with its entities. See [Using the GeekMagic panel](#using-the-geekmagic-panel).
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-main.png" alt="GeekMagic panel: a display with its live screen and rotation, and the views gallery" width="400">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-editor.png" alt="GeekMagic View Editor" width="400">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-main.png" alt="GeekMagic panel: a display with its live screen and rotation, and the views gallery" height="300">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-editor.png" alt="GeekMagic View Editor" height="300">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" height="300">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/device-info.png" alt="GeekMagic Device Info" height="300">
 </p>
 
 ## Dashboard samples
