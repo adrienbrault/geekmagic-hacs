@@ -3,7 +3,7 @@
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/09890b95-8a94-4df9-bf2f-6b9a6ac0d5e9" alt="GeekMagic Display running Home Assistant dashboard" width="400">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="400">
 </p>
 
 A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, and similar ESP8266/ESP32-based devices).
@@ -12,6 +12,7 @@ A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, 
 
 ## Contents
 
+- [The panel](#the-panel)
 - [Dashboard samples](#dashboard-samples)
 - [Features](#features)
 - [Installation](#installation)
@@ -26,6 +27,15 @@ A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, 
 - [Background & Credits](#background--credits)
 
 More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/README.md): [every widget at every size](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md), the [HTML widget](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/html-widget.md), [layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/layouts.md), [entities & the notify service](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md), [device compatibility](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/devices/README.md) and [development](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/development.md).
+
+## The panel
+
+Build views and assign them to displays from a **GeekMagic** sidebar panel. The preview is the real render, and you click a cell on it to edit that widget. See [Using the GeekMagic panel](#using-the-geekmagic-panel).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-main.png" alt="GeekMagic panel: a display with its live screen and rotation, and the views gallery" width="400">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-editor.png" alt="GeekMagic View Editor" width="400">
+</p>
 
 ## Dashboard samples
 

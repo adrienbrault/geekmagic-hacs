@@ -804,11 +804,12 @@ out of CI and `update_samples.py` because the demo data moves.
 
 ## Docs layout
 
-`README.md` is the overview that HACS shows in its UI: dashboard samples,
-features, install, a three-size widget table, a layout teaser, every
-theme, configuration (panel walkthrough with the generated screenshots),
-and short summaries linking to `docs/`. Reference
-detail lives in `docs/` (index: `docs/README.md`): `widgets.md` (every
+`README.md` is the overview that HACS shows in its UI: the device photo,
+two panel screenshots, dashboard samples, features, install, a
+three-size widget table, a layout teaser, every theme, configuration
+(panel walkthrough with the generated screenshots), and short summaries
+linking to `docs/`. Reference detail lives in `docs/` (index:
+`docs/README.md`): `widgets.md` (every
 widget at every size + options), `html-widget.md`, `layouts.md`,
 `automation.md` (entities + notify), `devices/README.md`
 (compatibility + device reports), `development.md`.
@@ -825,6 +826,7 @@ When embedding sample/screenshot images of device renders (240x240 PNGs from `sa
 - **Outside tables**: always use `width="200"` for consistency across dashboard samples, binary sensor states, domain icons, layouts, etc.
 - **Inside tables**: omit the `width` attribute — let the table column dictate sizing.
 - UI screenshots (panel editor, device info pages) and the hero device photo are not "samples" and keep their own widths.
+- Every image the README shows is committed to the repo (the device photo is `docs/hero.jpg`). Never link a `github.com/user-attachments/...` upload from the README: those only load on github.com, so HACS shows a broken image.
 
 ## Home Assistant Platform Discovery
 
