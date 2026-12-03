@@ -13,6 +13,7 @@ from custom_components.geekmagic.cellcheck import (
     probe_text,
     text_overflow,
     text_overflow_px,
+    text_past_edges,
 )
 from custom_components.geekmagic.engine import get_engine
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
@@ -79,6 +80,43 @@ class TestTextOverflow:
         ((text, past),) = text_overflow_px(doc, 240, 240)
         assert text == "unavailable"
         assert 100 < past < 400  # the word is far wider than the 240px cell
+
+    @pytest.mark.parametrize(
+        "doc",
+        [
+            '<div style="width: 200px; overflow: hidden; text-overflow: ellipsis; '
+            "white-space: nowrap; font-size: 40px\">Grandmother's Annexe Back Entrance</div>",
+            "<style>.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }"
+            "</style><div style='width: 200px; font-size: 40px'>"
+            "<div class='name'>Grandmother's Annexe Back Entrance</div></div>",
+            "<style>.box .name { overflow: hidden }</style><div class='box' style='width: 200px'>"
+            "<div class='name truncate' style='white-space: nowrap; font-size: 40px'>"
+            "Grandmother's Annexe Back Entrance</div></div>",
+        ],
+    )
+    def test_text_its_element_clips_is_measured_as_shown(self, doc: str) -> None:
+        """An ellipsis or overflow: hidden keeps the text inside: no false alarm."""
+        assert text_past_edges(doc, 240, 240) == []
+
+    def test_a_clipping_element_past_the_cell_still_counts(self) -> None:
+        doc = (
+            '<div style="width: 300px; overflow: hidden; white-space: nowrap; font-size: 40px">'
+            "Grandmother's Annexe Back Entrance</div>"
+        )
+        ((text, past, edge),) = text_past_edges(doc, 240, 240)
+        assert text.startswith("Grandmother's Annexe")
+        assert edge == "side"
+        assert 60 <= past <= 70  # the 300px box (from the 8px body margin), not the sentence
+
+    def test_text_cut_off_at_the_bottom(self) -> None:
+        doc = '<div style="padding-top: 220px; font-size: 30px">1 no data</div>'
+        ((text, past, edge),) = text_past_edges(doc, 240, 240)
+        assert (text, edge) == ("1 no data", "bottom")
+        assert past > 10
+
+    def test_icons_are_not_text(self) -> None:
+        _, texts = probe_text('<div style="font-size: 300px">&#xF0335;</div>')
+        assert texts == {}
 
     def test_text_that_fits(self) -> None:
         doc = '<div style="font-size: 40px; text-align: center">21.5°C</div>'

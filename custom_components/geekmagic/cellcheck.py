@@ -41,6 +41,18 @@ _OPAQUE = {"style", "script", "svg", "title", "textarea"}
 _TOKEN_RE = re.compile(r"""(<!--.*?-->|<(?:[^>"']|"[^"]*"|'[^']*')*>)""", re.DOTALL)
 _TAG_RE = re.compile(r"<\s*(/?)\s*([a-zA-Z][\w-]*)")
 _PROBE_ID = "gm-probe-{}"
+_CLIP_ID = "gm-clip-{}"
+# What makes an element clip its text (the engine paints text-overflow's
+# "…" since blitz-py 0.7.0): inline, in a <style> rule (Tailwind's
+# truncate / overflow-hidden end up there too), or a Tailwind class
+_CLIPS_RE = re.compile(r"overflow(?:-x)?\s*:\s*(?:hidden|clip)|text-overflow\s*:", re.IGNORECASE)
+_CLIP_CLASSES = {"truncate", "overflow-hidden", "overflow-clip", "overflow-x-hidden"}
+_RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_STYLE_BLOCK_RE = re.compile(r"<style[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
+_ATTR_RE = re.compile(r"""\s([\w-]+)\s*=\s*("[^"]*"|'[^']*')""")
+# A line box is taller than its ink (leading): how much of it may cross
+# the top or bottom edge before the text reads as cut off
+_LEADING_SHARE = 0.25
 # Material Design Icons glyphs live in the Private Use Area: an icon is
 # not text a reader can be told about
 _PUA_RE = re.compile("[-\U000f0000-\U000ffffd]")
@@ -54,7 +66,7 @@ class CellWarning:
     """One problem in one slot, as the preview reports it."""
 
     slot: int
-    kind: str  # "overflow"
+    kind: str  # "overflow" (past a side), "cut" (past the top or bottom)
     items: tuple[str, ...]
     # How far each item runs past the cell, in px (rounded up)
     past_px: tuple[int, ...] = ()
@@ -89,9 +101,40 @@ class _Open:
     name: str
     texts: list[int] = field(default_factory=list)
     elements: int = 0
+    tag: int = -1  # its opening tag's index in the parts
+    clips: bool = False  # it clips what overflows it
+
+
+def _clipping_classes(document: str) -> set[str]:
+    """Classes a <style> rule makes clip their overflow."""
+    classes = set(_CLIP_CLASSES)
+    for block in _STYLE_BLOCK_RE.findall(document):
+        for selectors, body in _RULE_RE.findall(block):
+            if not _CLIPS_RE.search(body):
+                continue
+            for selector in selectors.split(","):
+                subject = re.split(r"[\s>+~]+", selector.strip())[-1]
+                classes.update(re.findall(r"\.([\w-]+)", subject))
+    return classes
+
+
+def _tag_clips(tag: str, clipping: set[str]) -> bool:
+    attributes = {name.lower(): value[1:-1] for name, value in _ATTR_RE.findall(tag)}
+    if _CLIPS_RE.search(attributes.get("style", "")):
+        return True
+    return bool(clipping & set(attributes.get("class", "").split()))
 
 
 def probe_text(document: str) -> tuple[str, dict[str, str]]:
+    """``document`` with text that fills an element wrapped in an id'd probe.
+
+    See ``_probe``, which also says which element clips each probe.
+    """
+    probed, texts, _ = _probe(document)
+    return probed, texts
+
+
+def _probe(document: str) -> tuple[str, dict[str, str], dict[str, str]]:
     """``document`` with text that fills an element wrapped in an id'd probe.
 
     Only an element whose whole content is one run of text (``<div>23.5°C
@@ -100,21 +143,25 @@ def probe_text(document: str) -> tuple[str, dict[str, str]]:
     ``:last-child`` and ``space-x-*`` match, moving the very layout being
     measured. The probe is ``all: unset``, so rules aimed at spans don't
     reach it, while inherited font, case and spacing still do. Returns the
-    probed document and ``{probe id: text}``; text inside ``<style>``,
-    ``<svg>`` and the like is left alone.
+    probed document, ``{probe id: text}`` and ``{probe id: the id of its
+    innermost ancestor that clips it}`` (an element that hides its
+    overflow gets one); text inside ``<style>``, ``<svg>`` and the like is
+    left alone.
     """
     parts = [part for part in _TOKEN_RE.split(document) if part]
-    wrap: list[int] = []
+    clipping = _clipping_classes(document)
+    wrap: list[tuple[int, int]] = []  # (text part, clipping tag part or -1)
     stack: list[_Open] = []
     opaque_depth = 0
 
     def close(element: _Open) -> None:
         if element.elements == 0 and len(element.texts) == 1:
-            wrap.append(element.texts[0])
+            clip = next((e.tag for e in reversed([*stack, element]) if e.clips), -1)
+            wrap.append((element.texts[0], clip))
 
     for index, part in enumerate(parts):
         if not part.startswith("<"):
-            if stack and not opaque_depth and _PUA_RE.sub("", part).strip():
+            if stack and not opaque_depth and _PUA_RE.sub("", unescape(part)).strip():
                 stack[-1].texts.append(index)
             continue
         if part.startswith("<!"):
@@ -144,17 +191,32 @@ def probe_text(document: str) -> tuple[str, dict[str, str]]:
         if stack:
             stack[-1].elements += 1
         if name not in _VOID and not part.rstrip(">").endswith("/"):
-            stack.append(_Open(name))
+            stack.append(_Open(name, tag=index, clips=_tag_clips(part, clipping)))
     while stack:
         close(stack.pop())
 
     texts: dict[str, str] = {}
-    for index in sorted(wrap):
+    clips: dict[str, str] = {}
+    clip_ids: dict[int, str] = {}
+    for index, clip in sorted(wrap):
         probe = _PROBE_ID.format(len(texts))
         visible = _PUA_RE.sub("", unescape(parts[index]))
         texts[probe] = " ".join(visible.split())
         parts[index] = f'<span id="{probe}" style="{_PROBE_STYLE}">{parts[index]}</span>'
-    return "".join(parts), texts
+        if clip >= 0:
+            if clip not in clip_ids:
+                clip_ids[clip], parts[clip] = _with_id(parts[clip], len(clip_ids))
+            clips[probe] = clip_ids[clip]
+    return "".join(parts), texts, clips
+
+
+def _with_id(tag: str, number: int) -> tuple[str, str]:
+    """``tag``'s id, giving it one if it has none, and the tag."""
+    for name, value in _ATTR_RE.findall(tag):
+        if name.lower() == "id" and value[1:-1]:
+            return value[1:-1], tag
+    element_id = _CLIP_ID.format(number)
+    return element_id, re.sub(r"^<\s*([\w-]+)", rf'<\1 id="{element_id}"', tag, count=1)
 
 
 # One long-lived Template per cell size, refilled for every check: each
@@ -195,23 +257,44 @@ def text_overflow(document: str, width: int, height: int) -> list[str]:
 
 def text_overflow_px(document: str, width: int, height: int) -> list[tuple[str, int]]:
     """``text_overflow``, each text with how far it runs past the cell, in px."""
-    probed, texts = probe_text(document)
+    return [
+        (text, px) for text, px, edge in text_past_edges(document, width, height) if edge == "side"
+    ]
+
+
+def text_past_edges(document: str, width: int, height: int) -> list[tuple[str, int, str]]:
+    """Texts the cell cuts: ``(text, px past the edge, "side" | "top" | "bottom")``.
+
+    What an element clips (``overflow: hidden``, ``text-overflow``) is
+    measured as it shows: only the part of the text inside that element.
+    """
+    probed, texts, clips = _probe(document)
     if not texts:
         return []
     boxes = _layout_boxes(probed, width, height)
-    overflowing: dict[str, int] = {}
+    found: dict[tuple[str, str], int] = {}
     for probe, text in texts.items():
         x, y, w, h = boxes.get(probe, (0.0, 0.0, 0.0, 0.0))
+        line = h
+        if (clip := clips.get(probe)) and (box := boxes.get(clip)):
+            cx, cy, cw, ch = box
+            x, y, right, bottom = max(x, cx), max(y, cy), min(x + w, cx + cw), min(y + h, cy + ch)
+            w, h = right - x, bottom - y
         if w <= 0 or h <= 0 or y >= height or y + h <= 0:
-            continue  # not displayed, or a row clipped off the top or bottom
+            continue  # not displayed, clipped away, or a row off the top or bottom
+        snippet = text if len(text) <= _SNIPPET_CHARS else text[: _SNIPPET_CHARS - 1] + "…"
         # The box is the text's advance, wider than its ink by the glyphs'
         # side bearings, which grow with the type
-        slack = _TOLERANCE_PX + _BEARING_SHARE * h
+        slack = _TOLERANCE_PX + _BEARING_SHARE * line
         if x < -slack or x + w > width + slack:
-            snippet = text if len(text) <= _SNIPPET_CHARS else text[: _SNIPPET_CHARS - 1] + "…"
             past = math.ceil(max(-x, x + w - width))
-            overflowing[snippet] = max(past, overflowing.get(snippet, 0))
-    return list(overflowing.items())
+            found[snippet, "side"] = max(past, found.get((snippet, "side"), 0))
+        leading = _TOLERANCE_PX + _LEADING_SHARE * line
+        if y + h > height + leading:
+            found[snippet, "bottom"] = math.ceil(y + h - height)
+        elif y < -leading:
+            found[snippet, "top"] = math.ceil(-y)
+    return [(text, px, edge) for (text, edge), px in found.items()]
 
 
 def cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> list[CellWarning]:
@@ -238,11 +321,12 @@ def _cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> lis
             continue
         x1, y1, x2, y2 = slot.rect
         try:
-            overflow = text_overflow_px(document, x2 - x1, y2 - y1)
+            cut = text_past_edges(document, x2 - x1, y2 - y1)
         except Exception:  # pragma: no cover - engine failure: no warning, still a preview
             _LOGGER.debug("Overflow check failed for slot %s", slot.index, exc_info=True)
-            overflow = []
-        if overflow:
-            texts, past = zip(*overflow, strict=True)
-            warnings.append(CellWarning(slot.index, "overflow", texts, past))
+            cut = []
+        for kind, edges in (("overflow", ("side",)), ("cut", ("top", "bottom"))):
+            if found := [(text, px) for text, px, edge in cut if edge in edges]:
+                texts, past = zip(*found, strict=True)
+                warnings.append(CellWarning(slot.index, kind, texts, past))
     return warnings
