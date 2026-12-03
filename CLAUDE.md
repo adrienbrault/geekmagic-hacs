@@ -126,7 +126,7 @@ custom_components/geekmagic/
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
 ├── llm_api.py        # LLM tools for AI agents (view editing), MCP hints
-├── cellcheck.py      # Text past an HTML cell's sides (AI render reports)
+├── cellcheck.py      # Text an HTML cell cuts off (AI render reports)
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
 ├── htmldoc.py        # Blitz document assembly, fluid kit, SVG helpers
@@ -421,7 +421,9 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   entities. Then the render adds, by slot, what widgets couldn't draw: a
   `render_html` that raised, or what a widget appended to
   `ctx.extra["problems"]` (the HTML widget's template errors), and
-  `cellcheck`'s text past an HTML cell's sides. A widget that falls back
+  `cellcheck`'s text an HTML cell cuts off (past a side, the top or the
+  bottom; only the part an `overflow: hidden` / `text-overflow` element
+  leaves visible counts). A widget that falls back
   to a placeholder should report why there.
 - Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails

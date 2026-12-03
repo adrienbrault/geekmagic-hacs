@@ -102,8 +102,8 @@ two things:
 - **A report for every slot**: its pixel size, its widget, and its
   problems: an entity that doesn't exist, is unavailable, or isn't a
   number where the widget needs one; options the widget can't use; an HTML
-  widget's template error, with the reason; text that runs past the side
-  of its cell; a widget that failed to draw; an empty slot. Every agent
+  widget's template error, with the reason; text its cell cuts off (past a
+  side, the top or the bottom, and by how much); a widget that failed to draw; an empty slot. Every agent
   can read this.
 - **`image_url`**: a short link to the rendered 240x240 PNG, valid for
   10 minutes. An agent that can fetch URLs (Claude Code can download it
