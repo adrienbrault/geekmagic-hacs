@@ -4,7 +4,7 @@ Every widget is configured in the GeekMagic panel (**View Editor → Widgets**):
 
 Sizes read *rows × columns*: `1x2` is two cells side by side, `2x1` two stacked, `2x3` two rows of three.
 
-**Contents:** [Entity](#entity) · [Date / Time](#date--time) · [Gauge](#gauge) · [Progress](#progress) · [Multi Progress](#multi-progress) · [Clock](#clock) · [Weather](#weather) · [Status](#status) · [Status List](#status-list) · [Climate](#climate) · [Chart](#chart) · [Candlestick Chart](#candlestick-chart) · [Media Player](#media-player) · [Camera](#camera) · [Image](#image) · [Text](#text) · [Attribute List](#attribute-list) · [HTML](#html) · [Templates in labels](#templates-in-labels)
+**Contents:** [Entity](#entity) · [Date / Time](#date--time) · [Gauge](#gauge) · [Progress](#progress) · [Multi Progress](#multi-progress) · [Multi Entity](#multi-entity) · [Clock](#clock) · [Weather](#weather) · [Status](#status) · [Status List](#status-list) · [Climate](#climate) · [Chart](#chart) · [Candlestick Chart](#candlestick-chart) · [Media Player](#media-player) · [Camera](#camera) · [Image](#image) · [Text](#text) · [Attribute List](#attribute-list) · [HTML](#html) · [Templates in labels](#templates-in-labels)
 
 ## Entity
 
@@ -123,6 +123,18 @@ Options: Title, Progress Items.
 | <img src="../samples/widgets/multi_progress_1x1.png" alt="Multi Progress widget 1x1"> | <img src="../samples/widgets/multi_progress_1x2.png" alt="Multi Progress widget 1x2"> | <img src="../samples/widgets/multi_progress_2x1.png" alt="Multi Progress widget 2x1"> | <img src="../samples/widgets/multi_progress_2x2.png" alt="Multi Progress widget 2x2"> |
 | **2x3** | **3x2** | **3x3** | |
 | <img src="../samples/widgets/multi_progress_2x3.png" alt="Multi Progress widget 2x3"> | <img src="../samples/widgets/multi_progress_3x2.png" alt="Multi Progress widget 3x2"> | <img src="../samples/widgets/multi_progress_3x3.png" alt="Multi Progress widget 3x3"> | |
+
+## Multi Entity
+
+`multi_entity` — several entities' values as a titled list: icon, name and value with its unit per row. Multi Progress without the bars.
+
+Options: Show Title, Title, Entities (entity, label and icon per row), Show Name, Show Icon, Show Unit, Decimal Places. A cell too narrow for a readable name drops the names on its own.
+
+| 1x1 | 1x2 | 2x1 | 2x2 |
+|:-:|:-:|:-:|:-:|
+| <img src="../samples/widgets/multi_entity_1x1.png" alt="Multi Entity widget 1x1"> | <img src="../samples/widgets/multi_entity_1x2.png" alt="Multi Entity widget 1x2"> | <img src="../samples/widgets/multi_entity_2x1.png" alt="Multi Entity widget 2x1"> | <img src="../samples/widgets/multi_entity_2x2.png" alt="Multi Entity widget 2x2"> |
+| **2x3** | **3x2** | **3x3** | |
+| <img src="../samples/widgets/multi_entity_2x3.png" alt="Multi Entity widget 2x3"> | <img src="../samples/widgets/multi_entity_3x2.png" alt="Multi Entity widget 3x2"> | <img src="../samples/widgets/multi_entity_3x3.png" alt="Multi Entity widget 3x3"> | |
 
 ## Clock
 
