@@ -29,7 +29,7 @@ from ..htmldoc import CellContext, mdi_span
 from ._htmlkit import template_helpers
 from .base import Widget, WidgetConfig
 from .state import WidgetState
-from .weather import _condition_visual, _parse_forecast_day_name
+from .weather import _condition_label, _condition_visual, _parse_forecast_day_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -85,8 +85,9 @@ def _forecast_days(days: list[dict[str, Any]], state: WidgetState) -> list[dict[
     """Copies of forecast entries, plus what a template can't derive itself.
 
     ``day`` is the weekday (``Mon``) in Home Assistant's timezone, as the
-    Weather widget shows it; ``icon`` and ``color`` are the Weather
-    widget's glyph and theme role for the entry's condition. The cached
+    Weather widget shows it; ``label`` is its condition in words
+    (``Partly Cloudy``); ``icon`` and ``color`` are the Weather widget's
+    glyph and theme role for the entry's condition. The cached
     entries are shared by every display, so they are never handed out.
     """
     tz = state.now.tzinfo if state.now else None
@@ -96,11 +97,13 @@ def _forecast_days(days: list[dict[str, Any]], state: WidgetState) -> list[dict[
             continue
         # The Weather widget's visual: a day it can't depict (no condition,
         # unknown, a provider's own string) gets the muted no-data glyph
-        icon, color = _condition_visual(day.get("condition"))
+        condition = day.get("condition")
+        icon, color = _condition_visual(condition)
         result.append(
             {
                 **day,
                 "day": _parse_forecast_day_name(day.get("datetime", ""), f"D{index + 1}", tz),
+                "label": _condition_label(condition) if isinstance(condition, str) else "",
                 "icon": "mdi:" + icon,
                 "color": color,
             }
@@ -252,8 +255,8 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
     ),
     "variables": {
         "state, name, unit, attributes": (
-            "the widget's entity (options.entity_id, else the widget's entity_id): "
-            "its state (a string), friendly name, unit and attributes"
+            "the widget's entity (its entity_id): its state (a string), friendly name, "
+            "unit and attributes"
         ),
         "entity": "that entity as an object (entity.state, entity.attributes, ...); None if none",
         "now": "the current time (timezone-aware datetime)",
@@ -274,7 +277,8 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
         "forecast('weather.x')": (
             "the daily forecast: a list of dicts (datetime, condition, temperature, "
             "templow, precipitation_probability, ...), today first, each with day "
-            "('Mon'), icon ('mdi:weather-rainy') and color added. [] if none"
+            "('Mon'), label ('Partly Cloudy'), icon ('mdi:weather-rainy') and color "
+            "added. [] if none"
         ),
         "picture('camera.x')": (
             "a data: URI for <img src>: a camera snapshot, album art or entity picture. '' if none"
@@ -298,7 +302,8 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             "secondary, success, warning, error, info, muted, text-primary, "
             "text-secondary, text-tertiary, accent, accent-0...) or CSS colours. Sizes "
             "are px numbers or CSS lengths; without one, ring/arc/sparkline fill their "
-            "parent's width. Values may be state strings ('unavailable' reads 0)."
+            "parent's width, so give that parent one (see .cell). Values may be state "
+            "strings ('unavailable' reads 0)."
         ),
     },
     "css": {
@@ -315,7 +320,11 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             "var(--accent-0)..., var(--radius): the theme's, so cells match it"
         ),
         "classes": {
-            ".cell": "flex column filling the cell, space-evenly (add .row for a row)",
+            ".cell": (
+                "flex column filling the cell, space-evenly, its children centred "
+                "(align-items: center): a child is only as wide as its content, so give "
+                "one that should span the cell width: 100% (add .row for a row)"
+            ),
             ".t-hero": "the main value, bold, scaled to the cell",
             ".t-value": "a secondary emphasised value",
             ".t-unit": "a unit, in the secondary colour",
@@ -328,6 +337,17 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             ),
         },
     },
+    "animation": (
+        "Set options.animate (and loop_seconds: 0.8-4, default 1.6) to render the "
+        "template's CSS @keyframes as a looping GIF, 10 fps up to 2 s, 7 fps beyond. "
+        "transform, opacity, colours and sizes of HTML elements animate; nothing inside "
+        "an <svg> does (animate the element around it). A negative animation-delay "
+        "starts a copy partway through, to stagger copies. A display plays it only with "
+        "its Animations switch on and only if the GIF fits its 400 KB upload, else it "
+        "shows the first frame: geekmagic__render_view reports both and shows the "
+        "frames. Large areas that change every frame (moving gradients, noise) bloat "
+        "the GIF."
+    ),
     "rules": [
         "Write entity ids as quoted literals: only those are fetched for the render. "
         "states(some_variable) reads 'unknown', history(var) and forecast(var) are empty.",
