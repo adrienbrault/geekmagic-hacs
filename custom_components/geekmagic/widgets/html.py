@@ -266,6 +266,9 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             "the Chart widget's series: up to 96 numbers, oldest first, each the "
             "time-weighted average of one equal slice of the window (no timestamps; "
             "fewer when the history starts inside the window). On/off reads 1.0/0.0. "
+            "The list also has .hours (the span its numbers cover, under the window "
+            "when the history starts inside it), .min and .max (the extremes recorded "
+            "in the window: a spike shows in .max above every average). "
             "hours: above 0, up to 24 (default 24). [] if none"
         ),
         "forecast('weather.x')": (
