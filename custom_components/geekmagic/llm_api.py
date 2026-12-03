@@ -1,20 +1,16 @@
 """GeekMagic view editing as LLM tools.
 
 Tools an AI agent uses to build and edit views, the same thing the panel
-does. Assist (with an LLM conversation agent: Anthropic, OpenAI, Google,
-Ollama...) and MCP clients (Claude Desktop, Claude Code... through Home
-Assistant's MCP Server integration) both get them from an LLM API:
-
-- Home Assistant 2026.11 and later: the built-in "Home Assistant" API,
-  which manages Home Assistant itself and is admin-only. The ``llm``
-  platform (``llm.py``) adds these tools to it, prefixed ``geekmagic__``
-  like every integration's.
-- Before: a "GeekMagic displays" API of its own, registered here.
+does. They are part of Home Assistant's built-in "Home Assistant" LLM API
+(2026.11+), which manages Home Assistant itself and is admin-only: the
+``llm`` platform (``llm.py``) adds them to it. MCP clients (Claude,
+ChatGPT... through Home Assistant's MCP Server integration) and Assist
+with an LLM conversation agent get them from there.
 
 The tools go through the same store and coordinators as the panel's
-websocket commands, and are admin-only like them. The standalone API
-gives anyone else no tools rather than an error, so it can sit next to
-Assist for a voice satellite (no user) without breaking it.
+websocket commands, and are admin-only like them. Each declares MCP hints
+(read-only, destructive...): the MCP Server's read-only mode (2026.12+)
+keeps the ones that change nothing.
 
 Writes are validated against the widget ``SCHEMA``s before they are
 saved, and every error says what was wrong and what is accepted, so a
@@ -33,7 +29,7 @@ import re
 import secrets
 import time
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import voluptuous as vol
 from aiohttp import web
@@ -71,9 +67,6 @@ if TYPE_CHECKING:
     from .store import GeekMagicStore
 
 _LOGGER = logging.getLogger(__name__)
-
-LLM_API_ID = DOMAIN
-LLM_API_NAME = "GeekMagic displays"
 
 # Rendered PNGs, by unguessable token, until they expire.
 DATA_RENDERS: HassKey[dict[str, tuple[float, bytes]]] = HassKey(f"{DOMAIN}_llm_renders")
@@ -126,51 +119,20 @@ def make_tools() -> list[llm.Tool]:
 
 
 @callback
-def async_setup_llm_api(hass: HomeAssistant) -> None:
-    """Set up the tools' plumbing (once per Home Assistant process).
+def async_setup_render_view(hass: HomeAssistant) -> None:
+    """Serve ``geekmagic__render_view``'s images (once per process).
 
-    Registers the render image view: aiohttp freezes its router once
-    Home Assistant's web server runs, so it can't wait for the first
-    render. On cores without the "Home Assistant" API, registers the
-    standalone GeekMagic API; newer ones get the tools from ``llm.py``.
+    At setup: aiohttp freezes its router once Home Assistant's web server
+    runs, so it can't wait for the first render. Only where the tools are
+    offered (``llm.py``).
     """
-    if hass.http is not None and not hass.data.get(DATA_RENDER_VIEW):
+    if (
+        core_has_home_assistant_api()
+        and hass.http is not None
+        and not hass.data.get(DATA_RENDER_VIEW)
+    ):
         hass.http.register_view(RenderImageView())
         hass.data[DATA_RENDER_VIEW] = True
-    if core_has_home_assistant_api():
-        return
-    try:
-        llm.async_register_api(hass, GeekMagicAPI(hass=hass, id=LLM_API_ID, name=LLM_API_NAME))
-    except HomeAssistantError:
-        _LOGGER.debug("GeekMagic LLM API already registered")
-
-
-class GeekMagicAPI(llm.API):
-    """The standalone GeekMagic LLM API, for cores before 2026.11."""
-
-    async def async_get_api_instance(self, llm_context: llm.LLMContext) -> llm.APIInstance:
-        """The tools, or none for anyone but an admin.
-
-        Not ``requires_admin`` (newer cores): that refuses the whole
-        merged API, so a voice satellite (no user) would lose Assist too
-        when an agent has both APIs ticked.
-        """
-        if not await _is_admin(self.hass, llm_context):
-            return llm.APIInstance(
-                api=self,
-                api_prompt=(
-                    "The GeekMagic display tools are only available to Home Assistant "
-                    "administrators. Tell the user to ask from an administrator account."
-                ),
-                llm_context=llm_context,
-                tools=[],
-            )
-        return llm.APIInstance(
-            api=self,
-            api_prompt=API_PROMPT,
-            llm_context=llm_context,
-            tools=make_tools(),
-        )
 
 
 async def _is_admin(hass: HomeAssistant, llm_context: llm.LLMContext) -> bool:
@@ -186,12 +148,6 @@ async def _is_admin(hass: HomeAssistant, llm_context: llm.LLMContext) -> bool:
 # =============================================================================
 
 
-def _annotations(**kwargs: bool) -> Any:
-    """``llm.ToolAnnotations`` where the core has them (MCP hints), else None."""
-    cls = getattr(llm, "ToolAnnotations", None)
-    return cls(**kwargs) if cls is not None else None
-
-
 def _result(data: dict[str, Any]) -> Any:
     """A ``ToolResult`` where the core has it; a bare dict is deprecated there."""
     cls = getattr(llm, "ToolResult", None)
@@ -202,15 +158,16 @@ class GeekMagicTool(llm.Tool):
     """Base for the GeekMagic tools: admin check, store access, result type."""
 
     integration = DOMAIN
+    # MCP hints (``llm.ToolAnnotations``), over core's cautious defaults:
+    # writes, may change or drop what is there (``destructive``, rather
+    # than only adding), and repeating a call may do more. None of the
+    # tools reach outside Home Assistant.
+    hints: ClassVar[dict[str, bool]] = {}
 
     def __init__(self) -> None:
-        """Set MCP annotations where the core supports them."""
-        annotations = self._annotations()
-        if annotations is not None:
-            self.annotations = annotations
-
-    def _annotations(self) -> Any:
-        return _annotations(read_only=False, destructive=False, open_world=False)
+        """Set the MCP hints where the core supports them."""
+        if (annotations := getattr(llm, "ToolAnnotations", None)) is not None:
+            self.annotations = annotations(**{"open_world": False} | self.hints)
 
     async def async_call(
         self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext
@@ -225,8 +182,7 @@ class GeekMagicTool(llm.Tool):
 
 
 class _ReadOnlyTool(GeekMagicTool):
-    def _annotations(self) -> Any:
-        return _annotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+    hints: ClassVar[dict[str, bool]] = {"read_only": True, "destructive": False, "idempotent": True}
 
 
 def _store(hass: HomeAssistant) -> GeekMagicStore:
@@ -525,6 +481,7 @@ class GetCatalogTool(_ReadOnlyTool):
     """Layouts, themes and widget types with every option."""
 
     name = "geekmagic__get_catalog"
+    title = "GeekMagic catalog"
     description = (
         "List the layouts (slot count and each slot's pixel size), themes and widget "
         "types of GeekMagic displays, with every widget option, its type and allowed "
@@ -570,6 +527,7 @@ class GetViewsTool(_ReadOnlyTool):
     """Every view and every display."""
 
     name = "geekmagic__get_views"
+    title = "List GeekMagic views and displays"
     description = (
         "List every GeekMagic view (layout, theme, widgets per slot) and every display "
         "(its assigned views, the view on screen, whether it is online)."
@@ -605,6 +563,7 @@ class FindEntitiesTool(_ReadOnlyTool):
     """
 
     name = "geekmagic__find_entities"
+    title = "Find entities for GeekMagic widgets"
     description = (
         "Find Home Assistant entities to put in widgets, by words in their id or name, "
         "by domain, or by the widget type that will show them."
@@ -655,6 +614,8 @@ class CreateViewTool(GeekMagicTool):
     """Create an empty view."""
 
     name = "geekmagic__create_view"
+    title = "Create a GeekMagic view"
+    hints: ClassVar[dict[str, bool]] = {"destructive": False}
     description = (
         "Create a GeekMagic view with a layout and theme. It starts empty: fill its "
         "slots with geekmagic__set_widget, then assign it to a display."
@@ -682,6 +643,8 @@ class DuplicateViewTool(GeekMagicTool):
     """Copy a view, to rework it without touching the original."""
 
     name = "geekmagic__duplicate_view"
+    title = "Duplicate a GeekMagic view"
+    hints: ClassVar[dict[str, bool]] = {"destructive": False}
     description = (
         "Copy a GeekMagic view (layout, theme and widgets). Edit the copy to rework a "
         "view without changing what displays show, then assign the copy when it is done."
@@ -706,6 +669,8 @@ class UpdateViewTool(GeekMagicTool):
     """Rename a view, or change its layout or theme."""
 
     name = "geekmagic__update_view"
+    title = "Update a GeekMagic view"
+    hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
         "Rename a GeekMagic view or change its layout or theme. Widgets keep their slot "
         "numbers; those beyond the new layout's slots are kept but hidden."
@@ -731,6 +696,8 @@ class SetWidgetTool(GeekMagicTool):
     """Put a widget in a slot, replacing what is there."""
 
     name = "geekmagic__set_widget"
+    title = "Set a GeekMagic widget"
+    hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
         "Put a widget in a slot of a GeekMagic view, replacing whatever is there. "
         "Options are the widget type's options from geekmagic__get_catalog; leave out "
@@ -763,6 +730,8 @@ class ClearWidgetTool(GeekMagicTool):
     """Empty a slot."""
 
     name = "geekmagic__clear_widget"
+    title = "Clear a GeekMagic widget"
+    hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = "Remove the widget from a slot of a GeekMagic view."
     parameters = vol.Schema(
         {
@@ -782,6 +751,8 @@ class AssignViewsTool(GeekMagicTool):
     """Set the views a display cycles through."""
 
     name = "geekmagic__assign_views"
+    title = "Assign views to a GeekMagic display"
+    hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
         "Set the views a GeekMagic display cycles through, in order. This replaces the "
         "display's list: include the views it already has to keep them."
@@ -806,6 +777,9 @@ class ShowViewTool(GeekMagicTool):
     """Switch a display to one of its views now."""
 
     name = "geekmagic__show_view"
+    title = "Show a view on a GeekMagic display"
+    # Switches what the screen shows; loses nothing
+    hints: ClassVar[dict[str, bool]] = {"destructive": False, "idempotent": True}
     description = "Switch a GeekMagic display to one of its assigned views now."
     parameters = vol.Schema(
         {
@@ -829,10 +803,11 @@ class ShowViewTool(GeekMagicTool):
         return {"display_id": entry.entry_id, "current_view_id": coordinator.current_view_id}
 
 
-class RenderViewTool(GeekMagicTool):
+class RenderViewTool(_ReadOnlyTool):
     """Render a view: a link to the image, and a report of each slot."""
 
     name = "geekmagic__render_view"
+    title = "Render a GeekMagic view"
     description = (
         "Render a GeekMagic view exactly as a display would show it. Returns each slot's "
         "pixel size, its widget and its problems (missing or unavailable entities, "
@@ -840,9 +815,6 @@ class RenderViewTool(GeekMagicTool):
         "valid for 10 minutes, for clients that can fetch URLs."
     )
     parameters = vol.Schema({vol.Required("view", description="View id or name"): str})
-
-    def _annotations(self) -> Any:
-        return _annotations(read_only=True, destructive=False, idempotent=True, open_world=False)
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         view = _find_view(hass, args["view"])

@@ -73,8 +73,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # Register WebSocket commands
     async_register_websocket_commands(hass)
 
-    # Let AI agents (Assist with an LLM, MCP clients) edit views
-    await _async_setup_llm_api(hass)
+    # Serve the AI tools' renders (the tools themselves are in llm.py)
+    await _async_setup_render_view(hass)
 
     # Register custom panel
     await async_register_panel(hass)
@@ -113,20 +113,20 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     return True
 
 
-async def _async_setup_llm_api(hass: HomeAssistant) -> None:
-    """Register the LLM API, when this core can.
+async def _async_setup_render_view(hass: HomeAssistant) -> None:
+    """Serve the AI render tool's images, on cores that offer the tools.
 
     Imported in the executor, and optional: on cores before 2025.6,
     ``homeassistant.helpers.llm`` imports the conversation integration,
     whose requirements (hassil) a minimal install may not have. Displays
-    must keep working there, just without the AI tools.
+    must keep working there; those cores have no AI tools anyway.
     """
     try:
         module = await async_import_module(hass, f"{__package__}.llm_api")
     except ImportError as err:
-        _LOGGER.info("GeekMagic AI tools unavailable on this Home Assistant: %s", err)
+        _LOGGER.debug("GeekMagic AI tools unavailable on this Home Assistant: %s", err)
         return
-    module.async_setup_llm_api(hass)
+    module.async_setup_render_view(hass)
 
 
 def _device_by_identifier(

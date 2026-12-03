@@ -1,10 +1,10 @@
-"""The GeekMagic LLM tools: what Assist and MCP clients edit views with.
+"""The GeekMagic LLM tools: what MCP clients and Assist edit views with.
 
-Instances come from ``llm.async_get_api``, the call a conversation agent
-and the MCP server make, so the admin gate, the schemas and the result
-type are tested as an agent meets them: from Home Assistant's own
-"Home Assistant" API on cores that have it (the ``llm`` platform), from
-the standalone GeekMagic API before.
+On cores with Home Assistant's own "Home Assistant" API (2026.11+), the
+tools come from ``llm.async_get_api``, the call the MCP server and a
+conversation agent make, so the admin gate, the schemas and the result
+type are tested as an agent meets them. Earlier cores offer no AI tools;
+the tools' logic is still tested there, on instances made directly.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ from custom_components.geekmagic.const import DOMAIN, LAYOUT_SLOT_COUNTS
 from custom_components.geekmagic.llm_api import (
     API_PROMPT,
     DATA_RENDERS,
-    LLM_API_ID,
-    async_setup_llm_api,
+    async_setup_render_view,
     core_has_home_assistant_api,
+    make_tools,
 )
 from custom_components.geekmagic.store import GeekMagicStore
 from custom_components.geekmagic.widgets import WIDGET_TYPE_SCHEMAS
@@ -39,10 +39,13 @@ SHAPES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "panel_option_shapes.json").read_text()
 )
 
-ALL_TOOLS = {
+READ_ONLY_TOOLS = {
     "geekmagic__get_catalog",
     "geekmagic__get_views",
     "geekmagic__find_entities",
+    "geekmagic__render_view",
+}
+ALL_TOOLS = READ_ONLY_TOOLS | {
     "geekmagic__create_view",
     "geekmagic__duplicate_view",
     "geekmagic__update_view",
@@ -50,8 +53,11 @@ ALL_TOOLS = {
     "geekmagic__clear_widget",
     "geekmagic__assign_views",
     "geekmagic__show_view",
-    "geekmagic__render_view",
 }
+
+needs_core_api = pytest.mark.skipif(
+    not core_has_home_assistant_api(), reason='no "Home Assistant" LLM API before 2026.11'
+)
 
 
 def _llm_context(user_id: str | None) -> llm.LLMContext:
@@ -73,12 +79,22 @@ def _data(result: Any) -> dict[str, Any]:
     return result.data if hasattr(result, "data") else result
 
 
+@dataclasses.dataclass
+class Agent:
+    """What an agent calls the tools with."""
+
+    hass: HomeAssistant
+    tools: list[llm.Tool]
+    llm_context: llm.LLMContext
+    prompt: str
+    custom_serializer: Any = None
+
+
 @pytest.fixture
 async def store(hass: HomeAssistant) -> GeekMagicStore:
     store = GeekMagicStore(hass)
     await store.async_load()
     hass.data.setdefault(DOMAIN, {})["store"] = store
-    async_setup_llm_api(hass)
     hass.states.async_set(
         "sensor.temp", "21.5", {"friendly_name": "Room", "unit_of_measurement": "°C"}
     )
@@ -94,22 +110,28 @@ async def store(hass: HomeAssistant) -> GeekMagicStore:
 
 
 async def _get_api(hass: HomeAssistant, user_id: str | None) -> llm.APIInstance:
-    """The API instance an agent of ``user_id`` gets the GeekMagic tools from."""
-    if core_has_home_assistant_api():
-        hass.config.components.add(DOMAIN)  # so the llm integration finds llm.py
-        assert await async_setup_component(hass, "llm", {})
-        api_id = llm.LLM_API_HOME_ASSISTANT  # ty: ignore[missing-attribute]
-    else:
-        api_id = LLM_API_ID
+    """Core's "Home Assistant" API, as an agent of ``user_id`` gets it."""
+    hass.config.components.add(DOMAIN)  # so the llm integration finds llm.py
+    assert await async_setup_component(hass, "llm", {})
+    api_id = llm.LLM_API_HOME_ASSISTANT  # ty: ignore[missing-attribute]
     return await llm.async_get_api(hass, api_id, _llm_context(user_id))
 
 
 @pytest.fixture
-async def api(hass: HomeAssistant, store: GeekMagicStore, hass_admin_user) -> llm.APIInstance:
-    return await _get_api(hass, hass_admin_user.id)
+async def api(hass: HomeAssistant, store: GeekMagicStore, hass_admin_user) -> Agent:
+    if not core_has_home_assistant_api():
+        return Agent(hass, make_tools(), _llm_context(hass_admin_user.id), API_PROMPT)
+    instance = await _get_api(hass, hass_admin_user.id)
+    return Agent(
+        hass,
+        instance.tools,
+        instance.llm_context,
+        instance.api_prompt,
+        instance.custom_serializer,
+    )
 
 
-async def _call(api: llm.APIInstance, name: str, /, **args: Any) -> dict[str, Any]:
+async def _call(api: Agent, name: str, /, **args: Any) -> dict[str, Any]:
     """Call a tool as an agent does: schema first, then the tool.
 
     Not through ``APIInstance.async_call_tool``: that only adds a
@@ -118,7 +140,7 @@ async def _call(api: llm.APIInstance, name: str, /, **args: Any) -> dict[str, An
     """
     tool = next(t for t in api.tools if t.name == name)
     tool_input = llm.ToolInput(tool_name=name, tool_args=tool.parameters(dict(args)))
-    return _data(await tool.async_call(api.api.hass, tool_input, api.llm_context))
+    return _data(await tool.async_call(api.hass, tool_input, api.llm_context))
 
 
 # =============================================================================
@@ -126,39 +148,39 @@ async def _call(api: llm.APIInstance, name: str, /, **args: Any) -> dict[str, An
 # =============================================================================
 
 
-async def test_admin_gets_every_tool(api: llm.APIInstance) -> None:
+@needs_core_api
+async def test_admin_gets_every_tool(api: Agent) -> None:
     geekmagic = {tool.name for tool in api.tools if tool.name.startswith("geekmagic__")}
     assert geekmagic == ALL_TOOLS
-    assert API_PROMPT in api.api_prompt
+    assert API_PROMPT in api.prompt
 
 
+@needs_core_api
 @pytest.mark.parametrize("user", ["read_only", "none"])
 async def test_only_admins_get_tools(
     hass: HomeAssistant, store: GeekMagicStore, hass_read_only_user, user: str
 ) -> None:
-    """Anyone else gets no tools: no user is a voice satellite.
-
-    Core's "Home Assistant" API refuses them outright. The standalone API
-    hands them an empty instance instead: an error would break Assist
-    itself for an agent that has both APIs ticked.
-    """
+    """Core's "Home Assistant" API refuses anyone else: no user is a voice satellite."""
     user_id = hass_read_only_user.id if user == "read_only" else None
-    if core_has_home_assistant_api():
-        with pytest.raises(Unauthorized):
-            await _get_api(hass, user_id)
-    else:
-        assert (await _get_api(hass, user_id)).tools == []
+    with pytest.raises(Unauthorized):
+        await _get_api(hass, user_id)
 
 
-async def test_not_offered_to_assist(hass: HomeAssistant, store: GeekMagicStore) -> None:
-    """Assist is bounded by exposed entities; these tools configure displays."""
+async def test_only_in_the_home_assistant_api(hass: HomeAssistant, store: GeekMagicStore) -> None:
+    """Not in Assist's API, bounded by exposed entities: these configure displays.
+
+    Nor anywhere on cores without the "Home Assistant" API: 2026.8-2026.10
+    load the platform all the same.
+    """
     from custom_components.geekmagic.llm import async_get_tools
 
     assert async_get_tools(hass, _llm_context(None), "assist") is None
+    if not core_has_home_assistant_api():
+        assert async_get_tools(hass, _llm_context(None), "homeassistant") is None
 
 
 async def test_tool_refuses_a_non_admin_caller(
-    hass: HomeAssistant, api: llm.APIInstance, hass_read_only_user
+    hass: HomeAssistant, api: Agent, hass_read_only_user
 ) -> None:
     """Each call checks again: an instance must not outlive its user's rights."""
     tool = next(t for t in api.tools if t.name == "geekmagic__get_views")
@@ -170,19 +192,39 @@ async def test_tool_refuses_a_non_admin_caller(
         )
 
 
+@pytest.mark.skipif(not hasattr(llm, "ToolAnnotations"), reason="no MCP hints on this core")
+async def test_mcp_hints(api: Agent) -> None:
+    """The MCP Server's read-only mode keeps exactly the tools that change nothing.
+
+    Clients confirm destructive calls: those that change or drop what is
+    there, not those that only add (a view) or switch the screen.
+    """
+    tools = {tool.name: tool for tool in api.tools if tool.name in ALL_TOOLS}
+    hints = {name: tool.annotations for name, tool in tools.items()}  # ty: ignore[missing-attribute]
+    assert {name for name, hint in hints.items() if hint.read_only} == READ_ONLY_TOOLS
+    assert {name for name, hint in hints.items() if hint.destructive} == {
+        "geekmagic__update_view",
+        "geekmagic__set_widget",
+        "geekmagic__clear_widget",
+        "geekmagic__assign_views",
+    }
+    assert {name for name, hint in hints.items() if not hint.idempotent} == {
+        "geekmagic__create_view",
+        "geekmagic__duplicate_view",
+    }
+    assert not any(hint.open_world for hint in hints.values())
+    for tool in tools.values():
+        assert tool.title  # ty: ignore[missing-attribute]
+        assert tool.integration == DOMAIN  # ty: ignore[missing-attribute]
+
+
 async def test_registering_twice_is_harmless(hass: HomeAssistant, store: GeekMagicStore) -> None:
-    async_setup_llm_api(hass)
+    assert await async_setup_component(hass, "http", {})
+    async_setup_render_view(hass)
+    async_setup_render_view(hass)
 
 
-async def test_standalone_api_only_before_the_home_assistant_api(
-    hass: HomeAssistant, store: GeekMagicStore
-) -> None:
-    """Never both: an agent with both ticked would get every tool twice."""
-    registered = {api.id for api in llm.async_get_apis(hass)}
-    assert (LLM_API_ID in registered) is not core_has_home_assistant_api()
-
-
-async def test_schemas_convert_for_agents(api: llm.APIInstance) -> None:
+async def test_schemas_convert_for_agents(api: Agent) -> None:
     """Every tool's parameters become a JSON schema, as agents and MCP send them."""
     try:
         from probatio import to_openapi as convert  # ty: ignore[import-not-found]
@@ -199,7 +241,7 @@ async def test_schemas_convert_for_agents(api: llm.APIInstance) -> None:
 # =============================================================================
 
 
-async def test_catalog_lists_everything(api: llm.APIInstance) -> None:
+async def test_catalog_lists_everything(api: Agent) -> None:
     catalog = await _call(api, "geekmagic__get_catalog")
     json.dumps(catalog)
     assert set(catalog["widget_types"]) == set(WIDGET_TYPE_SCHEMAS)
@@ -212,7 +254,7 @@ async def test_catalog_lists_everything(api: llm.APIInstance) -> None:
     assert "row_fields" in gauge["color_thresholds"]
 
 
-async def test_find_entities(api: llm.APIInstance) -> None:
+async def test_find_entities(api: Agent) -> None:
     found = await _call(api, "geekmagic__find_entities", domain="sensor")
     assert [e["entity_id"] for e in found["entities"]] == [
         "sensor.broken",
@@ -232,7 +274,7 @@ async def test_find_entities(api: llm.APIInstance) -> None:
     ]
 
     # Word starts rank first: "temp" is in "attempted" too
-    hass = api.api.hass
+    hass = api.hass
     hass.states.async_set("sensor.backup_attempted", "x", {"friendly_name": "Backup"})
     found = await _call(api, "geekmagic__find_entities", query="temp")
     assert [e["entity_id"] for e in found["entities"]] == [
@@ -248,9 +290,7 @@ async def test_find_entities(api: llm.APIInstance) -> None:
     assert found["total"] > 1
 
 
-async def test_get_views_lists_displays_loaded_or_not(
-    hass: HomeAssistant, api: llm.APIInstance
-) -> None:
+async def test_get_views_lists_displays_loaded_or_not(hass: HomeAssistant, api: Agent) -> None:
     entry = MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": ["v1"]})
     entry.add_to_hass(hass)
     result = await _call(api, "geekmagic__get_views")
@@ -270,7 +310,7 @@ async def test_get_views_lists_displays_loaded_or_not(
 # =============================================================================
 
 
-async def test_build_a_view(api: llm.APIInstance, store: GeekMagicStore) -> None:
+async def test_build_a_view(api: Agent, store: GeekMagicStore) -> None:
     created = await _call(api, "geekmagic__create_view", name="Desk", layout="split_vertical")
     view_id = created["view_id"]
     assert created["theme"] == "watchos"  # the panel's default for new views
@@ -313,9 +353,7 @@ async def test_build_a_view(api: llm.APIInstance, store: GeekMagicStore) -> None
     assert cleared["slots"][0]["problems"] == ["empty"]
 
 
-async def test_set_widget_reports_every_problem(
-    api: llm.APIInstance, store: GeekMagicStore
-) -> None:
+async def test_set_widget_reports_every_problem(api: Agent, store: GeekMagicStore) -> None:
     view_id = await store.async_create_view(name="V", layout="grid_2x2")
     with pytest.raises(HomeAssistantError) as err:
         await _call(
@@ -351,7 +389,7 @@ async def test_set_widget_reports_every_problem(
     ],
 )
 async def test_set_widget_rejects(
-    api: llm.APIInstance, store: GeekMagicStore, args: dict[str, Any], expected: str
+    api: Agent, store: GeekMagicStore, args: dict[str, Any], expected: str
 ) -> None:
     view_id = await store.async_create_view(name="V")
     with pytest.raises(HomeAssistantError, match=expected):
@@ -376,7 +414,7 @@ def _panel_value(spec: dict[str, Any]) -> Any:
 
 @pytest.mark.parametrize("widget_type", sorted(WIDGET_TYPE_SCHEMAS))
 async def test_accepts_everything_the_panel_saves(
-    api: llm.APIInstance, store: GeekMagicStore, widget_type: str
+    api: Agent, store: GeekMagicStore, widget_type: str
 ) -> None:
     """The validator must never refuse a value the panel itself saves."""
     schema = WIDGET_TYPE_SCHEMAS[widget_type]
@@ -408,7 +446,7 @@ async def test_accepts_everything_the_panel_saves(
 
 
 async def test_update_view_validates_and_reports_hidden_widgets(
-    api: llm.APIInstance, store: GeekMagicStore
+    api: Agent, store: GeekMagicStore
 ) -> None:
     view_id = await store.async_create_view(
         name="V",
@@ -423,9 +461,7 @@ async def test_update_view_validates_and_reports_hidden_widgets(
     assert result["hidden_widgets"]["widgets"] == [{"type": "text", "slot": 3, "label": "x"}]
 
 
-async def test_duplicate_view_leaves_the_original_alone(
-    api: llm.APIInstance, store: GeekMagicStore
-) -> None:
+async def test_duplicate_view_leaves_the_original_alone(api: Agent, store: GeekMagicStore) -> None:
     source_id = await store.async_create_view(
         name="Desk", layout="split_vertical", theme="night", widgets=[{"type": "clock", "slot": 0}]
     )
@@ -446,9 +482,7 @@ async def test_duplicate_view_leaves_the_original_alone(
         await _call(api, "geekmagic__duplicate_view", view="nope")
 
 
-async def test_assign_views_by_name(
-    hass: HomeAssistant, api: llm.APIInstance, store: GeekMagicStore
-) -> None:
+async def test_assign_views_by_name(hass: HomeAssistant, api: Agent, store: GeekMagicStore) -> None:
     entry = MockConfigEntry(domain=DOMAIN, title="Desk", options={"other": 1})
     entry.add_to_hass(hass)
     view_id = await store.async_create_view(name="Weather")
@@ -461,7 +495,7 @@ async def test_assign_views_by_name(
 
 
 async def test_show_view_needs_a_connected_display(
-    hass: HomeAssistant, api: llm.APIInstance, store: GeekMagicStore
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
 ) -> None:
     MockConfigEntry(domain=DOMAIN, title="Desk").add_to_hass(hass)
     view_id = await store.async_create_view(name="V")
@@ -475,7 +509,7 @@ async def test_show_view_needs_a_connected_display(
 
 
 async def test_render_reports_problems(
-    hass: HomeAssistant, api: llm.APIInstance, store: GeekMagicStore
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
 ) -> None:
     view_id = await store.async_create_view(
         name="V",
@@ -497,12 +531,13 @@ async def test_render_reports_problems(
     assert "render_error" not in result
 
 
+@needs_core_api
 async def test_render_links_to_the_png(
-    hass: HomeAssistant, api: llm.APIInstance, store: GeekMagicStore, hass_client_no_auth
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore, hass_client_no_auth
 ) -> None:
     """The signed URL serves the PNG without a header; the bare path does not."""
     assert await async_setup_component(hass, "http", {})
-    async_setup_llm_api(hass)  # registers the view, now that there is HTTP
+    async_setup_render_view(hass)  # registers the view, now that there is HTTP
     client = await hass_client_no_auth()
     view_id = await store.async_create_view(
         name="V", layout="fullscreen", widgets=[{"type": "clock", "slot": 0}]

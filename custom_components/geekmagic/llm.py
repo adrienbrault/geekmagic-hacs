@@ -1,11 +1,11 @@
 """LLM platform: the GeekMagic tools in Home Assistant's own admin API.
 
 Home Assistant 2026.11 and later collect integration tools through this
-platform into the built-in "Home Assistant" API (admin-only), which
-Assist and the MCP Server offer like any other. Only cores with the
-``llm`` integration (2026.8+) load it; ``llm_api`` registers a standalone
-API for the others. It must still import on every core: tools (and
-``tests/test_engine_probe.py``) import every module of the package.
+platform into the built-in "Home Assistant" API (admin-only), which the
+MCP Server and Assist offer like any other. Earlier cores have no AI
+tools: 2026.8-2026.10 load the platform but have no such API. It must
+still import on every core: tools (and ``tests/test_engine_probe.py``)
+import every module of the package.
 """
 
 from __future__ import annotations
@@ -32,8 +32,7 @@ def async_get_tools(hass: HomeAssistant, llm_context: LLMContext, api_id: str) -
     """The GeekMagic tools, for the "Home Assistant" API only.
 
     Not for Assist: its scope is the entities a user exposed, and these
-    tools configure the integration. 2026.8-2026.10 load this platform
-    but have no "Home Assistant" API; they get the standalone one.
+    tools configure the integration.
     """
     if (
         LLMTools is None
