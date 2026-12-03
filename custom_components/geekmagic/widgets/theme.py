@@ -31,6 +31,7 @@ card chrome at all.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Literal
 
@@ -40,6 +41,48 @@ from ..const import SCRIPT_FAMILIES
 Color = tuple[int, int, int]
 BorderStyle = Literal["none", "solid", "outline", "double"]
 FontWeight = Literal["light", "regular"]
+
+
+# =============================================================================
+# Level fills vs. the error colour
+# =============================================================================
+# A gauge ring/arc/bar or a progress bar with no colour of its own fills in
+# its slot's accent. When that accent looks like the theme's error colour,
+# the fill says "this value is bad" while nothing is wrong (watchOS pink,
+# slot 1 of the default rotation, is a hair from system red), so
+# ``Theme.get_level_accent`` skips such accents.
+#
+# Closeness is the "redmean" weighted RGB distance, a cheap approximation of
+# perceived difference that counts green, the channel the eye resolves best,
+# four times. Plain Euclidean RGB can't draw this line: it puts candy's hot
+# pink, a look-alike, 43 from candy's strawberry error, and soft's peach
+# accent, which IS soft's warning colour, 44 from soft's rose error. Redmean
+# distance from each accent to its theme's error (monochrome night left out):
+#
+#   look-alikes:  0  aurora 2, blueprint 3, brutal 1, ink 0 (the error itself)
+#                29  classic rose      40  light crimson
+#                59  watchos/standby pink, soft pink
+#                61  candy hot pink    72  sunset coral
+#   distinct:    87  soft peach (its warning)
+#               115  candy orange     119  sunset rose     125  ink ochre
+#               139  neon magenta, then 143 and up (watchOS orange: 192)
+#
+# The threshold sits mid-gap, about 7 from the nearest colour on each side.
+_ERROR_LOOKALIKE_DISTANCE = 80.0
+
+
+def _color_distance(a: Color, b: Color) -> float:
+    """Approximate perceived difference between two colours ("redmean").
+
+    Euclidean RGB with per-channel weights: green always counts 4x, red
+    counts more than blue between reddish colours and less between bluish
+    ones.
+    """
+    r_mean = (a[0] + b[0]) / 2
+    dr, dg, db = a[0] - b[0], a[1] - b[1], a[2] - b[2]
+    return math.sqrt(
+        (2 + r_mean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r_mean) / 256) * db * db
+    )
 
 
 # =============================================================================
@@ -193,6 +236,42 @@ class Theme:
     def get_accent_color(self, index: int) -> Color:
         """Get accent color for a slot index, cycling through available colors."""
         return self.accent_colors[index % len(self.accent_colors)]
+
+    @property
+    def level_accent_colors(self) -> tuple[Color, ...]:
+        """The accents a level fill (gauge, progress bar) may default to.
+
+        The rotation minus the colours that look like the theme's error,
+        which on a fill read as "this value is bad". Never empty: with
+        every accent too close it is ``primary``, or if that is close too,
+        the plain rotation. Monochrome themes keep the plain rotation:
+        their whole palette is one ramp, error included, so a fill's hue
+        says nothing.
+        """
+        if self.monochrome:
+            return self.accent_colors
+        kept = tuple(c for c in self.accent_colors if not self._looks_like_error(c))
+        if kept:
+            return kept
+        return self.accent_colors if self._looks_like_error(self.primary) else (self.primary,)
+
+    def get_level_accent(self, index: int) -> Color:
+        """Default colour of a level fill in slot ``index``.
+
+        The slot's accent when it is one of ``level_accent_colors``, else
+        the next accent in the rotation that is, so every other slot keeps
+        the colour ``get_accent_color`` gives it.
+        """
+        allowed = self.level_accent_colors
+        for step in range(len(self.accent_colors)):
+            candidate = self.get_accent_color(index + step)
+            if candidate in allowed:
+                return candidate
+        return allowed[0]
+
+    def _looks_like_error(self, color: Color) -> bool:
+        """Whether ``color`` would read as this theme's error colour."""
+        return _color_distance(color, self.error) < _ERROR_LOOKALIKE_DISTANCE
 
 
 # =============================================================================
