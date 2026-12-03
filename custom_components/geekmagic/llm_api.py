@@ -44,6 +44,7 @@ from homeassistant.helpers import llm
 from homeassistant.helpers.http import KEY_HASS
 from homeassistant.util.hass_dict import HassKey
 
+from .cellcheck import cell_warnings
 from .const import (
     DOMAIN,
     LAYOUT_GRID_2X2,
@@ -940,7 +941,8 @@ class RenderViewTool(_ReadOnlyTool):
     description = (
         "Render a GeekMagic view exactly as a display would show it. Returns each slot's "
         "pixel size, its widget and its problems (missing, unavailable or non-numeric "
-        "entities, invalid options, template errors, empty slots), and image_url: a link "
+        "entities, invalid options, template errors, text running past the cell, empty "
+        "slots), and image_url: a link "
         "to the 240x240 PNG, valid for 10 minutes, for clients that can fetch URLs."
     )
     parameters = vol.Schema({vol.Required("view", description="View id or name"): str})
@@ -1003,7 +1005,14 @@ async def _async_render_png(
     def _render() -> bytes:
         renderer = Renderer()
         states = inputs.widget_states(layout)
-        return renderer.to_png(render_still(renderer, layout, states, problems))
+        png = renderer.to_png(render_still(renderer, layout, states, problems))
+        # What the image shows but nothing raised: text past the cell's sides
+        for warning in cell_warnings(layout, states):
+            texts = ", ".join(f'"{text}"' for text in warning.items)
+            problems.setdefault(warning.slot, []).append(
+                f"text runs past the side of the cell: {texts}"
+            )
+        return png
 
     return await hass.async_add_executor_job(_render), problems
 

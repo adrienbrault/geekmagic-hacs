@@ -29,6 +29,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from custom_components.geekmagic.const import DOMAIN, LAYOUT_SLOT_COUNTS
+from custom_components.geekmagic.engine import get_engine
 from custom_components.geekmagic.llm_api import (
     API_PROMPT,
     DATA_RENDERS,
@@ -61,6 +62,7 @@ ALL_TOOLS = READ_ONLY_TOOLS | {
     "geekmagic__show_view",
 }
 
+requires_engine = pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
 needs_core_api = pytest.mark.skipif(
     not core_has_home_assistant_api(), reason='no "Home Assistant" LLM API before 2026.11'
 )
@@ -698,6 +700,24 @@ async def test_html_templates_are_checked(api: Agent, store: GeekMagicStore) -> 
         2: ["options.html is empty: the cell says No HTML configured"],
         3: ["empty"],
     }
+
+
+@requires_engine
+async def test_render_reports_text_past_the_cell(api: Agent, store: GeekMagicStore) -> None:
+    """Nothing raises when text runs across the bezel: only the image shows it."""
+    big = "<div class='cell'><div style='font-size: 60px; white-space: nowrap'>{}</div></div>"
+    view_id = await store.async_create_view(
+        name="V",
+        layout="grid_2x2",
+        widgets=[
+            {"type": "html", "slot": 0, "options": {"html": big.format("Partly cloudy")}},
+            {"type": "html", "slot": 1, "options": {"html": big.format("21°")}},
+        ],
+    )
+    result = await _call(api, "geekmagic__render_view", view=view_id)
+    problems = {s["slot"]: s.get("problems") for s in result["slots"]}
+    assert problems[0] == ['text runs past the side of the cell: "Partly cloudy"']
+    assert problems[1] is None
 
 
 async def test_render_reports_a_widget_that_failed(
