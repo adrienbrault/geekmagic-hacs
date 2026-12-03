@@ -427,9 +427,16 @@ async def ensure_areas(ha: HA) -> None:
             area_ids[name] = (await ha.ws_call("config/area_registry/create", name=name))["area_id"]
         for entity_id in entity_ids:
             try:
-                await ha.ws_call(
-                    "config/entity_registry/update", entity_id=entity_id, area_id=area_ids[name]
-                )
+                entity = await ha.ws_call("config/entity_registry/get", entity_id=entity_id)
+                # An entity named after its device (the demo's) takes the device's area
+                if device_id := entity.get("device_id"):
+                    await ha.ws_call(
+                        "config/device_registry/update", device_id=device_id, area_id=area_ids[name]
+                    )
+                else:
+                    await ha.ws_call(
+                        "config/entity_registry/update", entity_id=entity_id, area_id=area_ids[name]
+                    )
             except RuntimeError as err:  # not registered (yet): no area, nothing breaks
                 log(f"WARNING: no area for {entity_id}: {err}")
 
