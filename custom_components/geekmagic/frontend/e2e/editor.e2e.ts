@@ -10,6 +10,7 @@ import {
   entityState,
   expect,
   fakeDevice,
+  hassReady,
   openEditor,
   saveButton,
   selectSlot,
@@ -190,6 +191,7 @@ test.describe("an animated view", () => {
       ],
     });
     await page.reload();
+    await hassReady(page);
     // Count the animated renders the panel asks for, from the first one.
     await page.evaluate(() => {
       const ha = document.querySelector("home-assistant") as unknown as {

@@ -29,8 +29,21 @@ export interface FakeDeviceState {
   log: { path: string; status: number }[];
 }
 
+/**
+ * Wait until the page's Home Assistant is connected. After a load or a
+ * reload, `hass` only exists once the frontend's websocket is up.
+ */
+export async function hassReady(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("home-assistant") as unknown as { hass?: { connection?: unknown } })
+        ?.hass?.connection !== undefined
+  );
+}
+
 /** Call the Home Assistant websocket API as the logged-in panel user. */
 export async function ws<T>(page: Page, message: Record<string, unknown>): Promise<T> {
+  await hassReady(page);
   return page.evaluate(async (msg) => {
     const ha = document.querySelector("home-assistant") as unknown as {
       hass: { connection: { sendMessagePromise: (m: unknown) => Promise<unknown> } };
@@ -49,6 +62,7 @@ export async function callService(
 }
 
 export async function entityState(page: Page, entityId: string): Promise<string | undefined> {
+  await hassReady(page);
   return page.evaluate((id) => {
     const ha = document.querySelector("home-assistant") as unknown as {
       hass: { states: Record<string, { state: string }> };
@@ -62,6 +76,7 @@ export async function entityAttribute(
   entityId: string,
   attribute: string
 ): Promise<unknown> {
+  await hassReady(page);
   return page.evaluate(
     ([id, attr]) => {
       const ha = document.querySelector("home-assistant") as unknown as {
