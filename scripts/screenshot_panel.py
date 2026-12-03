@@ -10,7 +10,8 @@ Regenerates the README's screenshots on demand:
 
     scripts/dev-ha                       # start the dev HA (seeds device + demo views)
     scripts/dev-ha screenshot            # writes docs/panel-main.png, panel-editor.png,
-                                         # panel-layout-theme.png and device-info.png
+                                         # panel-layout-theme.png, panel-widgets.png
+                                         # and device-info.png
 
 or one of them, with options, e.g. another view or a dark UI:
 
@@ -21,7 +22,9 @@ The dev HA auto-logs the browser in (trusted_networks), so no credentials
 are needed. The editor has no URL of its own, so the script opens the
 panel, clicks the view's card and waits for the rendered preview (the
 layout target then opens the "Layout & theme" tab and waits for every
-theme tile). The device page is found through the frontend's own entity registry.
+theme tile; the widgets target opens the widget picker with "Change" and
+waits for every widget's preview). The device page is found through the
+frontend's own entity registry.
 
 Not wired into CI or update_samples.py on purpose: the demo sensors
 random-walk and the clock moves, so every run differs.
@@ -30,6 +33,7 @@ random-walk and the clock moves, so every run differs.
 from __future__ import annotations
 
 import argparse
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -41,11 +45,14 @@ OUTPUTS = {
     "main": REPO_ROOT / "docs" / "panel-main.png",
     "editor": REPO_ROOT / "docs" / "panel-editor.png",
     "layout": REPO_ROOT / "docs" / "panel-layout-theme.png",
+    "widgets": REPO_ROOT / "docs" / "panel-widgets.png",
     "device": REPO_ROOT / "docs" / "device-info.png",
 }
-# Default viewport height per target: the device page's Configuration card
-# sits below Controls/Sensors, so it needs a taller window.
-HEIGHTS = {"main": 1000, "editor": 1000, "layout": 1000, "device": 1400}
+# Default viewport per target: the device page's Configuration card sits
+# below Controls/Sensors, so it needs a taller window. The widget picker is
+# wider, for four widgets a row, and grows as tall as the picker.
+HEIGHTS = {"main": 1000, "editor": 1000, "layout": 1000, "widgets": 1000, "device": 1400}
+WIDTHS = {"widgets": 1600}
 DEFAULT_VIEW = "01 Overview (watchOS)"
 
 
@@ -148,6 +155,25 @@ def _open_layout_theme(page: Any, url: str, view: str) -> None:
         )
 
 
+def _open_widget_picker(page: Any, url: str, view: str) -> None:
+    """Open the view editor's widget picker, every widget's preview drawn."""
+    _open_editor(page, url, view)
+    page.locator("ha-button").filter(has_text="Change").first.click()
+    page.locator(".tiles .tile").first.wait_for(timeout=30_000)
+    # Grow the window until the whole picker is on screen, so the shot
+    # shows every widget type however many there are.
+    box = page.locator("ha-card", has=page.locator(".tiles")).first.bounding_box()
+    viewport = page.viewport_size
+    if box and viewport and box["y"] + box["height"] + 32 > viewport["height"]:
+        height = math.ceil(box["y"] + box["height"] + 32)
+        page.set_viewport_size({"width": viewport["width"], "height": height})
+    # Previews load lazily, once on screen.
+    for img in page.locator(".tiles img").element_handles():
+        page.wait_for_function(
+            "img => img.complete && img.naturalWidth > 0", arg=img, timeout=30_000
+        )
+
+
 def _open_main(page: Any, url: str) -> None:
     """Open the panel's main page with the display's live screen loaded."""
     page.goto(f"{url}/geekmagic", wait_until="domcontentloaded")
@@ -201,6 +227,8 @@ def screenshot(
             _open_editor(page, url, view)
         elif target == "layout":
             _open_layout_theme(page, url, view)
+        elif target == "widgets":
+            _open_widget_picker(page, url, view)
         else:
             _open_device(page, url)
         _settle(page)
@@ -224,13 +252,15 @@ def main() -> int:
     parser.add_argument(
         "--view",
         default=DEFAULT_VIEW,
-        help=f"editor, layout: view name (default: {DEFAULT_VIEW!r})",
+        help=f"editor, layout, widgets: view name (default: {DEFAULT_VIEW!r})",
     )
     parser.add_argument(
         "-o", "--output", type=Path, default=None, help="output path (single target only)"
     )
     parser.add_argument("--dark", action="store_true", help="dark HA UI")
-    parser.add_argument("--width", type=int, default=1280, help="viewport width in CSS px")
+    parser.add_argument(
+        "--width", type=int, default=None, help="viewport width in CSS px (default per target)"
+    )
     parser.add_argument(
         "--height", type=int, default=None, help="viewport height in CSS px (default per target)"
     )
@@ -238,7 +268,7 @@ def main() -> int:
 
     targets = list(OUTPUTS) if args.target == "all" else [args.target]
     if args.output and len(targets) > 1:
-        parser.error("-o/--output needs a single target (main, editor, layout or device)")
+        parser.error("-o/--output needs a single target (main, editor, layout, widgets or device)")
 
     _ensure_chromium()
     url = (args.url or _default_url()).rstrip("/")
@@ -250,7 +280,7 @@ def main() -> int:
             output,
             view=args.view,
             dark=args.dark,
-            width=args.width,
+            width=args.width or WIDTHS.get(target, 1280),
             height=args.height or HEIGHTS[target],
         )
         print(f"wrote {output}")

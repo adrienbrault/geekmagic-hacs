@@ -2,16 +2,23 @@
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/09890b95-8a94-4df9-bf2f-6b9a6ac0d5e9" alt="GeekMagic Display running Home Assistant dashboard" width="400">
-</p>
+**Turn a GeekMagic display into a small Home Assistant dashboard.**
 
-A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, and similar ESP8266/ESP32-based devices).
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
 
-> **How it works:** Home Assistant renders your dashboards itself, with the [Blitz](https://github.com/DioxusLabs/blitz) HTML/CSS engine (no browser), and pushes the images to the device over HTTP. No flashing needed: the device keeps its firmware. Known stock firmware profiles are supported, as is the SD_PRO-style firmware some Ultra units ship with.
+- **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
+- **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
+- **17 widgets, 19 layouts, 17 themes**, readable from across a desk.
+- **A visual editor** in the sidebar, previewing the display's exact frame.
+- **Views** made once, shared between displays and cycled automatically.
+- **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots.
+- **Install** from HACS as a custom repository.
+
+<br clear="left">
 
 ## Contents
 
+- [The panel](#the-panel)
 - [Dashboard samples](#dashboard-samples)
 - [Features](#features)
 - [Installation](#installation)
@@ -26,6 +33,21 @@ A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, 
 - [Background & Credits](#background--credits)
 
 More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/README.md): [every widget at every size](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md), the [HTML widget](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/html-widget.md), [layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/layouts.md), [entities & the notify service](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md), [device compatibility](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/devices/README.md) and [development](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/development.md).
+
+## The panel
+
+Build views and assign them to displays from a **GeekMagic** sidebar panel. The preview is the real render, and you click a cell on it to edit that widget. Each display also gets a device page with its entities. See [Using the GeekMagic panel](#using-the-geekmagic-panel).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-main.png" alt="GeekMagic panel: a display with its live screen and rotation, and the views gallery" height="300">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-editor.png" alt="GeekMagic View Editor" height="300">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/device-info.png" alt="GeekMagic Device Info" height="240">
+</p>
 
 ## Dashboard samples
 
@@ -205,6 +227,12 @@ After installation, a **GeekMagic** item appears in your sidebar.
 - **Widgets** are picked from a grouped list, each previewed as it renders in a cell the size of the one you're filling; only the options that apply to your choices are shown
 - **Layout & theme**: 19 layouts drawn as tiles, and 17 themes shown as your own view in each theme
 - **Save** keeps you in the editor; leaving with unsaved changes asks first
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" width="600">
+</p>
+
+The widget picker: every widget type, grouped, each previewed as it renders in a cell the size of the one you're filling.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" width="700">
