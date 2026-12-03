@@ -39,8 +39,10 @@ Two kinds of agent can use them:
 To let an agent look without changing anything, turn on the MCP Server's
 **Read-only** option (Home Assistant 2026.12 and later). The main URL then
 only offers the tools that change nothing: `geekmagic__get_catalog`,
-`geekmagic__get_views`, `geekmagic__find_entities` and
-`geekmagic__render_view`. The URL of the Home Assistant API alone,
+`geekmagic__get_views`, `geekmagic__find_entities`,
+`geekmagic__render_view` and `geekmagic__eval_template`. The agent can
+still try designs on your views with `geekmagic__render_view`, which
+renders unsaved changes, without saving any. The URL of the Home Assistant API alone,
 `/api/mcp/homeassistant`, ignores that option.
 
 MCP clients also see which tools change things, and which can change or
@@ -61,22 +63,31 @@ calling one.
 | Tool | What it does | Changes |
 |------|--------------|---------|
 | `geekmagic__get_catalog` | Layouts (each slot's position and size), themes, every widget type with its options and allowed values, and how to write an HTML widget's template | Nothing |
-| `geekmagic__get_views` | Every view, and every display with its assigned views and the one on screen | Nothing |
+| `geekmagic__get_views` | Every view (its layout, theme, and each slot's widget and entity), and every display with its assigned views and the one on screen; or one view in full | Nothing |
 | `geekmagic__find_entities` | Entities to put in widgets, by words in their id, name or area, domain, or the widget type that will show them | Nothing |
-| `geekmagic__render_view` | Render a view exactly as a display shows it, with a report of each slot's problems and a link to the image | Nothing |
-| `geekmagic__create_view` | A new, empty view with a layout and theme | Adds |
+| `geekmagic__render_view` | Render a view exactly as a display shows it, with a report of each slot's problems and a link to the image. It can render unsaved changes, and stand-in entity states and forecasts to test long, negative or unavailable values | Nothing |
+| `geekmagic__eval_template` | Run an HTML widget's template and return what it outputs, as text, to see the data it gets | Nothing |
+| `geekmagic__create_view` | A new view with a layout, a theme and its widgets, all in one call | Adds |
 | `geekmagic__duplicate_view` | Copy a view, to rework it without changing what displays show | Adds |
 | `geekmagic__update_view` | Rename a view, or change its layout or theme | Changes a view |
 | `geekmagic__set_widget` | Put a widget in a slot, replacing what is there | Changes a view |
+| `geekmagic__edit_widget` | Change part of a widget: some options, its entity or label, or a few lines of its HTML template | Changes a view |
 | `geekmagic__clear_widget` | Empty a slot | Changes a view |
-| `geekmagic__assign_views` | Set the views a display cycles through | Changes a display's list |
+| `geekmagic__delete_view` | Delete a view no display has assigned | Deletes a view |
+| `geekmagic__assign_views` | Add views to a display, take some off, or set its whole list; and switch it to one | Changes a display's list |
 | `geekmagic__show_view` | Switch a display to one of its views now | Switches the screen |
 
-There is no tool to delete a view: deleting stays in the panel.
+Every tool that changes a view returns its render, so an agent sees
+what each change did without asking again.
 
-A display shows every change to a view assigned to it at once, so agents
-are told to rework such a view on a copy (`geekmagic__duplicate_view`) and
-assign the copy when it's done, unless you ask for the change in place.
+A display shows every change to a view assigned to it at once. Agents
+are told to try changes with `geekmagic__render_view` first, and to
+rework such a view on a copy (`geekmagic__duplicate_view`) that they
+assign when it's done, unless you ask for the change in place.
+
+Agents are told to delete only views they made in the same conversation,
+or that you asked them to delete, and a view a display has assigned
+can't be deleted: it has to be taken off the display first.
 
 Views and displays can be named by id or by name. Every write is checked
 against the widget's options before it is saved, and a refused write says
@@ -91,8 +102,9 @@ two things:
 - **A report for every slot**: its pixel size, its widget, and its
   problems: an entity that doesn't exist, is unavailable, or isn't a
   number where the widget needs one; options the widget can't use; an HTML
-  widget's template error, with the reason; a widget that failed to draw;
-  an empty slot. Every agent can read this.
+  widget's template error, with the reason; text that runs past the side
+  of its cell; a widget that failed to draw; an empty slot. Every agent
+  can read this.
 - **`image_url`**: a short link to the rendered 240x240 PNG, valid for
   10 minutes. An agent that can fetch URLs (Claude Code can download it
   and look at it) sees exactly what the display will show. The link

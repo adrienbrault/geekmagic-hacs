@@ -126,6 +126,7 @@ custom_components/geekmagic/
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
 ├── llm_api.py        # LLM tools for AI agents (view editing), MCP hints
+├── cellcheck.py      # Text past an HTML cell's sides (AI render reports)
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
 ├── htmldoc.py        # Blitz document assembly, fluid kit, SVG helpers
@@ -397,6 +398,19 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   problem report plus a 10-minute `image_url`: a short capability link
   (an unguessable token, no login, like the camera proxy's). The render
   view is registered at setup: aiohttp's router is frozen once HA runs.
+- The tools are built around what agents do, as the evals measured it
+  (`scripts/dev-ha agent-eval`): every write returns that render
+  (`_async_report`), so one call is one iteration; reports never echo
+  options or templates (`_slot_summary`); `edit_widget` patches
+  (`html_edits` are exact-once string replacements); `render_view`
+  renders drafts in the write tools' own argument shapes with stand-in
+  states and forecasts (`_draft`), so trying never needs a saved
+  scratch view; `eval_template` shows a template's output as text. A
+  new tool keeps those properties, and the evals' tool-output size
+  (`index.tsv`) says whether it did.
+- html and text widgets keep their entity in `options.entity_id` (the
+  panel's Entity option); the tools expose it as `entity_id` only
+  (`widget_entity`).
 - The report is what an agent has instead of eyes, so anything that makes
   a cell draw wrong belongs in it. `describe_view` covers what is known
   before rendering: entities, stored options a widget can't use (as
@@ -404,8 +418,9 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   checks that), HTML templates, and numeric widgets on non-numeric
   entities. Then the render adds, by slot, what widgets couldn't draw: a
   `render_html` that raised, or what a widget appended to
-  `ctx.extra["problems"]` (the HTML widget's template errors). A widget
-  that falls back to a placeholder should report why there.
+  `ctx.extra["problems"]` (the HTML widget's template errors), and
+  `cellcheck`'s text past an HTML cell's sides. A widget that falls back
+  to a placeholder should report why there.
 - Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails
   when a template name is missing from it.
