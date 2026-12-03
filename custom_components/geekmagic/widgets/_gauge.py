@@ -223,16 +223,18 @@ def track_css(
     *,
     svg: bool = False,
 ) -> str:
-    """Track color for a gauge fill.
+    """Track color for a gauge fill of colour ``rgb``.
 
-    Themes with ``tint_track`` get the accent at low opacity (the value
-    and its track read as one object). Otherwise the neutral track is
-    used: ``var(--track)`` in HTML, a concrete rgba in SVG — Blitz does
-    not resolve ``var()`` inside SVG paint attributes.
+    ``None`` is the default fill, the slot's level accent
+    (``ctx.level_accent()``). Themes with ``tint_track`` get the fill
+    colour at low opacity (the value and its track read as one object).
+    Otherwise the neutral track is used: ``var(--track)`` in HTML, a
+    concrete rgba in SVG — Blitz does not resolve ``var()`` inside SVG
+    paint attributes.
     """
     theme = ctx.theme
     if theme is not None and theme.tint_track:
-        tint = rgb if rgb is not None else theme.get_accent_color(ctx.slot_index)
+        tint = rgb if rgb is not None else theme.get_level_accent(ctx.slot_index)
         return css_rgba(tint, theme.tint_track_opacity)
     if not svg:
         return "var(--track)"

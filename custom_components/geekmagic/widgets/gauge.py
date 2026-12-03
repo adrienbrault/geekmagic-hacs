@@ -208,7 +208,7 @@ class GaugeWidget(Widget):
 
         threshold_color = self._get_threshold_color(value) if value is not None else None
         rgb = threshold_color or self.config.color
-        color = css_rgb(rgb) if rgb else ctx.accent()
+        color = css_rgb(rgb) if rgb else ctx.level_accent()
 
         if self.style in ("ring", "arc"):
             return self._render_round(

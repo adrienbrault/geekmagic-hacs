@@ -77,13 +77,18 @@ def _parse_rgb(value: str) -> RGB | None:
     return None
 
 
-def resolve_color(ctx: CellContext, value: Any = None) -> tuple[str, RGB | None]:
+def resolve_color(
+    ctx: CellContext, value: Any = None, *, level: bool = False
+) -> tuple[str, RGB | None]:
     """A colour argument as (CSS colour, RGB when known).
 
     None, ``''`` and ``'accent'`` are the cell's accent (the theme's slot
-    rotation); ``'accent-2'`` picks one accent; a role name is the
-    theme's colour for that role; anything else is a literal CSS colour,
-    escaped for an attribute (the accent on a monochrome theme).
+    rotation); for a ``level`` fill (a ring, arc or bar), the cell's level
+    accent instead, which skips accents that look like the theme's error
+    colour, as the Gauge widget's default fill does. ``'accent-2'`` picks
+    one accent; a role name is the theme's colour for that role; anything
+    else is a literal CSS colour, escaped for an attribute (the accent on a
+    monochrome theme).
     """
     theme = ctx.theme
     text = "" if value is None else str(value).strip()
@@ -96,7 +101,7 @@ def resolve_color(ctx: CellContext, value: Any = None) -> tuple[str, RGB | None]
     if name in ("", "accent"):
         if theme is None:
             return ctx.accent(), None
-        rgb = theme.get_accent_color(ctx.slot_index)
+        rgb = (theme.get_level_accent if level else theme.get_accent_color)(ctx.slot_index)
     elif match := _ACCENT_N_RE.fullmatch(name):
         if theme is None:
             return f"var(--accent-{match.group(1)})", None
@@ -186,7 +191,7 @@ def template_helpers(ctx: CellContext) -> dict[str, Callable[..., Any]]:
     def _round(
         draw: Callable[..., str], value: Any, color: Any, *, lo: Any, hi: Any, size: Any
     ) -> Markup:
-        css, rgb = resolve_color(ctx, color)
+        css, rgb = resolve_color(ctx, color, level=True)
         percent = calculate_percent(_number(value), _number(lo), _number(hi, 100.0))
         svg = draw(percent, stroke=css, track=_svg_track(ctx, rgb), stroke_width=STROKE_UNITS)
         length = _length(size)
@@ -222,7 +227,7 @@ def template_helpers(ctx: CellContext) -> dict[str, Callable[..., Any]]:
         thickness: Any = None,
     ) -> Markup:
         """The gauge widget's pill bar; fills its parent's width (or height)."""
-        css, rgb = resolve_color(ctx, color)
+        css, rgb = resolve_color(ctx, color, level=True)
         track = track_css(ctx, rgb) if rgb is not None else "var(--track)"
         percent = calculate_percent(_number(value), _number(min), _number(max, 100.0))
         default = _VBAR_THICKNESS if vertical else _BAR_THICKNESS

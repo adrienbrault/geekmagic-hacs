@@ -131,7 +131,7 @@ class ProgressWidget(Widget):
         percent = _percent(value, target)
 
         rgb = self.config.color
-        color = css_rgb(rgb) if rgb else ctx.accent()
+        color = css_rgb(rgb) if rgb else ctx.level_accent()
         bar_height = _BAR_HEIGHT_CSS.get(self.bar_height_style, _BAR_HEIGHT_CSS["normal"])
 
         # The caption band carries the icon too, so ``hide-short`` would
@@ -340,8 +340,11 @@ class MultiProgressWidget(Widget):
         if isinstance(rgb, list):
             rgb = tuple(rgb)
         if rgb is None and ctx.theme is not None:
-            # Accent-cycled per row so a stack of bars reads as a set.
-            rgb = ctx.theme.get_accent_color(index)
+            # Cycled per row so a stack of bars reads as a set: through the
+            # level accents, which leave out error look-alikes, so that
+            # neighbouring rows never land on the same substitute.
+            rotation = ctx.theme.level_accent_colors
+            rgb = rotation[index % len(rotation)]
         color = css_rgb(rgb) if rgb else "var(--primary)"
 
         # A dead sensor has no amount to show against its target: "0/100"
