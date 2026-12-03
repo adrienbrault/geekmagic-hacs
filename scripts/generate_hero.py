@@ -41,7 +41,8 @@ sys.path.insert(0, str(ROOT))
 from scripts.sample_io import save_sample  # noqa: E402
 
 PHOTO = ROOT / "scripts" / "hero" / "screen-off.jpg"
-DEFAULT_SAMPLE = ROOT / "samples" / "02_smart_home.png"
+# A different kind of widget in every cell
+DEFAULT_SAMPLE = ROOT / "samples" / "21_overview.png"
 OUTPUT = ROOT / "samples" / "hero.png"
 SIZE = 600  # the README shows it 260px wide: 2x and some
 
