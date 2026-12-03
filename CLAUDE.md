@@ -404,10 +404,12 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   options or templates (`_slot_summary`); `edit_widget` patches
   (`html_edits` are exact-once string replacements); `render_view`
   renders drafts in the write tools' own argument shapes with stand-in
-  states and forecasts (`_draft`), so trying never needs a saved
-  scratch view; `eval_template` shows a template's output as text. A
-  new tool keeps those properties, and the evals' tool-output size
-  (`index.tsv`) says whether it did.
+  states, forecasts and histories (`_draft`), so trying never needs a
+  saved scratch view; `eval_template` shows a template's output as text,
+  in a view's cell when given one; a view with animated widgets reports
+  its loop (`animation`: a sheet of its frames, the GIF, whether it fits
+  the upload). A new tool keeps those properties, and the evals'
+  tool-output size (`index.tsv`) says whether it did.
 - html and text widgets keep their entity in `options.entity_id` (the
   panel's Entity option); the tools expose it as `entity_id` only
   (`widget_entity`).
@@ -699,20 +701,25 @@ Two checks run against `scripts/dev-ha` as an MCP client would (HA
   with good and bad calls, the signed render link, and the log. The `e2e`
   job runs it on the current stable HA. Run it after changing `llm_api.py`,
   and add a check for any new tool or error message.
-- `scripts/dev-ha agent-eval [desk|html]` (`dev/agent_eval.py`): a headless
+- `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval.py`; `desk`,
+  `html`, `html-tailwind`, `home`, `animated`; default `desk html`): a headless
   Claude Code agent (Sonnet; `AGENT_MODEL=opus`) does a user's task with
   only two MCP servers, the dev HA's and `dev/screen_mcp.py` (shows it a
   render). It has no built-in tools (no shell, no files), and none of your
   settings, hooks, CLAUDE.md or memory. Deterministic checks then judge the
-  outcome, never the path: the view, its widgets and entities, the display,
-  nothing else touched, and the last version rendered and looked at.
+  outcome, never the path: the views, their widgets and entities, the
+  display, nothing else touched, each view's last version rendered and
+  looked at, and the stand-in values a scenario asks to be tried.
   `dev/.state/agent-runs/<run>/` holds `report.md` (the checks, cost, every
-  tool error, the agent's friction notes), the transcript, and each frame
-  it looked at (`seen/`). `index.tsv` there has a line per run for
-  comparing. It is not in CI: it costs money and needs a Claude login.
-  `KEEP=1` leaves the agent's view in place. A scenario is a prompt in
-  `dev/agent_evals/<name>.md` plus its view name and checks in
-  `agent_eval.py`.
+  tool error, the agent's friction notes), the transcript, each frame it
+  looked at (`seen/`) and each view's final render (`final-*.png`).
+  `index.tsv` there has a line per run for comparing, and `index.html`
+  shows every run, newest first (open it from disk). It is not in CI: it
+  costs money and needs a Claude login. `KEEP=1` leaves the agent's views
+  in place. A scenario is a prompt in `dev/agent_evals/<name>.md` plus its
+  entry in `agent_eval.SCENARIOS` (its views and checks). The bootstrap
+  removes the met.no weather onboarding adds, so runs don't depend on the
+  real sky.
 
 ### Home Assistant Testing Best Practices
 
