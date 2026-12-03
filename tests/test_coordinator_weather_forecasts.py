@@ -68,7 +68,7 @@ def forecast_service(hass):
     return calls, behaviour
 
 
-def _coordinator(hass, *, show_forecast: bool = True) -> GeekMagicCoordinator:
+def _coordinator(hass, **widget_options: bool) -> GeekMagicCoordinator:
     options = {
         CONF_REFRESH_INTERVAL: 10,
         CONF_SCREEN_CYCLE_INTERVAL: 0,
@@ -81,7 +81,7 @@ def _coordinator(hass, *, show_forecast: bool = True) -> GeekMagicCoordinator:
                         "type": "weather",
                         "slot": 0,
                         "entity_id": WEATHER_ENTITY,
-                        "options": {"show_forecast": show_forecast},
+                        "options": widget_options,
                     },
                 ],
             }
@@ -139,15 +139,32 @@ async def test_failed_fetch_backs_off_and_keeps_last_forecast(hass, clock, forec
     assert len(calls) == 3
 
 
-async def test_no_fetch_when_forecast_hidden(hass, clock, forecast_service):
-    """A weather widget with show_forecast off never calls the action."""
+async def test_no_fetch_when_forecast_and_high_low_hidden(hass, clock, forecast_service):
+    """A weather widget that reads no forecast never calls the action."""
+    calls, _ = forecast_service
+    hass.states.async_set(WEATHER_ENTITY, "sunny")
+    coord = _coordinator(hass, show_forecast=False, show_high_low=False)
+
+    await coord._async_gather_inputs(0)
+
+    assert calls == []
+
+
+async def test_high_low_alone_fetches_the_forecast(hass, clock, forecast_service):
+    """Today's high/low come from the forecast, strip or not.
+
+    A weather entity has no high/low attribute: gating the fetch on Show
+    Forecast left a "today" cell (forecast off, high/low on) without the
+    pair it was configured to show.
+    """
     calls, _ = forecast_service
     hass.states.async_set(WEATHER_ENTITY, "sunny")
     coord = _coordinator(hass, show_forecast=False)
 
     await coord._async_gather_inputs(0)
 
-    assert calls == []
+    assert len(calls) == 1
+    assert coord._inputs.weather_forecasts[WEATHER_ENTITY] == FORECAST
 
 
 @pytest.mark.parametrize("initial_state", [None, STATE_UNAVAILABLE])

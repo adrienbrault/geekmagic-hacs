@@ -78,11 +78,19 @@ def test_forecast_days_is_coerced_into_range(stored: Any, days: int) -> None:
     assert _forecast_days(stored) == days
 
 
-@pytest.mark.parametrize("stored", [3.5, "3", None, "", 0, 99])
+@pytest.mark.parametrize("stored", [3.5, "3", None, "", 99])
 def test_a_malformed_count_still_renders_the_strip(stored: Any) -> None:
     fragment = _render(forecast_days=stored)
     assert 'class="wx-col"' in fragment
     assert _columns(fragment) >= 1
+
+
+@pytest.mark.parametrize("stored", [0, -2, "1", 1.5])
+def test_a_count_below_two_renders_today_as_chips(stored: Any) -> None:
+    """It coerces to one day: today, which the strip would only repeat."""
+    fragment = _render(forecast_days=stored)
+    assert 'class="wx-col"' not in fragment
+    assert "20°" in fragment  # today's high, in its chip
 
 
 @pytest.mark.parametrize(("stored", "days"), [(3, 3), (3.5, 3), ("2", 2), (99, 5)])

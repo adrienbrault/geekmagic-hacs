@@ -142,6 +142,8 @@ Options: Show Date, Show Seconds, Time Format (`24h` / `12h`), Timezone.
 
 Options: Show Forecast, Forecast Days, Forecast Starts Tomorrow, Show Humidity, Show High/Low.
 
+Show High/Low puts today's high and low under the temperature whenever no forecast strip is showing. They come from the same daily forecast, so this works with Show Forecast off. With a strip, each day shows its own high and low. A one-day strip that starts today would only repeat the current conditions, so the cell shows today's high and low instead. 3x3 tiles are too small for the pair and show the icon and temperature only.
+
 | 1x1 | 1x2 | 2x1 | 2x2 |
 |:-:|:-:|:-:|:-:|
 | <img src="../samples/widgets/weather_1x1.png" alt="Weather widget 1x1"> | <img src="../samples/widgets/weather_1x2.png" alt="Weather widget 1x2"> | <img src="../samples/widgets/weather_2x1.png" alt="Weather widget 2x1"> | <img src="../samples/widgets/weather_2x2.png" alt="Weather widget 2x2"> |

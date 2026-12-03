@@ -245,7 +245,9 @@ class TestWeatherStripFits:
         columns = widget._strip_columns(ctx, FORECAST)
         high_only = "wx-lo" not in body(fragment)
         strip = widget._strip_height(ctx, len(columns), high_only=high_only)
-        spent = label_px(ctx) + font_px(fragment, "wx-icon") + font_px(fragment, "t-hero") + strip
+        icon, hero = font_px(fragment, "wx-icon"), font_px(fragment, "t-hero")
+        pair = icon + hero if "wx-main stack" in fragment else max(icon, hero)
+        spent = label_px(ctx) + pair + strip
         assert spent <= cell_box(ctx)[1]
 
     def test_strip_height_counts_gaps_and_rule(self):
