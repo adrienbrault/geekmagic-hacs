@@ -1,8 +1,8 @@
 # Entities, services & automations
 
-Each GeekMagic device gets a set of entities for control and monitoring, plus a `geekmagic.notify` service for temporary alerts. Both work in automations, scripts and dashboards like any other Home Assistant entity or action.
+Each GeekMagic device gets a set of entities for control and monitoring, plus actions to show temporary alerts and to change the view rotation. They work in automations, scripts and dashboards like any other Home Assistant entity or action.
 
-**Contents:** [Entities](#entities) · [Flash memory writes](#flash-memory-writes) · [Presence-based sleep/wake](#presence-based-sleepwake) · [`geekmagic.notify`](#geekmagicnotify)
+**Contents:** [Entities](#entities) · [Flash memory writes](#flash-memory-writes) · [Presence-based sleep/wake](#presence-based-sleepwake) · [Rotation actions](#rotation-actions) · [`geekmagic.notify`](#geekmagicnotify)
 
 ## Entities
 
@@ -72,6 +72,33 @@ automation:
       - action: switch.turn_on
         target:
           entity_id: switch.desk_display_active
+```
+
+## Rotation actions
+
+`geekmagic.add_view_to_rotation` and `geekmagic.remove_view_from_rotation` change which views a display cycles through, without opening the panel. Both take the same parameters:
+
+| Parameter | Required | Description |
+|-----------|----------|-------------|
+| `device_id` | Yes | GeekMagic device(s) whose rotation should change |
+| `view` | Yes | View name shown in the rotation list, or its internal view id |
+
+The actions are idempotent: adding a view that is already in the rotation, or removing one that is not, succeeds without changing anything. Removing a view leaves the order of the others intact. A view name shared by more than one view is rejected; use the view id to choose one.
+
+```yaml
+action: geekmagic.add_view_to_rotation
+data:
+  device_id: "abc123"
+  view: "Office"
+```
+
+```yaml
+action: geekmagic.remove_view_from_rotation
+data:
+  device_id:
+    - "abc123"
+    - "def456"
+  view: "Weather Forecast"
 ```
 
 ## `geekmagic.notify`
