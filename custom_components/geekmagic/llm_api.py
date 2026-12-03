@@ -17,8 +17,8 @@ saved, and every error says what was wrong and what is accepted, so a
 model can correct itself instead of saving a view that renders blank.
 
 Models cannot see the screen through either channel (tool results are
-text), so ``geekmagic__render_view`` returns a short-lived signed URL to
-the rendered PNG (for clients that can fetch it) and a per-slot report of
+text), so ``geekmagic__render_view`` returns a short-lived link to the
+rendered PNG (for clients that can fetch it) and a per-slot report of
 what each cell shows and what is wrong with it (for those that can't).
 """
 
@@ -1019,16 +1019,17 @@ async def _async_render_png(
 
 @callback
 def _async_publish_render(hass: HomeAssistant, png: bytes) -> str | None:
-    """Keep ``png`` for ``RENDER_TTL`` and return a signed URL to it.
+    """Keep ``png`` for ``RENDER_TTL`` and return a short link to it.
 
-    The URL is signed for the caller's own token (the MCP client's, or
-    the frontend's for Assist), so it works without an auth header, for
-    ten minutes. None when the view isn't served (no HTTP at setup).
+    The link is a capability, like the camera proxy's access tokens: an
+    unguessable token (128 bits) that serves this one image, without an
+    auth header, for ten minutes. Short, because an agent copies it into
+    whatever fetches images for it (a signed path's JWT was ~300 more
+    characters to copy exactly). None when the view isn't served (no
+    HTTP at setup).
     """
     if not hass.data.get(DATA_RENDER_VIEW):
         return None
-    from homeassistant.components.http.auth import async_sign_path  # noqa: PLC0415
-
     renders = hass.data.setdefault(DATA_RENDERS, {})
     now = time.monotonic()
     for token in [t for t, (expires, _) in renders.items() if expires < now]:
@@ -1038,8 +1039,7 @@ def _async_publish_render(hass: HomeAssistant, png: bytes) -> str | None:
     token = secrets.token_urlsafe(16)
     renders[token] = (now + RENDER_TTL.total_seconds(), png)
 
-    path = async_sign_path(hass, RENDER_URL.format(token=token), RENDER_TTL)
-    return f"{_base_url(hass)}{path}"
+    return f"{_base_url(hass)}{RENDER_URL.format(token=token)}"
 
 
 def _base_url(hass: HomeAssistant) -> str:
@@ -1056,11 +1056,11 @@ def _base_url(hass: HomeAssistant) -> str:
 
 
 class RenderImageView(HomeAssistantView):
-    """Serves a render to whoever holds its signed URL."""
+    """Serves a render to whoever holds its link (``_async_publish_render``)."""
 
-    url = "/api/geekmagic/render/{token}.png"
+    url = RENDER_URL
     name = "api:geekmagic:render"
-    requires_auth = True
+    requires_auth = False
 
     async def get(self, request: web.Request, token: str) -> web.Response:
         """The PNG, or 404 once it expired."""

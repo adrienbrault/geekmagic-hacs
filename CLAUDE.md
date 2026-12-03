@@ -394,8 +394,9 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   so a new option type needs a branch there or in `_ITEM_FIELDS`;
   `tests/test_llm_api.py` feeds it every value the panel saves.
 - Tool results are text, so `geekmagic__render_view` returns a per-slot
-  problem report plus a signed 10-minute `image_url`. The render view is
-  registered at setup: aiohttp's router is frozen once HA runs.
+  problem report plus a 10-minute `image_url`: a short capability link
+  (an unguessable token, no login, like the camera proxy's). The render
+  view is registered at setup: aiohttp's router is frozen once HA runs.
 - The report is what an agent has instead of eyes, so anything that makes
   a cell draw wrong belongs in it. `describe_view` covers what is known
   before rendering: entities, stored options a widget can't use (as

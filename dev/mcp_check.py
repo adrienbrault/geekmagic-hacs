@@ -338,9 +338,10 @@ async def check_render_link(ha: HA, url: str | None, check: Checks) -> None:
             f"{resp.status} {resp.content_type}",
         )
     check(_png_size(data) == (240, 240), "of the screen's size, 240x240", _png_size(data))
-    forged = re.sub(r"authSig=[^&]+", "authSig=forged", path)
-    async with ha.session.get(f"{HA_URL}{forged}") as resp:
-        check(resp.status in (401, 403), "a forged link is refused", resp.status)
+    check(len(url) < 120, "the link is short enough to copy", len(url))
+    guessed = re.sub(r"render/[^/.]+\.png", "render/guessed.png", path)
+    async with ha.session.get(f"{HA_URL}{guessed}") as resp:
+        check(resp.status == 404, "a made-up link serves nothing", resp.status)
 
 
 async def check_log(ha: HA, since: float, check: Checks) -> None:

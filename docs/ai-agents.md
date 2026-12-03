@@ -93,11 +93,14 @@ two things:
   number where the widget needs one; options the widget can't use; an HTML
   widget's template error, with the reason; a widget that failed to draw;
   an empty slot. Every agent can read this.
-- **`image_url`**: a link to the rendered 240x240 PNG, signed for the
-  agent's own token and valid for 10 minutes. An agent that can fetch URLs
-  (Claude Code can download it and look at it) sees exactly what the
-  display will show. The link points to the address the agent used to
-  reach Home Assistant, so it has to be able to reach that address too.
+- **`image_url`**: a short link to the rendered 240x240 PNG, valid for
+  10 minutes. An agent that can fetch URLs (Claude Code can download it
+  and look at it) sees exactly what the display will show. The link
+  points to the address the agent used to reach Home Assistant, so it
+  has to be able to reach that address too. Like the links Home
+  Assistant gives camera streams, the link itself is the key (an
+  unguessable token, no login), so treat it as you would a camera
+  snapshot.
 
 ## Entities
 

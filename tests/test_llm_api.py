@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -738,7 +739,7 @@ async def test_render_reports_a_widget_that_failed(
 async def test_render_links_to_the_png(
     hass: HomeAssistant, api: Agent, store: GeekMagicStore, hass_client_no_auth
 ) -> None:
-    """The signed URL serves the PNG without a header; the bare path does not."""
+    """The link serves the PNG without a login, for a while; a made-up one is 404."""
     assert await async_setup_component(hass, "http", {})
     async_setup_render_view(hass)  # registers the view, now that there is HTTP
     client = await hass_client_no_auth()
@@ -748,14 +749,14 @@ async def test_render_links_to_the_png(
     result = await _call(api, "geekmagic__render_view", view=view_id)
     url = result["image_url"]
     path = url[url.index("/api/") :]
+    assert re.fullmatch(r"/api/geekmagic/render/[\w-]{22}\.png", path), path
 
     response = await client.get(path)
     assert response.status == 200
     assert response.content_type == "image/png"
     assert (await response.read()).startswith(b"\x89PNG")
 
-    unsigned = await client.get(path.split("?")[0])
-    assert unsigned.status == 401
+    assert (await client.get("/api/geekmagic/render/guessed.png")).status == 404
 
     hass.data[DATA_RENDERS].clear()
     assert (await client.get(path)).status == 404
