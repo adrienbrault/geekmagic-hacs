@@ -18,6 +18,7 @@ from .coordinator import GeekMagicCoordinator
 from .device import GeekMagicDevice
 from .engine_probe import async_engine_ready, async_start_engine_probe
 from .panel import async_register_panel
+from .services import async_register_services
 from .store import GeekMagicStore
 from .websocket import async_register_websocket_commands
 
@@ -104,6 +105,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                             )
 
     hass.services.async_register(DOMAIN, "notify", async_handle_notify)
+
+    # Register rotation view services
+    async_register_services(hass)
 
     _LOGGER.info("GeekMagic domain setup complete")
     return True

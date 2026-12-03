@@ -60,3 +60,39 @@ notify:
             - forest
             - light
             - candy
+add_view_to_rotation:
+  name: Add View to Rotation
+  description: Adds a view to the rotation of one or more GeekMagic displays.
+  fields:
+    device_id:
+      name: Device
+      description: The GeekMagic device(s) whose rotation should include the view.
+      required: true
+      selector:
+        device:
+          integration: geekmagic
+          multiple: true
+    view:
+      name: View
+      description: The view name shown in the rotation list, or its view ID.
+      required: true
+      selector:
+        text:
+remove_view_from_rotation:
+  name: Remove View from Rotation
+  description: Removes a view from the rotation of one or more GeekMagic displays.
+  fields:
+    device_id:
+      name: Device
+      description: The GeekMagic device(s) whose rotation should no longer include the view.
+      required: true
+      selector:
+        device:
+          integration: geekmagic
+          multiple: true
+    view:
+      name: View
+      description: The view name shown in the rotation list, or its view ID.
+      required: true
+      selector:
+        text:

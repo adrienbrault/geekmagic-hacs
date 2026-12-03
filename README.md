@@ -11,7 +11,7 @@
 - **17 widgets, 19 layouts, 17 themes**, readable from across a desk.
 - **A visual editor** in the sidebar, previewing the display's exact frame.
 - **Views** made once, shared between displays and cycled automatically.
-- **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots.
+- **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots. Views can also be added to or removed from the rotation from an automation.
 - **Install** from HACS as a custom repository.
 
 <br clear="left">
@@ -250,7 +250,7 @@ Each device exposes entities for brightness, refresh interval, the displayed vie
 
 ## Entities, services & automations
 
-Each device gets entities to control it from automations: a **Display** select (which view or built-in screen is shown), **Brightness**, an **Active** switch to sleep/wake the screen, **View Cycling** with its interval, **Animations**, refresh interval, image quality, rotation, and buttons to refresh or step through views. A `geekmagic.notify` action shows temporary alerts, with a camera snapshot or any picture by URL/path:
+Each device gets entities to control it from automations: a **Display** select (which view or built-in screen is shown), **Brightness**, an **Active** switch to sleep/wake the screen, **View Cycling** with its interval, **Animations**, refresh interval, image quality, rotation, and buttons to refresh or step through views. A `geekmagic.notify` action shows temporary alerts, with a camera snapshot or any picture by URL/path, and `geekmagic.add_view_to_rotation` / `geekmagic.remove_view_from_rotation` change the rotation:
 
 ```yaml
 action: geekmagic.notify
