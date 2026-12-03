@@ -167,3 +167,41 @@ class TestRotationServices:
 
         with pytest.raises(ServiceValidationError, match="not a GeekMagic display"):
             await call_service(hass, ADD_VIEW, device.id, "Office")
+
+    async def test_names_ignore_case_and_spaces(self, hass, views_store):
+        """A view is named as the panel shows it, whatever the case."""
+        office = await views_store.async_create_view("Office")
+        entry, device = create_display(hass, "10.0.0.1", "Display")
+
+        await call_service(hass, ADD_VIEW, device.id, "  office ")
+
+        assert entry.options["assigned_views"] == [office]
+
+    async def test_removed_view_is_no_longer_skipped(self, hass, views_store):
+        """Added back, a removed view cycles again instead of staying skipped."""
+        first = await views_store.async_create_view("First")
+        second = await views_store.async_create_view("Second")
+        entry, device = create_display(
+            hass,
+            "10.0.0.1",
+            "Display",
+            {"assigned_views": [first, second], "skipped_views": [second]},
+        )
+
+        await call_service(hass, REMOVE_VIEW, device.id, "Second")
+        assert entry.options["skipped_views"] == []
+
+        await call_service(hass, ADD_VIEW, device.id, "Second")
+        assert entry.options["assigned_views"] == [first, second]
+        assert entry.options["skipped_views"] == []
+
+    async def test_remove_by_id_after_the_view_is_deleted(self, hass, views_store):
+        """A display can still drop the id of a view deleted from the store."""
+        first = await views_store.async_create_view("First")
+        entry, device = create_display(
+            hass, "10.0.0.1", "Display", {"assigned_views": [first, "gone"]}
+        )
+
+        await call_service(hass, REMOVE_VIEW, device.id, "gone")
+
+        assert entry.options["assigned_views"] == [first]
