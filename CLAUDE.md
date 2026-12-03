@@ -769,7 +769,8 @@ one command:
 uv run python scripts/update_samples.py
 ```
 
-It runs `scripts/generate_samples.py` and `scripts/generate_html_samples.py`,
+It runs `scripts/generate_samples.py`, `scripts/generate_html_samples.py` and
+`scripts/generate_hero.py` (the README's device photo, `samples/hero.png`),
 then deletes any file under `samples/` that no generator produced (so never
 hand-place images there — add a generator instead). A file is only rewritten
 when its pixels change by more than `NOISE_TOLERANCE` (`scripts/sample_io.py`),
@@ -829,7 +830,8 @@ When embedding sample/screenshot images of device renders (240x240 PNGs from `sa
 - **Outside tables**: always use `width="200"` for consistency across dashboard samples, binary sensor states, domain icons, layouts, etc.
 - **Inside tables**: omit the `width` attribute — let the table column dictate sizing.
 - UI screenshots (panel editor, device info pages) and the hero device photo are not "samples" and keep their own widths.
-- Every image the README shows is committed to the repo (the device photo is `docs/hero.jpg`). Never link a `github.com/user-attachments/...` upload from the README: those only load on github.com, so HACS shows a broken image.
+- Every image the README shows is committed to the repo. Never link a `github.com/user-attachments/...` upload from the README: those only load on github.com, so HACS shows a broken image.
+- The device photo at the top is a sample too: `samples/hero.png`, made by `scripts/generate_hero.py` from `scripts/hero/screen-off.jpg` (the photo with its screen switched off) and the frame in `DEFAULT_SAMPLE`, lit onto the screen in perspective. Change what it shows there, never by editing the PNG. A new photo means new `WINDOW` and `LCD` measurements (see the script).
 
 ## Home Assistant Platform Discovery
 

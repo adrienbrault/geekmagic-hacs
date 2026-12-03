@@ -4,7 +4,7 @@
 
 **Turn a GeekMagic display into a small Home Assistant dashboard.**
 
-<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/hero.png" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
 
 - **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
 - **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
@@ -55,7 +55,7 @@ Build views and assign them to displays from a **GeekMagic** sidebar panel. The 
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/01_system_monitor.png" alt="System Monitor" width="200">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/02_smart_home.png" alt="Smart Home" width="200">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/03_weather.png" alt="Weather" width="200">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/04_server_stats.png" alt="Server Stats" width="200">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/21_overview.png" alt="Overview: clock, weather, gauge, chart, camera and lock" width="200">
 </p>
 
 <p align="center">
