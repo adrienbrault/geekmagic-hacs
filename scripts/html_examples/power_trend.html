@@ -1,6 +1,6 @@
 {% set kw = states('sensor.house_power') | float(0) %}
 {% set day = history('sensor.house_power', hours=24) %}
-{% set peak = day | max if day else 0 %}
+{% set peak = day.max if day else 0 %}
 {% set avg = (day | sum) / (day | length) if day else 0 %}
 <style>
 .pw { height: 100%; display: flex; flex-direction: column; justify-content: space-between;

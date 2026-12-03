@@ -59,14 +59,21 @@ The data the built-in widgets draw, fetched before each render for the device an
 | Function | Returns | Missing or failed |
 |---|---|---|
 | `forecast('weather.home')` | The daily forecast the Weather widget shows: a list of the entries `weather.get_forecasts` returns (`datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`, …), each with three extras: `day` (`Mon`, in Home Assistant's timezone), `icon` (`mdi:weather-rainy`) and `color` (the Weather widget's colour for the condition) | `[]` |
-| `history('sensor.power', hours=24)` | The Chart widget's series: up to 96 numbers, oldest first, each the time-weighted average of one equal slice of the window (fewer when the entity's history starts inside the window). On/off states read as `1.0`/`0.0`. `hours` (also positional: `history('sensor.power', 6)`) defaults to 24, and goes from just above 0 to 24 | `[]` |
+| `history('sensor.power', hours=24)` | The Chart widget's series: up to 96 numbers, oldest first, each the time-weighted average of one equal slice of the window (fewer when the entity's history starts inside the window). On/off states read as `1.0`/`0.0`. The list also carries `.hours`, `.min` and `.max` (see below). `hours` (also positional: `history('sensor.power', 6)`) defaults to 24, and goes from just above 0 to 24 | `[]` |
 | `picture('camera.front_door')` | A `data:` URI for `<img src>`: a camera's snapshot, a media player's album art, an `image` entity's picture, or another entity's `entity_picture` when Home Assistant serves it (a `/api/…` or `/local/…` path, such as a person's photo). It is scaled down to what covering the cell needs (twice the cell size, for the supersampled render) | `''` |
 
 Only literal arguments are fetched, exactly like `states('…')`: the entity ID must be a quoted string and `hours` a plain number. `forecast(eid)`, `picture(eid)` or `history('sensor.power', hours=h)` with a variable return the empty value. Forecasts are shared with the Weather widget's cache (refreshed every 30 minutes), and each history window costs one recorder query per refresh, however many widgets read it.
 
+A `history()` series also says what it covers, so a template doesn't have to work it out from the number of points:
+
+- `.hours`: the span its numbers cover. `24.0` for a full day, `7.0` when a 24-hour window only finds the last 7 hours of history (the numbers then cover those 7 hours, still one per 15 minutes), `0.0` when there's no data.
+- `.min` and `.max`: the lowest and highest values recorded in the window, counting the state it held when the window opened. These are the real extremes, the ones the Chart widget's `L` and `H` show: the numbers are averages, so a one-second spike shows in `.max` and can sit well above the drawn line. `none` when there's no data.
+
+Slices (`h[-4:]`) and filters that build new lists are plain lists without them.
+
 ```html
 {% set day = history('sensor.power') %}
-{% if day %}{{ sparkline(day, 'warning') }}{% endif %}
+{% if day %}{{ sparkline(day, 'warning') }} Peak {{ day.max }} W in the last {{ day.hours }} h{% endif %}
 {% for d in forecast('weather.home')[:3] %}{{ d.day }} {{ icon(d.icon, d.color) }} {{ d.temperature }}°{% endfor %}
 {% set snapshot = picture('camera.front_door') %}
 {% if snapshot %}<img src="{{ snapshot }}" style="width: 100%; height: 100%; object-fit: cover">{% endif %}
@@ -152,14 +159,14 @@ A nightstand clock: the time, whether the front door is locked, and the next thr
 
 #### Power trend
 
-The house's power now as a `ring()`, with the last 24 hours from `history()` as a `sparkline()` and the peak and average computed from the same series.
+The house's power now as a `ring()`, with the last 24 hours from `history()` as a `sparkline()`, the series' recorded peak (`.max`) and the average of its points.
 
 <img src="../samples/html/power_trend.png" alt="Power trend" width="200">
 
 ```html
 {% set kw = states('sensor.house_power') | float(0) %}
 {% set day = history('sensor.house_power', hours=24) %}
-{% set peak = day | max if day else 0 %}
+{% set peak = day.max if day else 0 %}
 {% set avg = (day | sum) / (day | length) if day else 0 %}
 <style>
 .pw { height: 100%; display: flex; flex-direction: column; justify-content: space-between;

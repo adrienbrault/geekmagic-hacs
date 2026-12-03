@@ -19,6 +19,7 @@ import pytest
 from PIL import Image
 
 from custom_components.geekmagic.const import COLOR_CYAN
+from custom_components.geekmagic.history import Series
 from custom_components.geekmagic.htmldoc import CellContext, svg_sparkline
 from custom_components.geekmagic.widgets._gauge import hero_font_resolved_px
 from custom_components.geekmagic.widgets.attribute_list import AttributeListWidget
@@ -1950,6 +1951,71 @@ class TestChartWidget:
         assert "20.0" in fragment  # min
         assert "24.0" in fragment  # max
         assert "24h" in fragment  # period label
+
+    def test_range_footer_shows_true_extremes(self, ctx):
+        """L/H are the recorded extremes, not the averaged line's.
+
+        The reported bug: statistics showed 16.3 to 30.0 while the chart
+        said L 19.4 H 26.3. The line keeps its averaged scale.
+        """
+        widget = ChartWidget(
+            WidgetConfig(widget_type="chart", slot=0, entity_id="sensor.temperature")
+        )
+        entity = make_entity(attributes={"friendly_name": "Temp"})
+        averaged = [19.4, 22.0, 26.3, 24.0]
+        history = Series(averaged, hours=24.0, min=16.3, max=30.0)
+
+        fragment = widget.render_html(ctx, make_state(entity, history=history))
+
+        assert ">16.3<" in fragment
+        assert ">30.0<" in fragment
+        assert ">19.4<" not in fragment
+        assert ">26.3<" not in fragment
+        # Same line as a plain list of the drawn values: the scale is the
+        # averages', not the extremes'
+        plain = widget.render_html(ctx, make_state(entity, history=averaged))
+        svg = re.compile(r"<svg.*?</svg>", re.DOTALL)
+        assert svg.findall(fragment) == svg.findall(plain)
+
+    @pytest.mark.parametrize(
+        ("period", "span", "label"),
+        [
+            ("24 hours", 7.0, "7h"),  # history started 7 h ago
+            ("24 hours", 21.5, "22h"),  # just under 90 % of the period
+            ("1 hour", 0.25, "15m"),
+            ("5 min", 0.001, "1m"),  # under a minute still names a span
+        ],
+    )
+    def test_range_footer_names_a_short_span(self, ctx, period, span, label):
+        """A line stretched over less history than the period says how much."""
+        widget = ChartWidget(
+            WidgetConfig(
+                widget_type="chart",
+                slot=0,
+                entity_id="sensor.temperature",
+                options={"period": period},
+            )
+        )
+        entity = make_entity(attributes={"friendly_name": "Temp"})
+        history = Series([20.0, 21.0, 22.5, 24.0], hours=span, min=20.0, max=24.0)
+
+        fragment = widget.render_html(ctx, make_state(entity, history=history))
+
+        assert f">{label}<" in fragment
+        assert f">{_format_period(widget.hours)}<" not in fragment
+
+    @pytest.mark.parametrize("span", [21.6, 24.0, 0.0])
+    def test_range_footer_keeps_the_period_when_covered(self, ctx, span):
+        """90 % or more of the period (or an unknown span) shows the period."""
+        widget = ChartWidget(
+            WidgetConfig(widget_type="chart", slot=0, entity_id="sensor.temperature")
+        )
+        entity = make_entity(attributes={"friendly_name": "Temp"})
+        history = Series([20.0, 21.0, 22.5, 24.0], hours=span, min=20.0, max=24.0)
+
+        fragment = widget.render_html(ctx, make_state(entity, history=history))
+
+        assert ">24h<" in fragment
 
     def test_show_range_off_drops_footer(self, ctx):
         widget = ChartWidget(

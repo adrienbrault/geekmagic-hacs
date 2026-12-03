@@ -10,9 +10,58 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
     from datetime import datetime
 
     from homeassistant.core import HomeAssistant
+
+
+class Series(list[float]):
+    """A resampled history that also knows what it covers.
+
+    The values are what a chart draws: time-weighted averages of equal
+    slices of the window, oldest first. ``hours`` is the span they cover
+    (the slices kept times the slice length), which is less than the
+    window when the entity's history starts inside it. ``min`` / ``max``
+    are the extremes of the values recorded inside the window, counting
+    the one carried in at its start: averaging flattens anything shorter
+    than a slice, so a spike can sit above every drawn value. ``None``
+    when there are no values.
+
+    Otherwise a plain list: ``len``, indexing, iteration, pickling and
+    equality (with plain lists too) are list's own. ``copy()`` keeps the
+    span and extremes; slices and ``list()`` drop them.
+    """
+
+    __slots__ = ("hours", "max", "min")
+
+    def __init__(
+        self,
+        values: Iterable[float] = (),
+        *,
+        hours: float = 0.0,
+        min: float | None = None,  # noqa: A002
+        max: float | None = None,  # noqa: A002
+    ) -> None:
+        super().__init__(values)
+        self.hours = hours
+        self.min = min
+        self.max = max
+
+    def copy(self) -> Series:
+        """A shallow copy that keeps ``hours``, ``min`` and ``max``."""
+        return Series(self, hours=self.hours, min=self.min, max=self.max)
+
+
+def series_range(values: Sequence[float]) -> tuple[float, float]:
+    """(low, high) of a non-empty series: a ``Series``' true extremes.
+
+    Anything else (sample data, tests) only has its drawn values, so
+    their own ``min()`` / ``max()``.
+    """
+    if isinstance(values, Series) and values.min is not None and values.max is not None:
+        return values.min, values.max
+    return min(values), max(values)
 
 
 def fetch_entity_history(
@@ -143,7 +192,7 @@ def resample_history(
     start: datetime,
     end: datetime,
     buckets: int = CHART_RESAMPLE_BUCKETS,
-) -> list[float]:
+) -> Series:
     """Resample recorder history onto an evenly-spaced time axis.
 
     The recorder stores state *changes*, not periodic samples, so a value
@@ -163,16 +212,23 @@ def resample_history(
         buckets: Number of evenly-spaced slices to produce.
 
     Returns:
-        Resampled values. Empty when there is no usable data.
+        Resampled values, with the span they cover and the true extremes
+        (see ``Series``). Empty when there is no usable data.
     """
     timestamped = extract_timestamped_numeric_values(history_states)
     if not timestamped:
-        return []
+        return Series()
 
     start_ts = start.timestamp()
     end_ts = end.timestamp()
     if end_ts <= start_ts or buckets < 1:
-        return [value for _, value in timestamped]
+        values = [value for _, value in timestamped]
+        return Series(
+            values,
+            hours=_span_hours(max(0.0, end_ts - start_ts)),
+            min=min(values),
+            max=max(values),
+        )
 
     is_binary = all(value in (0.0, 1.0) for _, value in timestamped)
     bucket_dur = (end_ts - start_ts) / buckets
@@ -185,6 +241,9 @@ def resample_history(
     while idx < n and timestamped[idx][0] <= start_ts:
         carried = timestamped[idx][1]
         idx += 1
+    # The true extremes count it, and every point the buckets consume.
+    start_value = carried
+    first_inside = idx
 
     raw: list[float | None] = []
     for b in range(buckets):
@@ -211,7 +270,7 @@ def resample_history(
     # Drop leading buckets with no data, forward-fill any interior gaps.
     first = next((i for i, value in enumerate(raw) if value is not None), None)
     if first is None:
-        return []
+        return Series()
     result: list[float] = []
     last = cast("float", raw[first])
     for value in raw[first:]:
@@ -219,5 +278,24 @@ def resample_history(
         result.append(last)
 
     if is_binary:
-        return [1.0 if value >= 0.5 else 0.0 for value in result]
-    return result
+        result = [1.0 if value >= 0.5 else 0.0 for value in result]
+    # Never empty here: a bucket only has data from the start value or a
+    # point it consumed
+    recorded = [value for _, value in timestamped[first_inside:idx]]
+    if start_value is not None:
+        recorded.append(start_value)
+    return Series(
+        result,
+        hours=_span_hours(len(result) * bucket_dur),
+        min=min(recorded),
+        max=max(recorded),
+    )
+
+
+def _span_hours(seconds: float) -> float:
+    """A span in hours, rounded off the float noise of timestamp maths.
+
+    Four decimals (about a third of a second) keeps a 24 h window's
+    quarter-hour slices exact, and is close enough for any other window.
+    """
+    return round(seconds / 3600, 4)
