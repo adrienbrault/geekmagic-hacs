@@ -53,11 +53,14 @@ from .const import (
     THEME_OPTIONS,
     THEME_WATCHOS,
 )
-from .view import build_layout
+from .engine_probe import async_engine_ready
+from .frame import FrameInputs
+from .renderer import Renderer
+from .view import build_layout, layout_widgets, render_still
 from .websocket import (
+    PREVIEW_IMAGE_TIMEOUT,
     _get_coordinator,
     _notify_coordinators_of_view_change,
-    async_render_view_png,
 )
 from .widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget, stored_slot
 from .widgets.base import BrokenWidget
@@ -845,7 +848,7 @@ class RenderViewTool(GeekMagicTool):
         view = _find_view(hass, args["view"])
         description = describe_view(hass, view)
         try:
-            png, _layout = await async_render_view_png(hass, view)
+            png = await _async_render_png(hass, view)
         except Exception as err:
             _LOGGER.exception("Error rendering view %s for an LLM", view["id"])
             description["render_error"] = str(err)
@@ -873,6 +876,26 @@ _TOOLS: list[type[GeekMagicTool]] = [
 # =============================================================================
 # Rendered images, served for a few minutes behind a signed URL
 # =============================================================================
+
+
+async def _async_render_png(hass: HomeAssistant, view: dict[str, Any]) -> bytes:
+    """``view`` as the still a device showing it is sent, as a PNG.
+
+    Through the device's own frame pipeline (``frame``), like the panel's
+    preview (``websocket.ws_preview_render``).
+    """
+    await async_engine_ready(hass)
+    layout = build_layout(view)
+    inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
+    # Templates render last, in the event loop, with no await before
+    # the executor job below.
+    await inputs.async_gather(layout_widgets(layout))
+
+    def _render() -> bytes:
+        renderer = Renderer()
+        return renderer.to_png(render_still(renderer, layout, inputs.widget_states(layout)))
+
+    return await hass.async_add_executor_job(_render)
 
 
 @callback
