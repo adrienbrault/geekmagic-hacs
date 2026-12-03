@@ -125,7 +125,16 @@ custom_components/geekmagic/
 ├── view.py           # HA-free half: build_layout, widget states, render_still
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
-├── llm_api.py        # LLM tools for AI agents (view editing), MCP hints
+├── ai/               # LLM tools for AI agents (view editing), MCP hints
+│   ├── __init__.py   # Public surface: API_PROMPT, make_tools, async_setup_render_view
+│   ├── prompt.py     # API_PROMPT, the prompt that comes with the tools
+│   ├── lookup.py     # Views/displays by id or name, saving a view
+│   ├── validation.py # Checking writes against the widget SCHEMAs
+│   ├── drafts.py     # Unsaved changes and stand-in states/forecasts/histories
+│   ├── report.py     # What a model reads instead of the screen (describe_view)
+│   ├── render.py     # The render, frame sheet, short-lived image links
+│   └── tools/        # The tools: base (admin check, hints), catalog, views,
+│                     # widgets, displays, entities, preview (render/eval)
 ├── cellcheck.py      # Text an HTML cell cuts off (AI render reports)
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
@@ -383,28 +392,32 @@ class Layout(ABC):
         """Composite backdrop + widget cells + overlay onto the canvas."""
 ```
 
-### AI agent tools (`llm_api.py`, `llm.py`)
+### AI agent tools (`ai/`, `llm.py`)
 
 `geekmagic__*` LLM tools let MCP clients and Assist (LLM agents) edit
 views. The `llm` platform (`llm.py`) adds them to core's admin-only
-"Home Assistant" API, so they exist on HA 2026.11+ only. Rules:
+"Home Assistant" API, so they exist on HA 2026.11+ only. The `ai`
+package holds them, one module per concern (see Project Structure); a
+new tool goes in `ai/tools/` and in `TOOLS` (`ai/tools/__init__.py`),
+whose order is the order agents get them in. Rules:
 
 - Tools are admin-only (own check per call). Names keep the
   `geekmagic__` prefix (core warns without it, errors from 2027.3).
-- Writes go through `validate_widget` (driven by the widget `SCHEMA`s),
-  so a new option type needs a branch there or in `_ITEM_FIELDS`;
-  `tests/test_llm_api.py` feeds it every value the panel saves.
+- Writes go through `validate_widget` (`ai/validation.py`, driven by the
+  widget `SCHEMA`s), so a new option type needs a branch there or in
+  `ITEM_FIELDS`; `tests/ai/test_validation.py` feeds it every value the
+  panel saves.
 - Tool results are text, so `geekmagic__render_view` returns a per-slot
   problem report plus a 10-minute `image_url`: a short capability link
   (an unguessable token, no login, like the camera proxy's). The render
   view is registered at setup: aiohttp's router is frozen once HA runs.
 - The tools are built around what agents do, as the evals measured it
   (`scripts/dev-ha agent-eval`): every write returns that render
-  (`_async_report`), so one call is one iteration; reports never echo
+  (`async_report`), so one call is one iteration; reports never echo
   options or templates (`_slot_summary`); `edit_widget` patches
   (`html_edits` are exact-once string replacements); `render_view`
   renders drafts in the write tools' own argument shapes with stand-in
-  states, forecasts and histories (`_draft`), so trying never needs a
+  states, forecasts and histories (`make_draft`), so trying never needs a
   saved scratch view; `eval_template` shows a template's output as text,
   in a view's cell when given one; a view with animated widgets reports
   its loop (`animation`: a sheet of its frames, the GIF, whether it fits
@@ -429,7 +442,7 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails
   when a template name is missing from it.
 - `homeassistant.helpers.llm` imported the conversation integration
-  (needs `hassil`) before 2025.6, so `llm_api` is imported lazily and
+  (needs `hassil`) before 2025.6, so `ai` is imported lazily and
   optionally from `__init__`.
 - The unit tests can't reach them through core: no
   `pytest-homeassistant-custom-component` has a 2026.11+ core yet. See
@@ -707,7 +720,7 @@ Two checks run against `scripts/dev-ha` as an MCP client would (HA
 - `scripts/dev-ha mcp-check` (`dev/mcp_check.py`): deterministic. It checks
   the listing and each tool's MCP hints, read-only mode, an editing session
   with good and bad calls, the signed render link, and the log. The `e2e`
-  job runs it on the current stable HA. Run it after changing `llm_api.py`,
+  job runs it on the current stable HA. Run it after changing `ai/`,
   and add a check for any new tool or error message.
 - `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval.py`; `desk`,
   `html`, `home`, `animated`; default `desk html`): a headless
