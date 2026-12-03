@@ -2,13 +2,25 @@
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="400">
-</p>
-
-A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, and similar ESP8266/ESP32-based devices).
-
-> **How it works:** Home Assistant renders your dashboards itself, with the [Blitz](https://github.com/DioxusLabs/blitz) HTML/CSS engine (no browser), and pushes the images to the device over HTTP. No flashing needed: the device keeps its firmware. Known stock firmware profiles are supported, as is the SD_PRO-style firmware some Ultra units ship with.
+<table>
+<tr>
+<td width="33%" valign="top">
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="260">
+</td>
+<td width="67%" valign="top">
+<b>Turn a GeekMagic display into a small Home Assistant dashboard.</b>
+<ul>
+<li><b>No flashing.</b> Keeps the stock firmware: Home Assistant renders each screen with <a href="https://github.com/DioxusLabs/blitz">Blitz</a> and uploads it over Wi-Fi.</li>
+<li><b>Works with</b> the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.</li>
+<li><b>17 widgets, 19 layouts, 17 themes</b>, readable from across a desk.</li>
+<li><b>A visual editor</b> in the sidebar, previewing the exact frame the display gets.</li>
+<li><b>Views</b> made once, shared between displays and cycled automatically.</li>
+<li><b>Automations</b>: brightness, sleep and the view are entities, and <code>geekmagic.notify</code> shows alerts and camera snapshots.</li>
+<li><b>Install</b> from HACS as a custom repository.</li>
+</ul>
+</td>
+</tr>
+</table>
 
 ## Contents
 

@@ -805,12 +805,13 @@ out of CI and `update_samples.py` because the demo data moves.
 
 ## Docs layout
 
-`README.md` is the overview that HACS shows in its UI: the device photo,
-the panel screenshots, dashboard samples, features, install, a
-three-size widget table, a layout teaser, every theme, configuration
-(panel walkthrough with the generated screenshots), and short summaries
-linking to `docs/`. Reference detail lives in `docs/` (index:
-`docs/README.md`): `widgets.md` (every
+`README.md` is the overview that HACS shows in its UI: the device photo
+beside a short list of highlights (an HTML table: HACS drops `align`, so
+a table is what keeps them side by side), the panel screenshots,
+dashboard samples, features, install, a three-size widget table, a
+layout teaser, every theme, configuration (panel walkthrough with the
+generated screenshots), and short summaries linking to `docs/`.
+Reference detail lives in `docs/` (index: `docs/README.md`): `widgets.md` (every
 widget at every size + options), `html-widget.md`, `layouts.md`,
 `automation.md` (entities + notify), `devices/README.md`
 (compatibility + device reports), `development.md`.
