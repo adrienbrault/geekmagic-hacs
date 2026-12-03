@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from markupsafe import Markup
 
+from custom_components.geekmagic.history import Series
 from custom_components.geekmagic.htmldoc import CellContext, css_rgb, css_rgba
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.html import (
@@ -147,6 +148,57 @@ class TestDataFunctions:
         assert _render("{{ history('sensor.a') }}", state) == "[1.0, 2.0]"
         assert _render("{{ history('sensor.a', 24) }}", state) == "[1.0, 2.0]"
         assert _render("{{ history('sensor.a', hours=6) }}", state) == "[5.0, 6.0]"
+
+    def test_history_tells_its_span_and_true_extremes(self):
+        """A template no longer guesses the span from the point count.
+
+        ``max`` is the recorded peak, above the averaged values; the
+        series still reads as the list it always was.
+        """
+        series = Series([20.0, 22.0, 21.0], hours=18.0, min=16.3, max=30.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        out = _render(
+            "{% set h = history('sensor.a') %}"
+            "{{ h.hours }}|{{ h.min }}|{{ h.max }}"
+            "|{{ h | length }}|{{ h[-1] }}|{{ h | max }}|{{ h | min }}"
+            "|{% for v in h %}{{ v }} {% endfor %}|{{ h }}",
+            state,
+        )
+
+        assert out == "18.0|16.3|30.0|3|21.0|22.0|20.0|20.0 22.0 21.0 |[20.0, 22.0, 21.0]"
+
+    def test_history_sparkline_draws_the_values(self):
+        series = Series([20.0, 22.0, 21.0], hours=18.0, min=16.3, max=30.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        drawn = _render("{{ sparkline(history('sensor.a')) }}", state)
+
+        assert "<svg" in drawn
+        assert drawn == _render("{{ sparkline([20.0, 22.0, 21.0]) }}", state)
+
+    def test_history_never_hands_out_the_cached_series(self):
+        series = Series([1.0, 2.0], hours=0.5, min=0.0, max=3.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        _render("{% set h = history('sensor.a') %}{% set _ = h.append(9) %}", state)
+
+        assert series == [1.0, 2.0]
+
+    def test_plain_history_is_taken_to_cover_its_window(self):
+        """Data without a span (sample data, tests) covers the window asked for."""
+        state = WidgetState(histories={("sensor.a", 6.0): [5.0, 7.0, 6.0]})
+
+        out = _render(
+            "{% set h = history('sensor.a', 6) %}{{ h.hours }}|{{ h.min }}|{{ h.max }}", state
+        )
+
+        assert out == "6.0|5.0|7.0"
+
+    def test_missing_history_covers_nothing(self):
+        out = _render("{% set h = history('sensor.x') %}{{ h.hours }}|{{ h.min }}|{{ h | length }}")
+
+        assert out == "0.0|None|0"
 
     def test_missing_data_is_empty(self):
         out = _render(

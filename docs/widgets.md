@@ -220,6 +220,8 @@ Options: Show Name, Show Target Temp, Show Humidity, Show HVAC Mode.
 
 Options: Period (5 min to 24 hours), Y-Axis Min/Max, Show Name, Show Current Value, Show Min/Max Range, Fill Area, Value Gradient.
 
+The line plots the period as 96 time-weighted averages (15 minutes each over 24 hours), so a short spike shows as a bump, not a peak. The range strip under it (Show Min/Max Range) gives the real extremes: `L` and `H` are the lowest and highest values recorded in the period, and `H` can sit above the line. Its middle tag is the period, or how much history there is when that's clearly less: a 24-hour chart of a sensor added 7 hours ago stretches those 7 hours over its full width and says `7h`.
+
 | 1x1 | 1x2 | 2x1 | 2x2 |
 |:-:|:-:|:-:|:-:|
 | <img src="../samples/widgets/chart_1x1.png" alt="Chart widget 1x1"> | <img src="../samples/widgets/chart_1x2.png" alt="Chart widget 1x2"> | <img src="../samples/widgets/chart_2x1.png" alt="Chart widget 2x1"> | <img src="../samples/widgets/chart_2x2.png" alt="Chart widget 2x2"> |
