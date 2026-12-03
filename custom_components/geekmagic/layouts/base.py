@@ -263,16 +263,18 @@ class Layout(ABC):
                 caps[index] = max(common, _HARMONY_FLOOR * px)
         return caps
 
-    def _cell_documents(
+    def cell_documents(
         self,
         widget_states: dict[int, WidgetState],
         problems: dict[int, list[str]] | None = None,
     ) -> list[tuple[Slot, str, bool]]:
         """(slot, cell document, animated) for every placed widget.
 
-        ``problems`` (when given) collects, by slot, what a widget could
-        not draw: a render that raised, or what the widget reported in
-        ``ctx.extra["problems"]`` (an HTML widget's template error).
+        The documents the frame composites, one per cell; ``cellcheck``
+        lays them out again to measure them. ``problems`` (when given)
+        collects, by slot, what a widget could not draw: a render that
+        raised, or what the widget reported in ``ctx.extra["problems"]``
+        (an HTML widget's template error).
         """
         theme = self.theme
         caps = self._hero_caps(widget_states)
@@ -382,7 +384,7 @@ class Layout(ABC):
 
         if widget_states is None:
             widget_states = {}
-        cells = self._cell_documents(widget_states, problems)
+        cells = self.cell_documents(widget_states, problems)
 
         layers = [
             {k: v for k, v in spec.items() if not k.startswith("_")}
@@ -425,7 +427,7 @@ class Layout(ABC):
             widget_states = {}
         scale = renderer.scale
         theme = self.theme
-        cells = self._cell_documents(widget_states)
+        cells = self.cell_documents(widget_states)
 
         # One layered call per frame: animated layers (and their glow
         # underlays) get the frame's clock, static layers render
