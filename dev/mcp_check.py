@@ -51,6 +51,8 @@ HINTS = {
 READ_ONLY = {name for name, (read_only, _, _) in HINTS.items() if read_only}
 # The bootstrap's views ("01 Overview (watchOS)" ...), which must render cleanly
 SEEDED = re.compile(r"^\d\d ")
+# What the HTML widget logs for the template the session breaks on purpose
+DELIBERATE_ERROR = "Invalid Jinja template in HTML widget"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -166,9 +168,19 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
         "catalog: widget types",
         sorted(widget_types),
     )
+    layouts = catalog.get("layouts", {})
     check(
-        len(catalog.get("layouts", {}).get("grid_2x2", {}).get("slot_sizes", [])) == 4,
+        len(layouts.get("grid_2x2", {}).get("slots", [])) == 4,
         "catalog: grid_2x2 has 4 slots",
+        layouts.get("grid_2x2"),
+    )
+    corners = [layouts.get(f"hero_corner_{c}", {}).get("slots") for c in ("bl", "br")]
+    check(corners[0] != corners[1], "catalog: slots have positions (hero_corner_bl, _br differ)")
+    template = widget_types.get("html", {}).get("template", {})
+    check(
+        {"functions", "helpers", "css", "rules"} <= set(template),
+        "catalog: the html widget's template reference",
+        sorted(template),
     )
 
     listing = await mcp.call("geekmagic__get_views")
@@ -186,6 +198,11 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
     ids = [e["entity_id"] for e in found.get("entities", [])]
     check(
         "sensor.outside_temperature" in ids, "find_entities: a gauge for outside temperature", ids
+    )
+    check(
+        "binary_sensor.outside_temperature_battery_charging" not in ids,
+        "find_entities: and nothing a gauge can't show (an on/off sensor)",
+        ids,
     )
     weather = await mcp.call("geekmagic__find_entities", widget_type="weather")
     ids = [e["entity_id"] for e in weather.get("entities", [])]
@@ -244,6 +261,30 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
         problems,
     )
     await check_render_link(ha, report.get("image_url"), check)
+
+    # An html widget's mistakes: refused when it can't parse, else reported
+    await check.raises(
+        mcp.call(
+            "geekmagic__set_widget", view=view_id, slot=2, type="html", options={"html": "{{ oops"}
+        ),
+        "set_widget: a template that doesn't parse is refused",
+        "syntax error",
+    )
+    await mcp.call(
+        "geekmagic__set_widget",
+        view=view_id,
+        slot=2,
+        type="html",
+        options={"html": "{{ is_number(states('sensor.outside_temperature')) }}"},
+    )
+    broken = await mcp.call("geekmagic__render_view", view=view_id)
+    reported = " | ".join(broken["slots"][2].get("problems", []))
+    check(
+        "is_number" in reported and "UndefinedError" in reported,
+        "render_view: an html widget's unknown name, and the error it caused",
+        reported,
+    )
+    await mcp.call("geekmagic__clear_widget", view=view_id, slot=2)
 
     copy = await mcp.call("geekmagic__duplicate_view", view=view_id, name=f"{name} copy")
     check(copy["view_id"] != view_id, "duplicate_view: a new view")
@@ -305,7 +346,13 @@ async def check_render_link(ha: HA, url: str | None, check: Checks) -> None:
 async def check_log(ha: HA, since: float, check: Checks) -> None:
     check.section("Log")
     entries = await log_entries_since(ha, since)
-    errors = [e for e in entries if e.get("level") == "ERROR" and mentions_geekmagic(e)]
+    errors = [
+        e
+        for e in entries
+        if e.get("level") == "ERROR"
+        and mentions_geekmagic(e)
+        and e.get("message") != [DELIBERATE_ERROR]
+    ]
     check(not errors, "no GeekMagic errors", [e.get("message") for e in errors])
     tool_warnings = [
         e
