@@ -417,6 +417,16 @@ class WeatherWidget(Widget):
         self.show_humidity = config.options.get("show_humidity", True)
         self.show_high_low = config.options.get("show_high_low", True)
 
+    @property
+    def needs_forecast(self) -> bool:
+        """Whether the cell reads the daily forecast.
+
+        The strip does, and so does today's high/low: a weather entity
+        carries no high/low attribute, so the pair comes from the
+        forecast's first day even with the strip switched off.
+        """
+        return bool(self.show_forecast or self.show_high_low)
+
     # ------------------------------------------------------------------
     # Data helpers
     # ------------------------------------------------------------------
