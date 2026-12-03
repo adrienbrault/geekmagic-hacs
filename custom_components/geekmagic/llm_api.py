@@ -197,9 +197,12 @@ def _find_view(hass: HomeAssistant, ref: str) -> dict[str, Any]:
     matches = [v for v in store.views.values() if v.get("name", "").lower() == ref.lower()]
     if len(matches) == 1:
         return matches[0]
-    known = ", ".join(f"{v['id']} ({v.get('name')})" for v in store.get_views_list()) or "none"
     if matches:
-        raise HomeAssistantError(f'Several views are named "{ref}"; use an id: {known}')
+        ids = ", ".join(
+            f"{v['id']} ({v.get('layout')}, widgets: {len(v.get('widgets', []))})" for v in matches
+        )
+        raise HomeAssistantError(f'Several views are named "{ref}"; use an id: {ids}')
+    known = ", ".join(f"{v['id']} ({v.get('name')})" for v in store.get_views_list()) or "none"
     raise HomeAssistantError(f'No view "{ref}". Views: {known}')
 
 

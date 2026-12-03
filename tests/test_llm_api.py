@@ -482,6 +482,17 @@ async def test_duplicate_view_leaves_the_original_alone(api: Agent, store: GeekM
         await _call(api, "geekmagic__duplicate_view", view="nope")
 
 
+async def test_an_ambiguous_name_lists_only_its_views(api: Agent, store: GeekMagicStore) -> None:
+    other = await store.async_create_view(name="Weather")
+    first = await store.async_create_view(name="Desk", widgets=[{"type": "clock", "slot": 0}])
+    second = await store.async_create_view(name="desk", layout="split_vertical")
+    with pytest.raises(HomeAssistantError, match='Several views are named "Desk"') as err:
+        await _call(api, "geekmagic__render_view", view="Desk")
+    assert f"{first} (grid_2x2, widgets: 1)" in str(err.value)
+    assert f"{second} (split_vertical, widgets: 0)" in str(err.value)
+    assert other not in str(err.value)
+
+
 async def test_assign_views_by_name(hass: HomeAssistant, api: Agent, store: GeekMagicStore) -> None:
     entry = MockConfigEntry(domain=DOMAIN, title="Desk", options={"other": 1})
     entry.add_to_hass(hass)
