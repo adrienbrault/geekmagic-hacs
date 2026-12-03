@@ -75,3 +75,9 @@ def test_pins_its_own_case_spacing_and_font() -> None:
 def test_markup_is_measured_as_shown_and_not_escaped_twice() -> None:
     fitted = FIT(Markup("a &amp; b"))
     assert text(fitted) == "a &amp; b"
+
+
+def test_a_cell_without_a_theme_keeps_the_script_fonts() -> None:
+    """Japanese in a theme-less cell must not fall to the host's fonts (#320)."""
+    fit = template_helpers(CellContext(width=240, height=240))["fit"]
+    assert "'Noto Sans JP'" in fit("東京")

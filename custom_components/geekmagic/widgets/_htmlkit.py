@@ -26,6 +26,7 @@ from jinja2 import Undefined
 from markupsafe import Markup
 from markupsafe import escape as markup_escape
 
+from ..const import SCRIPT_FAMILIES
 from ..htmldoc import css_rgb, css_rgba, mdi_span, svg_arc, svg_ring, svg_sparkline
 from ._gauge import _NEUTRAL_TRACK_OPACITY, STROKE_UNITS, bar_html, track_css
 from ._textfit import metrics_for
@@ -367,8 +368,9 @@ def _fmt_number(value: float) -> str:
     return f"{value:.3f}".rstrip("0").rstrip(".") or "0"
 
 
-# The default theme's stack, for a cell rendered without a theme
-_DEFAULT_FONT_STACK = '"Nunito", "DejaVu Sans", sans-serif'
+# The default theme's stack, for a cell rendered without a theme: the
+# face metrics_for(None) measures, then the script faces (issue #320)
+_DEFAULT_FONT_STACK = f'"Nunito", {SCRIPT_FAMILIES}, "DejaVu Sans", sans-serif'
 
 
 def min_side(ctx: CellContext) -> float:
