@@ -38,8 +38,9 @@ Build views and assign them to displays from a **GeekMagic** sidebar panel. The 
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" height="300">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/device-info.png" alt="GeekMagic Device Info" height="300">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/device-info.png" alt="GeekMagic Device Info" height="240">
 </p>
 
 ## Dashboard samples
@@ -220,6 +221,12 @@ After installation, a **GeekMagic** item appears in your sidebar.
 - **Widgets** are picked from a grouped list, each previewed as it renders in a cell the size of the one you're filling; only the options that apply to your choices are shown
 - **Layout & theme**: 19 layouts drawn as tiles, and 17 themes shown as your own view in each theme
 - **Save** keeps you in the editor; leaving with unsaved changes asks first
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" width="600">
+</p>
+
+The widget picker: every widget type, grouped, each previewed as it renders in a cell the size of the one you're filling.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" width="700">

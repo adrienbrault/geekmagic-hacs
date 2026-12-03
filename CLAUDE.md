@@ -797,6 +797,7 @@ push: the check fails and tells you to run the command above and commit.
 The README's UI screenshots (`docs/panel-main.png`, the main page;
 `docs/panel-editor.png`, the View Editor;
 `docs/panel-layout-theme.png`, its Layout & theme tab;
+`docs/panel-widgets.png`, its widget picker;
 `docs/device-info.png`, the device page) are NOT samples:
 `scripts/dev-ha screenshot` regenerates them on demand from the dev Home
 Assistant (`scripts/screenshot_panel.py`, headless Playwright). They stay
@@ -805,7 +806,7 @@ out of CI and `update_samples.py` because the demo data moves.
 ## Docs layout
 
 `README.md` is the overview that HACS shows in its UI: the device photo,
-two panel screenshots, dashboard samples, features, install, a
+the panel screenshots, dashboard samples, features, install, a
 three-size widget table, a layout teaser, every theme, configuration
 (panel walkthrough with the generated screenshots), and short summaries
 linking to `docs/`. Reference detail lives in `docs/` (index:
