@@ -40,11 +40,14 @@ HINTS = {
     "geekmagic__get_views": (True, False, True),
     "geekmagic__find_entities": (True, False, True),
     "geekmagic__render_view": (True, False, True),
+    "geekmagic__eval_template": (True, False, True),
     "geekmagic__create_view": (False, False, False),
     "geekmagic__duplicate_view": (False, False, False),
     "geekmagic__update_view": (False, True, True),
     "geekmagic__set_widget": (False, True, True),
+    "geekmagic__edit_widget": (False, True, False),
     "geekmagic__clear_widget": (False, True, True),
+    "geekmagic__delete_view": (False, True, False),
     "geekmagic__assign_views": (False, True, True),
     "geekmagic__show_view": (False, False, True),
 }
@@ -149,6 +152,24 @@ async def check_read_only(ha: HA, mcp: MCP, entry_id: str, options: Json, check:
         )
         after = len((await ha.ws_call("geekmagic/views/list"))["views"])
         check(before == after, "and changes nothing", f"{before} views, then {after}")
+        views = (await ha.ws_call("geekmagic/views/list"))["views"]
+        seeded = next(v for v in views if SEEDED.match(v["name"]))
+        draft = await mcp.call(
+            "geekmagic__render_view",
+            view=seeded["id"],
+            set_widgets=[{"slot": 0, "type": "clock"}],
+            states={"sensor.outside_temperature": "-12.5"},
+        )
+        unchanged = next(
+            v
+            for v in (await ha.ws_call("geekmagic/views/list"))["views"]
+            if v["id"] == seeded["id"]
+        )
+        check(
+            draft.get("saved") is False and draft.get("draft") and unchanged == seeded,
+            "render_view tries a draft in read-only mode, and saves nothing",
+            draft.get("draft"),
+        )
         per_api = await mcp.tools("/api/mcp/homeassistant")
         check(
             set(per_api) == set(HINTS),
@@ -186,9 +207,13 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
     listing = await mcp.call("geekmagic__get_views")
     displays = listing.get("displays", [])
     check(displays, "get_views: lists the displays", listing.get("displays"))
+    check(
+        all("options" not in w for v in listing.get("views", []) for w in v.get("widgets", [])),
+        "get_views: compact, no widget options",
+    )
     for view in listing.get("views", []):
         if SEEDED.match(view["name"]):
-            report = await mcp.call("geekmagic__render_view", view=view["id"])
+            report = await mcp.call("geekmagic__render_view", view=view["view_id"])
             problems = {s["slot"]: s["problems"] for s in report["slots"] if s.get("problems")}
             check(not problems, f"seeded view {view['name']!r} renders without problems", problems)
 
@@ -306,7 +331,7 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
         "an ambiguous name is refused, naming the views it could be",
         view_id,
     )
-    others = [v["id"] for v in listing.get("views", []) if v["name"] != name]
+    others = [v["view_id"] for v in listing.get("views", []) if v["name"] != name]
     check(
         not any(other in text for other in others),
         "and only those views",
@@ -318,11 +343,101 @@ async def check_session(ha: HA, mcp: MCP, check: Checks) -> None:
     result = await mcp.call(
         "geekmagic__assign_views", display=display["display_id"], views=assigned
     )
-    check(result.get("assigned_views") == assigned, "assign_views: appended, order kept", result)
+    ids = [v["view_id"] for v in result.get("assigned_views", [])]
+    check(ids == assigned, "assign_views: the whole list, order kept", result)
     await mcp.call("geekmagic__show_view", display=display["name"], view=view_id)
     after = await mcp.call("geekmagic__get_views")
     shown = next((d for d in after["displays"] if d["display_id"] == display["display_id"]), {})
     check(shown.get("current_view_id") == view_id, "show_view (display by name): on screen", shown)
+
+    await check_built_for_agents(ha, mcp, display, name, check)
+
+
+async def check_built_for_agents(ha: HA, mcp: MCP, display: Json, name: str, check: Checks) -> None:
+    """One call per iteration: whole views, patches, drafts, text output, the display list."""
+    check.section("Built for agents")
+    hero = (
+        "<div class='cell'><div style='font-size: 56px; white-space: nowrap'>"
+        "{{ states('sensor.outside_temperature') }}°</div></div>"
+    )
+    built = await mcp.call(
+        "geekmagic__create_view",
+        name=f"{name} whole",
+        layout="split_vertical",
+        widgets=[
+            {"slot": 0, "type": "clock"},
+            {"slot": 1, "type": "html", "options": {"html": hero}},
+        ],
+    )
+    view_id = built["view_id"]
+    check(
+        built.get("image_url") and [s.get("type") for s in built["slots"]] == ["clock", "html"],
+        "create_view with widgets: one call, rendered",
+        built,
+    )
+    check(hero not in str(built), "and the report doesn't echo the template")
+
+    edited = await mcp.call(
+        "geekmagic__edit_widget",
+        view=view_id,
+        slot=1,
+        html_edits=[{"old": "font-size: 56px", "new": "font-size: 40px"}],
+    )
+    full = await mcp.call("geekmagic__get_views", view=view_id)
+    html = full["view"]["widgets"][1]["options"]["html"]
+    check(
+        "font-size: 40px" in html and edited.get("image_url"),
+        "edit_widget: html_edits change the template in place, and it renders",
+        html,
+    )
+    await check.raises(
+        mcp.call(
+            "geekmagic__edit_widget", view=view_id, slot=1, html_edits=[{"old": "div", "new": "p"}]
+        ),
+        "edit_widget: an edit that matches more than once is refused",
+        "exactly once",
+    )
+
+    stress = await mcp.call(
+        "geekmagic__render_view",
+        view=view_id,
+        states={"sensor.outside_temperature": "-12.5 (estimated)"},
+    )
+    check(
+        any("past the side" in p for p in stress["slots"][1].get("problems", [])),
+        "render_view: stand-in states, and text past the cell is reported",
+        stress["slots"][1],
+    )
+    output = await mcp.call(
+        "geekmagic__eval_template",
+        template="{{ states('sensor.outside_temperature') }}|"
+        "{{ forecast('weather.geekmagic_dev') | length }}",
+    )
+    check(
+        "|" in output.get("output", "") and not output.get("problems"),
+        "eval_template: the template's output as text",
+        output,
+    )
+
+    before = await mcp.call("geekmagic__get_views")
+    current = next(d for d in before["displays"] if d["display_id"] == display["display_id"])
+    added = await mcp.call(
+        "geekmagic__assign_views", display=display["display_id"], add=[view_id], show=view_id
+    )
+    check(
+        [v["view_id"] for v in added["assigned_views"]] == [*current["assigned_views"], view_id]
+        and added.get("current_view_id") == view_id,
+        "assign_views: add appends, show switches to it",
+        added,
+    )
+    await check.raises(
+        mcp.call("geekmagic__delete_view", view=view_id),
+        "delete_view: a view a display has is refused",
+        "take it off",
+    )
+    await mcp.call("geekmagic__assign_views", display=display["display_id"], remove=[view_id])
+    deleted = await mcp.call("geekmagic__delete_view", view=view_id)
+    check(deleted.get("deleted") == view_id, "delete_view: once off the display, deleted")
 
 
 async def check_render_link(ha: HA, url: str | None, check: Checks) -> None:

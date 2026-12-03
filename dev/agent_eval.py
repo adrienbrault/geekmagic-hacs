@@ -50,8 +50,19 @@ VIEW_NAMES = {"desk": "Desk", "html": "Desk HTML"}
 EDITS = {
     "geekmagic__create_view",
     "geekmagic__set_widget",
+    "geekmagic__edit_widget",
     "geekmagic__clear_widget",
     "geekmagic__update_view",
+}
+# What render_view takes to try unsaved changes: its image is not the saved view's
+DRAFT_ARGS = {
+    "layout",
+    "theme",
+    "set_widgets",
+    "edit_widgets",
+    "clear_slots",
+    "states",
+    "forecasts",
 }
 
 
@@ -62,6 +73,16 @@ class Call:
     tool: str
     args: Json
     error: str | None = None
+    result: str = ""
+
+    @property
+    def image_url(self) -> str | None:
+        """The render link a GeekMagic tool returned, if any."""
+        try:
+            data = json.loads(self.result)
+        except ValueError:
+            return None
+        return data.get("image_url") if isinstance(data, dict) else None
 
 
 @dataclass
@@ -92,12 +113,13 @@ class Transcript:
                     call = Call(name, block.get("input") or {})
                     by_id[block["id"]] = call
                     transcript.calls.append(call)
-                elif (
-                    block.get("type") == "tool_result"
-                    and block.get("is_error")
-                    and (call := by_id.get(block.get("tool_use_id", "")))
+                elif block.get("type") == "tool_result" and (
+                    call := by_id.get(block.get("tool_use_id", ""))
                 ):
-                    call.error = _text(block.get("content"))
+                    if block.get("is_error"):
+                        call.error = _text(block.get("content"))
+                    else:
+                        call.result = _text(block.get("content"))
         return transcript
 
 
@@ -175,15 +197,23 @@ async def check_view(
         and (_is(c.args.get("view"), view) or _is(c.args.get("name"), view))
     ]
     last = max(edits, default=-1)
-    later = transcript.calls[last + 1 :]
+    # The last version's renders: what the last write returned, and plain
+    # render_view calls after it (a draft's image is not the saved view)
+    renders = [transcript.calls[last]] if last >= 0 else []
+    renders += [
+        c
+        for c in transcript.calls[last + 1 :]
+        if c.tool == "geekmagic__render_view"
+        and not c.error
+        and _is(c.args.get("view"), view)
+        and not _is_draft(c)
+    ]
+    urls = {url for c in renders if (url := c.image_url)}
+    check(urls, "rendered its last version")
     check(
-        any(
-            c.tool == "geekmagic__render_view" and not c.error and _is(c.args.get("view"), view)
-            for c in later
-        ),
-        "rendered its last version",
+        any(c.tool == "view_image" and c.args.get("url") in urls for c in transcript.calls),
+        "looked at its last version",
     )
-    check(any(c.tool == "view_image" and not c.error for c in later), "looked at its last version")
     return view
 
 
@@ -300,8 +330,10 @@ def metrics(transcript: Transcript) -> list[str]:
         f"ended in error: {result.get('is_error')}",
         f"- tool calls: {len(transcript.calls)} "
         f"({', '.join(f'{tool} x{n}' for tool, n in calls.most_common())})",
-        f"- HTML edits: {sum(1 for c in transcript.calls if c.args.get('type') == 'html')}, "
+        f"- HTML writes: {sum(1 for c in transcript.calls if _writes_html(c))}, "
+        f"drafts rendered: {sum(1 for c in transcript.calls if _is_draft(c))}, "
         f"frames looked at: {calls.get('view_image', 0)}",
+        f"- GeekMagic tool output: {geekmagic_chars(transcript)} characters",
     ]
     if transcript.denied:
         lines.append(f"- denied: {', '.join(transcript.denied)}")
@@ -309,6 +341,26 @@ def metrics(transcript: Transcript) -> list[str]:
         f"- error from {call.tool}: {call.error[:400]}" for call in transcript.calls if call.error
     )
     return lines
+
+
+def _is_draft(call: Call) -> bool:
+    return call.tool == "geekmagic__render_view" and bool(DRAFT_ARGS & set(call.args))
+
+
+def _writes_html(call: Call) -> bool:
+    if call.tool == "geekmagic__edit_widget":
+        return bool(call.args.get("html_edits") or "html" in (call.args.get("options") or {}))
+    widgets = call.args.get("widgets") or [call.args]
+    return call.tool in EDITS and any(
+        isinstance(w, dict) and w.get("type") == "html" for w in widgets
+    )
+
+
+def geekmagic_chars(transcript: Transcript) -> int:
+    """How much text the GeekMagic tools returned: what the agent had to read."""
+    return sum(
+        len(c.result or c.error or "") for c in transcript.calls if c.tool.startswith("geekmagic__")
+    )
 
 
 def _save_before(run: Path, snapshot: Snapshot, options: Json) -> None:
@@ -390,6 +442,8 @@ async def judge(ha: HA, scenario: str, run: Path, keep: bool) -> int:
         result.get("num_turns"),
         round(result.get("total_cost_usd") or 0, 2),
         round((result.get("duration_ms") or 0) / 1000),
+        len(transcript.calls),
+        geekmagic_chars(transcript),
     )
     _save_report(run, report, row)
     return 1 if checks.failed else 0
