@@ -60,9 +60,9 @@ calling one.
 
 | Tool | What it does | Changes |
 |------|--------------|---------|
-| `geekmagic__get_catalog` | Layouts (with each slot's pixel size), themes, and every widget type with its options and allowed values | Nothing |
+| `geekmagic__get_catalog` | Layouts (each slot's position and size), themes, every widget type with its options and allowed values, and how to write an HTML widget's template | Nothing |
 | `geekmagic__get_views` | Every view, and every display with its assigned views and the one on screen | Nothing |
-| `geekmagic__find_entities` | Entities to put in widgets, by words, domain, or the widget type that will show them | Nothing |
+| `geekmagic__find_entities` | Entities to put in widgets, by words in their id, name or area, domain, or the widget type that will show them | Nothing |
 | `geekmagic__render_view` | Render a view exactly as a display shows it, with a report of each slot's problems and a link to the image | Nothing |
 | `geekmagic__create_view` | A new, empty view with a layout and theme | Adds |
 | `geekmagic__duplicate_view` | Copy a view, to rework it without changing what displays show | Adds |
@@ -89,8 +89,10 @@ Not directly: tool results are text. So `geekmagic__render_view` returns
 two things:
 
 - **A report for every slot**: its pixel size, its widget, and its
-  problems (an entity that doesn't exist or is unavailable, options the
-  widget can't use, an empty slot). Every agent can read this.
+  problems: an entity that doesn't exist, is unavailable, or isn't a
+  number where the widget needs one; options the widget can't use; an HTML
+  widget's template error, with the reason; a widget that failed to draw;
+  an empty slot. Every agent can read this.
 - **`image_url`**: a link to the rendered 240x240 PNG, signed for the
   agent's own token and valid for 10 minutes. An agent that can fetch URLs
   (Claude Code can download it and look at it) sees exactly what the

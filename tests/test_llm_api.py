@@ -18,8 +18,12 @@ from typing import Any
 import pytest
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
+from jinja2.sandbox import SandboxedEnvironment
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -34,6 +38,8 @@ from custom_components.geekmagic.llm_api import (
 )
 from custom_components.geekmagic.store import GeekMagicStore
 from custom_components.geekmagic.widgets import WIDGET_TYPE_SCHEMAS
+from custom_components.geekmagic.widgets.clock import ClockWidget
+from custom_components.geekmagic.widgets.html import template_names
 
 SHAPES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "panel_option_shapes.json").read_text()
@@ -247,8 +253,12 @@ async def test_catalog_lists_everything(api: Agent) -> None:
     assert set(catalog["widget_types"]) == set(WIDGET_TYPE_SCHEMAS)
     assert set(catalog["layouts"]) == set(LAYOUT_SLOT_COUNTS)
     for layout_id, layout in catalog["layouts"].items():
-        assert len(layout["slot_sizes"]) == LAYOUT_SLOT_COUNTS[layout_id]
-    assert catalog["layouts"]["fullscreen"]["slot_sizes"] == ["240x240"]
+        assert len(layout["slots"]) == LAYOUT_SLOT_COUNTS[layout_id]
+    assert catalog["layouts"]["fullscreen"]["slots"] == [{"x": 0, "y": 0, "w": 240, "h": 240}]
+    # Where each slot is, not only its size: these two differ only by position
+    bl, br = (catalog["layouts"][f"hero_corner_{c}"]["slots"] for c in ("bl", "br"))
+    assert [(s["w"], s["h"]) for s in bl] == [(s["w"], s["h"]) for s in br]
+    assert bl != br
     gauge = {o["key"]: o for o in catalog["widget_types"]["gauge"]["options"]}
     assert gauge["style"]["options"] == ["bar", "ring", "arc"]
     assert "row_fields" in gauge["color_thresholds"]
@@ -288,6 +298,56 @@ async def test_find_entities(api: Agent) -> None:
     found = await _call(api, "geekmagic__find_entities", limit=1)
     assert len(found["entities"]) == 1
     assert found["total"] > 1
+
+
+async def test_find_entities_for_a_gauge_reads_numbers(api: Agent) -> None:
+    """A gauge on "off" shows no value: only entities that read as numbers."""
+    api.hass.states.async_set("sensor.power", "unavailable", {"unit_of_measurement": "W"})
+    found = await _call(api, "geekmagic__find_entities", widget_type="gauge")
+    assert [e["entity_id"] for e in found["entities"]] == [
+        "sensor.humidity",
+        "sensor.power",  # unavailable now, but a measurement
+        "sensor.temp",
+    ]
+
+
+async def test_find_entities_by_area(api: Agent) -> None:
+    """An entity's area (its own, else its device's) is shown and searched."""
+    hass = api.hass
+    living = ar.async_get(hass).async_create("Living room")
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "thermo")}
+    )
+    devices.async_update_device(device.id, area_id=living.id)
+    entry = er.async_get(hass).async_get_or_create(
+        "sensor", "test", "thermo", device_id=device.id, suggested_object_id="thermo"
+    )
+    hass.states.async_set(entry.entity_id, "19", {"friendly_name": "Thermo"})
+
+    found = await _call(api, "geekmagic__find_entities", query="living")
+    assert found["entities"] == [
+        {
+            "entity_id": entry.entity_id,
+            "name": "Thermo",
+            "state": "19",
+            "unit": None,
+            "device_class": None,
+            "area": "Living room",
+        }
+    ]
+
+
+async def test_catalog_documents_html_templates(api: Agent) -> None:
+    """Every name a template can use is in the reference agents read."""
+    catalog = await _call(api, "geekmagic__get_catalog")
+    reference = json.dumps(catalog["widget_types"]["html"]["template"])
+    for name in template_names() - set(SandboxedEnvironment().globals):
+        assert name in reference, name
+    assert catalog["widget_types"]["gauge"]["needs_numeric_entity"] is True
+    assert "needs_numeric_entity" not in catalog["widget_types"]["chart"]  # on/off charts too
 
 
 async def test_get_views_lists_displays_loaded_or_not(hass: HomeAssistant, api: Agent) -> None:
@@ -427,7 +487,7 @@ async def test_accepts_everything_the_panel_saves(
     }[(schema.get("entity_domains") or ["sensor"])[0]]
     options = {spec["key"]: _panel_value(spec) for spec in schema["options"]}
     view_id = await store.async_create_view(name="V")
-    await _call(
+    result = await _call(
         api,
         "geekmagic__set_widget",
         view=view_id,
@@ -436,6 +496,8 @@ async def test_accepts_everything_the_panel_saves(
         entity_id=entity,
         options=options,
     )
+    # ... nor report a problem with one
+    assert "problems" not in result["slots"][0]
     stored = store.views[view_id]["widgets"][0]
     # The panel's blank "Add" rows are dropped; everything else is kept as is
     for key, value in options.items():
@@ -540,6 +602,110 @@ async def test_render_reports_problems(
         3: ["empty"],
     }
     assert "render_error" not in result
+
+
+async def test_report_flags_stored_options_a_widget_cannot_use(
+    api: Agent, store: GeekMagicStore
+) -> None:
+    """Saved before (by hand, an older panel, a bootstrap): only what can't take effect."""
+    view_id = await store.async_create_view(
+        name="V",
+        layout="grid_2x2",
+        widgets=[
+            {
+                "type": "candlestick",
+                "slot": 0,
+                "entity_id": "sensor.temp",
+                "options": {"candle_interval": "5 minutes", "candle_count": 12},
+            },
+            {
+                "type": "gauge",
+                "slot": 1,
+                "entity_id": "binary_sensor.door",
+                "options": {"stale": 1, "style": ""},
+            },
+            # Older row shapes the widget still reads
+            {
+                "type": "status_list",
+                "slot": 2,
+                "options": {"entities": ["light.kitchen", ["sensor.temp", "Room"]]},
+            },
+            {"type": "gauge", "slot": 3, "entity_id": "sensor.temp", "options": {"max": "40"}},
+        ],
+    )
+    result = await _call(api, "geekmagic__render_view", view=view_id)
+    problems = {s["slot"]: s.get("problems") for s in result["slots"]}
+    assert problems == {
+        0: ["options.candle_interval: '5 minutes' is not one of ['1 hour', '4 hours', '1 day']"],
+        1: [
+            "options.stale: not an option of gauge",
+            "binary_sensor.door is 'off', not a number: a gauge shows no value",
+        ],
+        2: None,
+        # The gauge fails on it, and the render says so
+        3: [
+            "options.max: '40' is not a number",
+            "the widget failed to render: TypeError: "
+            "unsupported operand type(s) for -: 'str' and 'int'",
+        ],
+    }
+
+
+async def test_html_templates_are_checked(api: Agent, store: GeekMagicStore) -> None:
+    """Before the render (syntax, unknown names) and by it (what broke)."""
+    view_id = await store.async_create_view(name="V", layout="grid_2x2")
+    with pytest.raises(HomeAssistantError, match=r"options\.html: template syntax error on line 1"):
+        await _call(
+            api, "geekmagic__set_widget", view=view_id, slot=0, type="html",
+            options={"html": "{{ oops"},
+        )  # fmt: skip
+
+    # Home Assistant's template extensions, and guessed names, don't exist here
+    broken = "{% if is_number(states('sensor.temp')) %}{{ value }}{% endif %}"
+    result = await _call(
+        api, "geekmagic__set_widget", view=view_id, slot=0, type="html", options={"html": broken}
+    )
+    unknown = (
+        "the template uses names that don't exist here: is_number, value "
+        "(see the html widget's template reference in the catalog)"
+    )
+    assert result["slots"][0]["problems"] == [unknown]
+
+    working = (
+        "{% set t = states('sensor.temp') | float(0) %}"
+        "<div class='cell'><div class='t-hero'>{{ t }}{{ unit }}</div>"
+        "{{ sparkline(history('sensor.temp'), 'accent') }}"
+        "{% for d in forecast('weather.home') %}{{ d.day }}{% endfor %}</div>"
+    )
+    await _call(
+        api, "geekmagic__set_widget", view=view_id, slot=1, type="html", options={"html": working}
+    )
+    await store.async_update_view(
+        view_id,
+        widgets=[*store.views[view_id]["widgets"], {"type": "html", "slot": 2, "options": {}}],
+    )
+    result = await _call(api, "geekmagic__render_view", view=view_id)
+    problems = {s["slot"]: s.get("problems") for s in result["slots"]}
+    assert problems == {
+        0: [unknown, "template error: UndefinedError: 'is_number' is undefined"],
+        1: None,
+        2: ["options.html is empty: the cell says No HTML configured"],
+        3: ["empty"],
+    }
+
+
+async def test_render_reports_a_widget_that_failed(
+    api: Agent, store: GeekMagicStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*_: Any) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ClockWidget, "render_html", boom)
+    view_id = await store.async_create_view(
+        name="V", layout="fullscreen", widgets=[{"type": "clock", "slot": 0}]
+    )
+    result = await _call(api, "geekmagic__render_view", view=view_id)
+    assert result["slots"][0]["problems"] == ["the widget failed to render: RuntimeError: boom"]
 
 
 @needs_core_api

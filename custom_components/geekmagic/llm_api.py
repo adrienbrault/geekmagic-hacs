@@ -35,8 +35,11 @@ import voluptuous as vol
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.http import KEY_HASS
 from homeassistant.util.hass_dict import HassKey
@@ -60,11 +63,15 @@ from .websocket import (
 )
 from .widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget, stored_slot
 from .widgets.base import BrokenWidget
+from .widgets.html import TEMPLATE_REFERENCE, template_problems, template_syntax_error
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.config_entries import ConfigEntry
 
     from .store import GeekMagicStore
+    from .widgets.base import Widget
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,12 +89,16 @@ GeekMagic displays: the geekmagic__ tools build and edit what they show.
 - A display is a 240x240 px screen, about 3 cm wide, read from up to a metre \
 away. It shows one view at a time and cycles through the views assigned to it.
 - A view has a layout (how the screen is split into slots), a theme, and one \
-widget per slot. Slots are numbered from 0, left to right then top to bottom.
+widget per slot. Slots are numbered from 0; the catalog gives each slot's \
+position and size.
 - Start with geekmagic__get_catalog (layouts, themes, widget types and their \
 options) and geekmagic__get_views (views and displays). Find entity ids with \
 geekmagic__find_entities; never guess one.
 - Fewer, bigger cells read better: prefer 2-4 slots. A widget's label is \
 optional; leave it out unless the entity name is unclear.
+- An html widget draws your own HTML/CSS. Read the catalog's template \
+reference for it first: its templates are Jinja with their own data \
+functions and helpers, not Home Assistant's templates.
 - Colour comes from the theme (watchos unless the user wants another). Set a \
 widget's colour only when the colour means something. The night theme is \
 monochrome: it ignores widget colours.
@@ -224,12 +235,32 @@ def _display_name(hass: HomeAssistant, entry: ConfigEntry) -> str:
     return coordinator.device_name if coordinator else entry.title
 
 
-def _layout_slot_sizes(layout_id: str, theme: str | None = None) -> list[str]:
-    config: dict[str, Any] = {"layout": layout_id, "widgets": [{"type": "text"}]}
-    if theme is not None:
-        config["theme"] = theme
-    layout = build_layout(config)
-    return [f"{x2 - x1}x{y2 - y1}" for x1, y1, x2, y2 in (slot.rect for slot in layout.slots)]
+def _area_names(hass: HomeAssistant) -> Callable[[str], str | None]:
+    """An entity's area name: its own area, else its device's."""
+    entities = er.async_get(hass)
+    devices = dr.async_get(hass)
+    areas = ar.async_get(hass)
+
+    def area_of(entity_id: str) -> str | None:
+        entry = entities.async_get(entity_id)
+        if entry is None:
+            return None
+        area_id = entry.area_id
+        if area_id is None and entry.device_id and (device := devices.async_get(entry.device_id)):
+            area_id = device.area_id
+        area = areas.async_get_area(area_id) if area_id else None
+        return area.name if area else None
+
+    return area_of
+
+
+def _layout_slots(layout_id: str) -> list[dict[str, int]]:
+    """Each slot's box on the 240x240 screen, in px from the top-left corner."""
+    layout = build_layout({"layout": layout_id, "widgets": [{"type": "text"}]})
+    return [
+        {"x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1}
+        for x1, y1, x2, y2 in (slot.rect for slot in layout.slots)
+    ]
 
 
 async def _async_save_view(hass: HomeAssistant, view_id: str, **updates: Any) -> None:
@@ -397,6 +428,12 @@ def validate_widget(
         options[key] = value
     if options:
         widget["options"] = options
+    if (
+        widget_type == "html"
+        and isinstance(source := options.get("html"), str)
+        and (syntax := template_syntax_error(source))
+    ):
+        errors.append(f"options.html: {syntax}")
 
     if errors:
         raise HomeAssistantError("Widget not saved:\n- " + "\n- ".join(errors))
@@ -416,6 +453,87 @@ def _check_layout_theme(layout: str | None, theme: str | None) -> None:
 # =============================================================================
 # The report a model reads instead of the screen
 # =============================================================================
+
+# Widgets that draw their entity's state as a number: on "off" they show no value
+_NUMERIC_WIDGETS = frozenset({"gauge", "candlestick", "progress"})
+
+
+def _as_number(value: Any) -> float | None:
+    if _is_number(value):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _is_numeric(state: State) -> bool:
+    """Whether an entity reads as a number (or is one that does, unavailable now)."""
+    if _as_number(state.state) is not None:
+        return True
+    return state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) and bool(
+        state.attributes.get("unit_of_measurement") or state.attributes.get("state_class")
+    )
+
+
+def _stored_option_problems(widget_type: str, options: Any) -> list[str]:
+    """Stored options a widget can't use: unknown ones, values it doesn't take.
+
+    As lenient as the widgets themselves: a blank value is unset, and rows
+    (status lists, progress items, thresholds) may keep their older shapes.
+    A number must be one (a gauge fails on ``"40"``).
+    """
+    if not isinstance(options, dict):
+        return []
+    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
+    specs = {spec["key"]: spec for spec in schema.get("options", [])}
+    problems = []
+    for key, value in options.items():
+        spec = specs.get(key)
+        if spec is None:
+            problems.append(f"options.{key}: not an option of {widget_type}")
+        elif value is None or value == "":
+            continue
+        elif spec["type"] == "select" and value not in spec.get("options", []):
+            problems.append(f"options.{key}: {value!r} is not one of {spec.get('options')}")
+        elif spec["type"] == "number":
+            if not _is_number(value):
+                problems.append(f"options.{key}: {value!r} is not a number")
+            elif not spec.get("min", value) <= value <= spec.get("max", value):
+                problems.append(
+                    f"options.{key}: {value!r} is outside {spec.get('min')} to {spec.get('max')}"
+                )
+    return problems
+
+
+def _widget_problems(hass: HomeAssistant, config: dict[str, Any], widget: Widget) -> list[str]:
+    """What is wrong with a placed widget, short of rendering it."""
+    widget_type = config.get("type")
+    options = config.get("options") or {}
+    problems = _stored_option_problems(str(widget_type), options)
+    if widget_type == "html":
+        source = options.get("html") if isinstance(options, dict) else None
+        if not isinstance(source, str) or not source.strip():
+            problems.append("options.html is empty: the cell says No HTML configured")
+        else:
+            problems.extend(template_problems(source))
+    for entity_id in widget.get_entities():
+        state = hass.states.get(entity_id)
+        if state is None:
+            problems.append(f"{entity_id} does not exist")
+        elif state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            problems.append(f"{entity_id} is {state.state}")
+        elif (
+            widget_type in _NUMERIC_WIDGETS
+            and entity_id == config.get("entity_id")
+            and not _is_numeric(state)
+        ):
+            problems.append(
+                f"{entity_id} is {state.state!r}, not a number: a {widget_type} shows no value"
+            )
+    return problems
 
 
 def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
@@ -450,12 +568,7 @@ def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
             elif isinstance(widget, BrokenWidget):
                 problems.append("the widget's options are invalid: the cell shows an error")
             else:
-                for entity_id in widget.get_entities():
-                    state = hass.states.get(entity_id)
-                    if state is None:
-                        problems.append(f"{entity_id} does not exist")
-                    elif state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-                        problems.append(f"{entity_id} is {state.state}")
+                problems.extend(_widget_problems(hass, config, widget))
         if problems:
             entry["problems"] = problems
         slots.append(entry)
@@ -486,9 +599,10 @@ class GetCatalogTool(_ReadOnlyTool):
     name = "geekmagic__get_catalog"
     title = "GeekMagic catalog"
     description = (
-        "List the layouts (slot count and each slot's pixel size), themes and widget "
-        "types of GeekMagic displays, with every widget option, its type and allowed "
-        "values. Call this before creating or editing views."
+        "List the layouts (each slot's position and size on the 240x240 screen), themes "
+        "and widget types of GeekMagic displays, with every widget option, its type and "
+        "allowed values, and the html widget's template reference. Call this before "
+        "creating or editing views."
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
@@ -508,18 +622,21 @@ class GetCatalogTool(_ReadOnlyTool):
                 "uses_label": schema.get("uses_label", True),
                 "options": options,
             }
+            if widget_type in _NUMERIC_WIDGETS:
+                widgets[widget_type]["needs_numeric_entity"] = True
+        widgets["html"]["template"] = TEMPLATE_REFERENCE
         return {
             "layouts": {
                 layout_id: {
                     "name": LAYOUT_NAMES.get(layout_id, layout_id),
-                    "slot_sizes": _layout_slot_sizes(layout_id),
+                    "slots": _layout_slots(layout_id),
                 }
                 for layout_id in LAYOUT_SLOT_COUNTS
             },
             "themes": dict(THEME_OPTIONS),
             "widget_types": widgets,
             "value_formats": {
-                "color": '"#rrggbb" or [r, g, b]',
+                "color": '"#rrggbb" or [r, g, b] (saved as [r, g, b])',
                 "icon": 'Material Design icon, "mdi:<name>"',
                 "visible_when": "the option only applies when these other options match",
             },
@@ -568,12 +685,13 @@ class FindEntitiesTool(_ReadOnlyTool):
     name = "geekmagic__find_entities"
     title = "Find entities for GeekMagic widgets"
     description = (
-        "Find Home Assistant entities to put in widgets, by words in their id or name, "
-        "by domain, or by the widget type that will show them."
+        "Find Home Assistant entities to put in widgets, by words in their id, name or "
+        "area, by domain, or by the widget type that will show them (a gauge only gets "
+        "entities whose state is a number)."
     )
     parameters = vol.Schema(
         {
-            vol.Optional("query", description="Words to match in the entity id or name"): str,
+            vol.Optional("query", description="Words to match in the id, name or area"): str,
             vol.Optional("domain", description='Entity domain, e.g. "sensor"'): str,
             vol.Optional("widget_type", description="Only entities this widget type accepts"): str,
             vol.Optional("limit", description="Maximum results (default 30)"): vol.All(
@@ -584,19 +702,25 @@ class FindEntitiesTool(_ReadOnlyTool):
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         domains: list[str] | None = None
-        if widget_type := args.get("widget_type"):
+        widget_type = args.get("widget_type")
+        if widget_type:
             domains = WIDGET_TYPE_SCHEMAS.get(widget_type, {}).get("entity_domains")
         if domain := args.get("domain"):
             domains = [domain]
+        numeric = widget_type in _NUMERIC_WIDGETS
         words = str(args.get("query", "")).lower().split()
         limit = args.get("limit", 30)
+        area_of = _area_names(hass)
 
         # Whole-word hits first: "temp" should rank temperature sensors
         # above an "attempted" backup sensor.
         ranked: list[tuple[int, str, dict[str, Any]]] = []
         for state in hass.states.async_all(domains):
+            if numeric and not _is_numeric(state):
+                continue
             name = str(state.attributes.get("friendly_name", ""))
-            haystack = f"{state.entity_id} {name}".lower()
+            area = area_of(state.entity_id)
+            haystack = f"{state.entity_id} {name} {area or ''}".lower()
             if any(word not in haystack for word in words):
                 continue
             word_starts = re.findall(r"[a-z0-9]+", haystack)
@@ -608,6 +732,8 @@ class FindEntitiesTool(_ReadOnlyTool):
                 "unit": state.attributes.get("unit_of_measurement"),
                 "device_class": state.attributes.get("device_class"),
             }
+            if area:
+                entity["area"] = area
             ranked.append((misses, state.entity_id, entity))
         ranked.sort(key=lambda r: r[:2])
         return {"entities": [r[2] for r in ranked[:limit]], "total": len(ranked)}
@@ -813,9 +939,9 @@ class RenderViewTool(_ReadOnlyTool):
     title = "Render a GeekMagic view"
     description = (
         "Render a GeekMagic view exactly as a display would show it. Returns each slot's "
-        "pixel size, its widget and its problems (missing or unavailable entities, "
-        "invalid options, empty slots), and image_url: a link to the 240x240 PNG, "
-        "valid for 10 minutes, for clients that can fetch URLs."
+        "pixel size, its widget and its problems (missing, unavailable or non-numeric "
+        "entities, invalid options, template errors, empty slots), and image_url: a link "
+        "to the 240x240 PNG, valid for 10 minutes, for clients that can fetch URLs."
     )
     parameters = vol.Schema({vol.Required("view", description="View id or name"): str})
 
@@ -823,11 +949,15 @@ class RenderViewTool(_ReadOnlyTool):
         view = _find_view(hass, args["view"])
         description = describe_view(hass, view)
         try:
-            png = await _async_render_png(hass, view)
+            png, problems = await _async_render_png(hass, view)
         except Exception as err:
             _LOGGER.exception("Error rendering view %s for an LLM", view["id"])
             description["render_error"] = str(err)
             return description
+        for entry in description["slots"]:
+            known = entry.get("problems", [])
+            if new := [p for p in problems.get(entry["slot"], []) if p not in known]:
+                entry["problems"] = [*known, *new]
         if (url := _async_publish_render(hass, png)) is not None:
             description["image_url"] = url
         return description
@@ -853,11 +983,14 @@ _TOOLS: list[type[GeekMagicTool]] = [
 # =============================================================================
 
 
-async def _async_render_png(hass: HomeAssistant, view: dict[str, Any]) -> bytes:
+async def _async_render_png(
+    hass: HomeAssistant, view: dict[str, Any]
+) -> tuple[bytes, dict[int, list[str]]]:
     """``view`` as the still a device showing it is sent, as a PNG.
 
     Through the device's own frame pipeline (``frame``), like the panel's
-    preview (``websocket.ws_preview_render``).
+    preview (``websocket.ws_preview_render``). With it, by slot, what the
+    widgets could not draw (a template error, a widget that failed).
     """
     await async_engine_ready(hass)
     layout = build_layout(view)
@@ -865,12 +998,14 @@ async def _async_render_png(hass: HomeAssistant, view: dict[str, Any]) -> bytes:
     # Templates render last, in the event loop, with no await before
     # the executor job below.
     await inputs.async_gather(layout_widgets(layout))
+    problems: dict[int, list[str]] = {}
 
     def _render() -> bytes:
         renderer = Renderer()
-        return renderer.to_png(render_still(renderer, layout, inputs.widget_states(layout)))
+        states = inputs.widget_states(layout)
+        return renderer.to_png(render_still(renderer, layout, states, problems))
 
-    return await hass.async_add_executor_job(_render)
+    return await hass.async_add_executor_job(_render), problems
 
 
 @callback

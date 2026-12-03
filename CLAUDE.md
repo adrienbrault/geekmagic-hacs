@@ -396,6 +396,18 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
 - Tool results are text, so `geekmagic__render_view` returns a per-slot
   problem report plus a signed 10-minute `image_url`. The render view is
   registered at setup: aiohttp's router is frozen once HA runs.
+- The report is what an agent has instead of eyes, so anything that makes
+  a cell draw wrong belongs in it. `describe_view` covers what is known
+  before rendering: entities, stored options a widget can't use (as
+  lenient as the widgets, and the panel's own values never count; a test
+  checks that), HTML templates, and numeric widgets on non-numeric
+  entities. Then the render adds, by slot, what widgets couldn't draw: a
+  `render_html` that raised, or what a widget appended to
+  `ctx.extra["problems"]` (the HTML widget's template errors). A widget
+  that falls back to a placeholder should report why there.
+- Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
+  in the catalog: keep it in step with `docs/html-widget.md`. A test fails
+  when a template name is missing from it.
 - `homeassistant.helpers.llm` imported the conversation integration
   (needs `hassil`) before 2025.6, so `llm_api` is imported lazily and
   optionally from `__init__`.
