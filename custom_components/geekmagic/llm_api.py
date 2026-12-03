@@ -379,54 +379,103 @@ def _check_rows(
     return rows
 
 
-def validate_widget(
-    hass: HomeAssistant, view: dict[str, Any], slot: int, args: dict[str, Any]
-) -> dict[str, Any]:
-    """The widget ``args`` describe, as the panel stores it, or raise every problem."""
-    errors: list[str] = []
-    widget_type = args["type"]
-    schema = WIDGET_TYPE_SCHEMAS.get(widget_type)
+def _entity_in_options(widget_type: Any) -> bool:
+    """Whether a widget type keeps its entity in ``options.entity_id``.
+
+    The html and text widgets have no widget-level entity picker in the
+    panel (``needs_entity`` is off) but an Entity option, which wins over
+    a widget-level ``entity_id``. Agents get one field for both:
+    ``entity_id``, stored where the panel edits it.
+    """
+    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
+    return any(spec["key"] == "entity_id" for spec in schema.get("options", []))
+
+
+def widget_entity(config: dict[str, Any]) -> str | None:
+    """The entity a stored widget shows (its Entity option, for html and text)."""
+    options = config.get("options")
+    if (
+        _entity_in_options(config.get("type"))
+        and isinstance(options, dict)
+        and (entity_id := options.get("entity_id"))
+    ):
+        return entity_id
+    return config.get("entity_id")
+
+
+def _check_option(
+    hass: HomeAssistant, spec: dict[str, Any], raw: Any, where: str, errors: list[str]
+) -> Any:
+    """``raw`` checked (and normalised) as the value of the option ``spec``."""
+    value = _check_value(hass, spec["type"], raw, where, errors)
+    if spec["type"] == "select" and value not in spec.get("options", []):
+        errors.append(f"{where}: one of {spec.get('options')}, got {value!r}")
+    if (
+        spec["type"] == "number"
+        and _is_number(value)
+        and (value < spec.get("min", value) or value > spec.get("max", value))
+    ):
+        errors.append(f"{where}: between {spec.get('min')} and {spec.get('max')}")
+    return value
+
+
+def _widget_from_args(
+    hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any], errors: list[str], where: str
+) -> dict[str, Any] | None:
+    """The widget ``args`` describe, as the panel stores it; its problems go to ``errors``.
+
+    ``where`` prefixes each problem (``widgets[2].``) when several widgets
+    are checked at once.
+    """
+    widget_type = args.get("type")
+    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) if isinstance(widget_type, str) else None
     if widget_type not in WIDGET_CLASSES or schema is None:
-        raise HomeAssistantError(
-            f"Unknown widget type {widget_type!r}. Types: {', '.join(WIDGET_TYPE_SCHEMAS)}"
+        errors.append(
+            f"{where}type: unknown widget type {widget_type!r}. "
+            f"Types: {', '.join(WIDGET_TYPE_SCHEMAS)}"
         )
+        return None
+    slot = args.get("slot")
     layout_id = view.get("layout", LAYOUT_GRID_2X2)
     slots = LAYOUT_SLOT_COUNTS.get(layout_id, 4)
-    if not 0 <= slot < slots:
-        errors.append(f"slot: layout {layout_id} has slots 0 to {slots - 1}")
+    if not isinstance(slot, int) or isinstance(slot, bool) or not 0 <= slot < slots:
+        errors.append(f"{where}slot: layout {layout_id} has slots 0 to {slots - 1}")
 
     widget: dict[str, Any] = {"type": widget_type, "slot": slot}
+    raw_options = dict(args.get("options") or {})
     entity_id = args.get("entity_id")
+    in_options = _entity_in_options(widget_type)
+    if in_options and (option_entity := raw_options.pop("entity_id", None)):
+        if entity_id and entity_id != option_entity:
+            errors.append(
+                f"{where}entity_id: {entity_id} and options.entity_id {option_entity} differ: "
+                "give the entity once, as entity_id"
+            )
+        entity_id = entity_id or option_entity
     if entity_id:
-        _check_entity(hass, entity_id, "entity_id", errors, schema.get("entity_domains"))
-        widget["entity_id"] = entity_id
+        domains = None if in_options else schema.get("entity_domains")
+        _check_entity(hass, entity_id, f"{where}entity_id", errors, domains)
+        if not in_options:
+            widget["entity_id"] = entity_id
     elif schema.get("needs_entity"):
-        errors.append(f"entity_id: a {widget_type} widget needs an entity")
+        errors.append(f"{where}entity_id: a {widget_type} widget needs an entity")
     if label := args.get("label"):
         widget["label"] = label
     if (color := args.get("color")) is not None:
-        widget["color"] = _rgb(color, "color", errors)
+        widget["color"] = _rgb(color, f"{where}color", errors)
 
     specs = {spec["key"]: spec for spec in schema.get("options", [])}
     options: dict[str, Any] = {}
-    for key, raw in (args.get("options") or {}).items():
-        spec = specs.get(key)
-        if spec is None:
+    for key, raw in raw_options.items():
+        if (spec := specs.get(key)) is None:
             errors.append(
-                f"options.{key}: not an option of {widget_type} "
+                f"{where}options.{key}: not an option of {widget_type} "
                 f"(options: {', '.join(specs) or 'none'})"
             )
             continue
-        value = _check_value(hass, spec["type"], raw, f"options.{key}", errors)
-        if spec["type"] == "select" and value not in spec.get("options", []):
-            errors.append(f"options.{key}: one of {spec.get('options')}, got {value!r}")
-        if (
-            spec["type"] == "number"
-            and _is_number(value)
-            and (value < spec.get("min", value) or value > spec.get("max", value))
-        ):
-            errors.append(f"options.{key}: between {spec.get('min')} and {spec.get('max')}")
-        options[key] = value
+        options[key] = _check_option(hass, spec, raw, f"{where}options.{key}", errors)
+    if entity_id and in_options:
+        options["entity_id"] = entity_id
     if options:
         widget["options"] = options
     if (
@@ -434,9 +483,17 @@ def validate_widget(
         and isinstance(source := options.get("html"), str)
         and (syntax := template_syntax_error(source))
     ):
-        errors.append(f"options.html: {syntax}")
+        errors.append(f"{where}options.html: {syntax}")
+    return widget
 
-    if errors:
+
+def validate_widget(
+    hass: HomeAssistant, view: dict[str, Any], slot: int, args: dict[str, Any]
+) -> dict[str, Any]:
+    """The widget ``args`` describe, as the panel stores it, or raise every problem."""
+    errors: list[str] = []
+    widget = _widget_from_args(hass, view, {**args, "slot": slot}, errors, "")
+    if errors or widget is None:
         raise HomeAssistantError("Widget not saved:\n- " + "\n- ".join(errors))
     return widget
 
@@ -559,10 +616,10 @@ def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
             problems.append("empty")
         else:
             entry["widget"] = {
-                k: config[k]
-                for k in ("type", "entity_id", "label", "color", "options")
-                if config.get(k)
+                k: config[k] for k in ("type", "label", "color", "options") if config.get(k)
             }
+            if entity_id := widget_entity(config):
+                entry["widget"]["entity_id"] = entity_id
             widget = build_widget(config)
             if widget is None:
                 problems.append(f"unknown widget type {config.get('type')!r}: not shown")

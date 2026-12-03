@@ -416,6 +416,35 @@ async def test_build_a_view(api: Agent, store: GeekMagicStore) -> None:
     assert cleared["slots"][0]["problems"] == ["empty"]
 
 
+@pytest.mark.parametrize("widget_type", ["html", "text"])
+async def test_one_entity_field(api: Agent, store: GeekMagicStore, widget_type: str) -> None:
+    """html and text keep their entity in their Entity option, which the panel edits."""
+    view_id = await store.async_create_view(name="V", layout="grid_2x2")
+    for slot, args in enumerate(
+        [
+            {"entity_id": "sensor.temp"},
+            {"options": {"entity_id": "sensor.temp"}},
+            {"entity_id": "sensor.temp", "options": {"entity_id": "sensor.temp"}},
+        ]
+    ):
+        result = await _call(
+            api, "geekmagic__set_widget", view=view_id, slot=slot, type=widget_type, **args
+        )
+        stored = store.views[view_id]["widgets"][slot]
+        assert stored == {
+            "type": widget_type,
+            "slot": slot,
+            "options": {"entity_id": "sensor.temp"},
+        }
+        assert result["slots"][slot]["widget"]["entity_id"] == "sensor.temp"
+
+    with pytest.raises(HomeAssistantError, match="give the entity once, as entity_id"):
+        await _call(
+            api, "geekmagic__set_widget", view=view_id, slot=3, type=widget_type,
+            entity_id="sensor.temp", options={"entity_id": "sensor.humidity"},
+        )  # fmt: skip
+
+
 async def test_set_widget_reports_every_problem(api: Agent, store: GeekMagicStore) -> None:
     view_id = await store.async_create_view(name="V", layout="grid_2x2")
     with pytest.raises(HomeAssistantError) as err:
@@ -440,7 +469,7 @@ async def test_set_widget_reports_every_problem(api: Agent, store: GeekMagicStor
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ({"type": "sparkles"}, "Unknown widget type"),
+        ({"type": "sparkles"}, "unknown widget type 'sparkles'. Types: camera,"),
         ({"type": "entity"}, "needs an entity"),
         ({"type": "weather", "entity_id": "sensor.temp"}, "domains weather"),
         ({"type": "text", "color": "red"}, "#rrggbb"),
