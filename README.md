@@ -267,9 +267,9 @@ See [Entities, services & automations](https://github.com/adrienbrault/geekmagic
 
 ## AI agents
 
-Ask an AI agent to build a view for you: "make a view with the living room temperature as a ring and the time below it, and put it on the desk display". Assist (with an LLM conversation agent) and MCP clients such as Claude Desktop or Claude Code (through Home Assistant's MCP Server integration) get tools to read the widget catalog, find entities, create and edit views, assign them to displays, and render them to check the result. They are for administrators only.
+Ask an AI agent to build a view for you: "make a view with the living room temperature as a ring and the time below it, and put it on the desk display". MCP clients such as Claude, ChatGPT or Claude Code (through Home Assistant's MCP Server integration), and Assist with an LLM conversation agent, get tools to read the widget catalog, find entities, create and edit views, assign them to displays, and render them to check the result.
 
-On Home Assistant 2026.11 and later, tick the **Home Assistant** API in the agent's or the MCP Server's options; before 2026.11, tick **GeekMagic displays**. See [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) for the setup and every tool.
+They need Home Assistant 2026.11 or later and are part of its **Home Assistant** AI API, so they are for administrators only; the MCP Server's read-only mode keeps just the ones that change nothing. See [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) for the setup and every tool.
 
 ## Device compatibility
 

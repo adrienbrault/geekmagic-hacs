@@ -125,7 +125,7 @@ custom_components/geekmagic/
 ├── view.py           # HA-free half: build_layout, widget states, render_still
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
-├── llm_api.py        # LLM tools for AI agents (view editing), + standalone API pre-2026.11
+├── llm_api.py        # LLM tools for AI agents (view editing), MCP hints
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
 ├── htmldoc.py        # Blitz document assembly, fluid kit, SVG helpers
@@ -384,10 +384,9 @@ class Layout(ABC):
 
 ### AI agent tools (`llm_api.py`, `llm.py`)
 
-`geekmagic__*` LLM tools let Assist (LLM agents) and MCP clients edit
-views. On HA 2026.11+ the `llm` platform (`llm.py`) adds them to core's
-admin-only "Home Assistant" API; older cores get a standalone "GeekMagic
-displays" API (`async_setup_llm_api`), never both. Rules:
+`geekmagic__*` LLM tools let MCP clients and Assist (LLM agents) edit
+views. The `llm` platform (`llm.py`) adds them to core's admin-only
+"Home Assistant" API, so they exist on HA 2026.11+ only. Rules:
 
 - Tools are admin-only (own check per call). Names keep the
   `geekmagic__` prefix (core warns without it, errors from 2027.3).
