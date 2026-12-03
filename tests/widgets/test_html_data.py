@@ -251,6 +251,28 @@ class TestColorResolution:
             theme.accent_colors[0]
         )
 
+    @pytest.mark.parametrize("helper", ["ring(50{})", "arc(50{})", "bar(50{})"])
+    @pytest.mark.parametrize("spelling", ["", ", 'accent'"])
+    def test_level_fills_skip_an_error_lookalike_accent(self, helper, spelling):
+        """Like the Gauge widget: watchOS slot 1 is system pink, a hair from
+        its error red, so a ring, arc or bar left on the accent takes the
+        next one (green), fill and track alike."""
+        theme = get_theme("watchos")
+        pink, green = theme.accent_colors[1], theme.accent_colors[2]
+
+        out = _render(f"{{{{ {helper.format(spelling)} }}}}", ctx=_ctx(slot=1))
+
+        assert css_rgb(pink) not in out
+        assert css_rgb(green) in out
+        assert css_rgba(green, theme.tint_track_opacity) in out
+
+    def test_sparklines_and_named_colours_keep_the_accent(self):
+        theme = get_theme("watchos")
+        pink = css_rgb(theme.accent_colors[1])
+
+        assert pink in _render("{{ sparkline([1, 3, 2]) }}", ctx=_ctx(slot=1))
+        assert pink in _render("{{ ring(50, 'accent-1') }}", ctx=_ctx(slot=1))
+
     def test_literal_colours_pass_through_escaped(self):
         assert _render("{{ color('rgb(1, 2, 3)') }}") == "rgb(1, 2, 3)"
         assert _render("""{{ color('red" onload="x') }}""") == "red&quot; onload=&quot;x"
