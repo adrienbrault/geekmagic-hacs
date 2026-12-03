@@ -2,25 +2,19 @@
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-<table>
-<tr>
-<td width="33%" valign="top">
-<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="260">
-</td>
-<td width="67%" valign="top">
-<b>Turn a GeekMagic display into a small Home Assistant dashboard.</b>
-<ul>
-<li><b>No flashing.</b> Keeps the stock firmware: Home Assistant renders each screen with <a href="https://github.com/DioxusLabs/blitz">Blitz</a> and uploads it over Wi-Fi.</li>
-<li><b>Works with</b> the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.</li>
-<li><b>17 widgets, 19 layouts, 17 themes</b>, readable from across a desk.</li>
-<li><b>A visual editor</b> in the sidebar, previewing the exact frame the display gets.</li>
-<li><b>Views</b> made once, shared between displays and cycled automatically.</li>
-<li><b>Automations</b>: brightness, sleep and the view are entities, and <code>geekmagic.notify</code> shows alerts and camera snapshots.</li>
-<li><b>Install</b> from HACS as a custom repository.</li>
-</ul>
-</td>
-</tr>
-</table>
+**Turn a GeekMagic display into a small Home Assistant dashboard.**
+
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/hero.jpg" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
+
+- **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
+- **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
+- **17 widgets, 19 layouts, 17 themes**, readable from across a desk.
+- **A visual editor** in the sidebar, previewing the display's exact frame.
+- **Views** made once, shared between displays and cycled automatically.
+- **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots.
+- **Install** from HACS as a custom repository.
+
+<br clear="left">
 
 ## Contents
 
