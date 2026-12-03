@@ -28,6 +28,13 @@ def fast_render():
         yield
 
 
+def _shown(hass: HomeAssistant) -> str:
+    """What the display's Display select shows."""
+    state = hass.states.get("select.test_display_display")
+    assert state is not None
+    return state.state
+
+
 async def _display(hass: HomeAssistant, aioclient_mock, *names: str):
     """A loaded display with views ``names`` assigned; (entry, device id, ids)."""
     entry = await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
@@ -72,11 +79,11 @@ async def test_show_view_for_a_duration_then_back(hass: HomeAssistant, aioclient
     await _call(hass, "show_view", device_id=device_id, view="Shower", duration={"minutes": 30})
 
     assert coordinator.current_view_id == shower
-    assert hass.states.get("select.test_display_display").state == "Shower"
+    assert _shown(hass) == "Shower"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=31))
     await hass.async_block_till_done()
     assert coordinator.current_view_id == kitchen
-    assert hass.states.get("select.test_display_display").state == "Kitchen"
+    assert _shown(hass) == "Kitchen"
 
 
 async def test_unknown_or_ambiguous_view_fails_the_call(hass: HomeAssistant, aioclient_mock):
