@@ -144,10 +144,16 @@ def _set_mock_state_for_widget(mock: MockHass, widget_config: dict[str, Any]) ->
                     {"unit_of_measurement": "", "friendly_name": item.get("label", "Item")},
                 )
 
-    elif widget_type == "status_list":
+    elif widget_type in ("status_list", "multi_entity"):
         for entry in normalize_status_entries(options.get("entities")):
             mock.states.set(
                 entry.entity_id, "on", {"friendly_name": entry.label or entry.entity_id}
+            )
+
+    elif widget_type == "multi_entity":
+        for entry in normalize_status_entries(options.get("entities")):
+            mock.states.set(
+                entry.entity_id, "42", {"friendly_name": entry.label or entry.entity_id}
             )
 
 
