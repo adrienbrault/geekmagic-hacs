@@ -63,10 +63,10 @@ calling one.
 | Tool | What it does | Changes |
 |------|--------------|---------|
 | `geekmagic__get_catalog` | Layouts (each slot's position and size), themes, every widget type with its options and allowed values, and how to write an HTML widget's template | Nothing |
-| `geekmagic__get_views` | Every view (its layout, theme, and each slot's widget and entity), and every display with its assigned views and the one on screen; or one view in full | Nothing |
-| `geekmagic__find_entities` | Entities to put in widgets, by words in their id, name or area, domain, or the widget type that will show them | Nothing |
-| `geekmagic__render_view` | Render a view exactly as a display shows it, with a report of each slot's problems and a link to the image. It can render unsaved changes, and stand-in entity states and forecasts to test long, negative or unavailable values | Nothing |
-| `geekmagic__eval_template` | Run an HTML widget's template and return what it outputs, as text, to see the data it gets | Nothing |
+| `geekmagic__get_views` | Every view (its layout, theme, and each slot's widget and entity), and every display with its assigned views, the one on screen, how often it cycles and whether it plays animations; or one view in full | Nothing |
+| `geekmagic__find_entities` | Entities to put in widgets, by words in their id, name or area, domain, or the widget type that will show them, each with its state, unit, area and integration | Nothing |
+| `geekmagic__render_view` | Render a view exactly as a display shows it, with a report of each slot's problems and a link to the image. It can render unsaved changes, and stand-in entity states, forecasts and histories to test long, negative, unavailable or missing values | Nothing |
+| `geekmagic__eval_template` | Run an HTML widget's template and return what it outputs, as text, to see the data it gets; in one of a view's cells if asked | Nothing |
 | `geekmagic__create_view` | A new view with a layout, a theme and its widgets, all in one call | Adds |
 | `geekmagic__duplicate_view` | Copy a view, to rework it without changing what displays show | Adds |
 | `geekmagic__update_view` | Rename a view, or change its layout or theme | Changes a view |
@@ -74,7 +74,7 @@ calling one.
 | `geekmagic__edit_widget` | Change part of a widget: some options, its entity or label, or a few lines of its HTML template | Changes a view |
 | `geekmagic__clear_widget` | Empty a slot | Changes a view |
 | `geekmagic__delete_view` | Delete a view no display has assigned | Deletes a view |
-| `geekmagic__assign_views` | Add views to a display, take some off, or set its whole list; and switch it to one | Changes a display's list |
+| `geekmagic__assign_views` | Add views to a display, take some off, or set its whole list; and switch it to one, saying how long it stays there | Changes a display's list |
 | `geekmagic__show_view` | Switch a display to one of its views now | Switches the screen |
 
 Every tool that changes a view returns its render, so an agent sees
@@ -113,6 +113,11 @@ two things:
   Assistant gives camera streams, the link itself is the key (an
   unguessable token, no login), so treat it as you would a camera
   snapshot.
+- **`animation`**, for a view with animated HTML widgets: its loop, a
+  link to one image of frames spread across the loop (so an agent sees
+  the motion), a link to the GIF, and whether the GIF fits the display's
+  400 KB upload. A display shows the first frame instead when it doesn't,
+  or when its Animations switch is off, which the tools also say.
 
 ## Entities
 

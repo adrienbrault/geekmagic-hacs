@@ -166,7 +166,7 @@ async def check_read_only(ha: HA, mcp: MCP, entry_id: str, options: Json, check:
             if v["id"] == seeded["id"]
         )
         check(
-            draft.get("saved") is False and draft.get("draft") and unchanged == seeded,
+            str(draft.get("draft", "")).startswith("not saved:") and unchanged == seeded,
             "render_view tries a draft in read-only mode, and saves nothing",
             draft.get("draft"),
         )
@@ -411,12 +411,45 @@ async def check_built_for_agents(ha: HA, mcp: MCP, display: Json, name: str, che
     output = await mcp.call(
         "geekmagic__eval_template",
         template="{{ states('sensor.outside_temperature') }}|"
-        "{{ forecast('weather.geekmagic_dev') | length }}",
+        "{{ forecast('weather.demo_weather_south') | length }}",
     )
     check(
         "|" in output.get("output", "") and not output.get("problems"),
         "eval_template: the template's output as text",
         output,
+    )
+    in_cell = await mcp.call(
+        "geekmagic__eval_template",
+        view=view_id,
+        slot=1,
+        histories={"sensor.dev_room_temperature": {"values": [18, 21, 19], "hours": 7}},
+        template="{% set h = history('sensor.dev_room_temperature') %}"
+        "{{ h | length }}/{{ h.hours }}",
+    )
+    check(
+        in_cell.get("output") == "3/7.0" and in_cell.get("cell") != "240x240",
+        "eval_template: in a view's cell, with a stand-in history",
+        in_cell,
+    )
+
+    spinner = (
+        "<style>@keyframes spin { to { transform: rotate(360deg); } }"
+        ".s { width: 80px; height: 16px; background: var(--primary); "
+        "animation: spin 1.6s linear infinite; }</style>"
+        "<div class='cell'><div class='s'></div></div>"
+    )
+    animated = await mcp.call(
+        "geekmagic__render_view",
+        view=view_id,
+        set_widgets=[{"slot": 1, "type": "html", "options": {"html": spinner, "animate": True}}],
+    )
+    animation = animated.get("animation", {})
+    frames = await _fetch(ha, animation.get("frames_url"))
+    gif = await _fetch(ha, animation.get("gif_url"))
+    check(
+        frames.startswith(b"\x89PNG") and gif.startswith(b"GIF8") and not animation.get("problem"),
+        "render_view: an animated draft returns its frames and GIF, within the upload",
+        animation,
     )
 
     before = await mcp.call("geekmagic__get_views")
@@ -438,6 +471,14 @@ async def check_built_for_agents(ha: HA, mcp: MCP, display: Json, name: str, che
     await mcp.call("geekmagic__assign_views", display=display["display_id"], remove=[view_id])
     deleted = await mcp.call("geekmagic__delete_view", view=view_id)
     check(deleted.get("deleted") == view_id, "delete_view: once off the display, deleted")
+
+
+async def _fetch(ha: HA, url: str | None) -> bytes:
+    """A render link's bytes, fetched without a login (b"" when there is none)."""
+    if not url:
+        return b""
+    async with ha.session.get(f"{HA_URL}{url[url.index('/api/') :]}") as resp:
+        return await resp.read() if resp.status == 200 else b""
 
 
 async def check_render_link(ha: HA, url: str | None, check: Checks) -> None:

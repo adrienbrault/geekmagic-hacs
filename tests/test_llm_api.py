@@ -34,6 +34,9 @@ from custom_components.geekmagic.engine import get_engine
 from custom_components.geekmagic.llm_api import (
     API_PROMPT,
     DATA_RENDERS,
+    _animation_report,
+    _Rendered,
+    _showing_note,
     async_setup_render_view,
     core_has_home_assistant_api,
     make_tools,
@@ -350,6 +353,7 @@ async def test_find_entities_by_area(api: Agent) -> None:
             "unit": None,
             "device_class": None,
             "area": "Living room",
+            "integration": "test",
         }
     ]
 
@@ -375,6 +379,8 @@ async def test_get_views_lists_displays_loaded_or_not(hass: HomeAssistant, api: 
             "online": False,
             "assigned_views": ["v1"],
             "current_view_id": None,
+            "cycle_seconds": 0,
+            "animations": False,
         }
     ]
 
@@ -762,7 +768,8 @@ async def test_render_reports_text_past_the_cell(api: Agent, store: GeekMagicSto
     )
     result = await _call(api, "geekmagic__render_view", view=view_id)
     problems = {s["slot"]: s.get("problems") for s in result["slots"]}
-    assert problems[0] == ['text runs past the side of the cell: "Partly cloudy"']
+    (overflow,) = problems[0]
+    assert re.fullmatch(r'text runs past the side of the cell: "Partly cloudy" by \d+px', overflow)
     assert problems[1] is None
 
 
@@ -966,9 +973,9 @@ async def test_render_view_tries_changes_without_saving(api: Agent, store: GeekM
         states={"sensor.humidity": "unavailable"},
     )
     assert json.dumps(store.views[view_id]) == before
-    assert result["saved"] is False
     assert result["theme"] == "night"
-    assert result["draft"].startswith(
+    # No label or text widget renders a Home Assistant template: no caveat
+    assert result["draft"] == (
         "not saved: theme night; slot 1 cleared; slot 2 set; slot 0 edited; "
         "stand-in states for sensor.humidity"
     )
@@ -977,8 +984,17 @@ async def test_render_view_tries_changes_without_saving(api: Agent, store: GeekM
     assert problems[2] == ["sensor.humidity is unavailable"]
 
     saved = await _call(api, "geekmagic__render_view", view=view_id)
-    assert saved["saved"] is True
     assert "draft" not in saved
+    labelled = await _call(
+        api,
+        "geekmagic__render_view",
+        view=view_id,
+        edit_widgets=[{"slot": 1, "label": "{{ states('sensor.temp') }}"}],
+        states={"sensor.temp": "1"},
+    )
+    assert labelled["draft"].endswith(
+        "(Home Assistant templates in labels and text widgets read the real states)"
+    )
 
     with pytest.raises(HomeAssistantError, match=r"Not rendered:\n- set_widgets\[0\]\.type"):
         await _call(api, "geekmagic__render_view", view=view_id, set_widgets=[{"slot": 0}])
@@ -999,7 +1015,8 @@ async def test_stand_in_states_reach_the_render(api: Agent, store: GeekMagicStor
     long = await _call(
         api, "geekmagic__render_view", view=view_id, states={"sensor.temp": "-12.5 °C"}
     )
-    assert long["slots"][0]["problems"] == ['text runs past the side of the cell: "-12.5 °C"']
+    (overflow,) = long["slots"][0]["problems"]
+    assert re.fullmatch(r'text runs past the side of the cell: "-12\.5 °C" by \d+px', overflow)
 
 
 async def test_eval_template_shows_the_data(api: Agent, store: GeekMagicStore) -> None:
@@ -1031,6 +1048,123 @@ async def test_eval_template_shows_the_data(api: Agent, store: GeekMagicStore) -
     assert "as_timestamp" in unknown["problems"][0]
     syntax = await _call(api, "geekmagic__eval_template", template="{{ oops")
     assert syntax["problems"][0].startswith("template syntax error")
+
+
+async def test_stand_in_histories(api: Agent, store: GeekMagicStore) -> None:
+    """Charts and history() can be tried on a short, flat or missing history."""
+    template = (
+        "{% set h = history('sensor.temp') %}{{ h | length }}/{{ h.hours }}/{{ h.min }}/{{ h.max }}"
+    )
+    full = await _call(
+        api, "geekmagic__eval_template", template=template,
+        histories={"sensor.temp": [3, 1, 2]},
+    )  # fmt: skip
+    assert full["output"] == "3/24.0/1.0/3.0"
+    short = await _call(
+        api, "geekmagic__eval_template", template=template,
+        histories={"sensor.temp": {"values": [5, 6], "hours": 7}},
+    )  # fmt: skip
+    assert short["output"] == "2/7.0/5.0/6.0"
+    none = await _call(
+        api, "geekmagic__eval_template", template=template, histories={"sensor.temp": []}
+    )
+    assert none["output"] == "0/0.0/None/None"
+
+    view_id = await _html_view(store, template)
+    draft = await _call(
+        api, "geekmagic__render_view", view=view_id, histories={"sensor.temp": [1, 2]}
+    )
+    assert draft["draft"] == "not saved: stand-in history for sensor.temp"
+    with pytest.raises(HomeAssistantError, match=r"histories\.sensor\.temp\.hours: above 0"):
+        await _call(
+            api, "geekmagic__render_view", view=view_id,
+            histories={"sensor.temp": {"values": [1], "hours": 48}},
+        )  # fmt: skip
+    with pytest.raises(HomeAssistantError, match=r"histories\.sensor\.temp: histories: expected"):
+        await _call(api, "geekmagic__render_view", view=view_id, histories={"sensor.temp": ["a"]})
+
+
+async def test_eval_template_runs_in_a_views_cell(api: Agent, store: GeekMagicStore) -> None:
+    """With view and slot: that cell's size, its template and its entity."""
+    view_id = await _html_view(store, "{{ name }} {{ state }}")
+    result = await _call(api, "geekmagic__eval_template", view=view_id, slot=0)
+    assert result["output"] == "Room 21.5"
+    width, height = (int(n) for n in result["cell"].split("x"))
+    assert width < 130 and height < 130  # a quadrant, not the whole screen
+    other = await _call(
+        api, "geekmagic__eval_template", view=view_id, slot=0, template="{{ unit }}"
+    )
+    assert other["output"] == "°C"
+    with pytest.raises(HomeAssistantError, match="that slot has no html template"):
+        await _call(api, "geekmagic__eval_template", view=view_id, slot=1)
+    with pytest.raises(HomeAssistantError, match="slot: which slot of V to run in, 0 to 3"):
+        await _call(api, "geekmagic__eval_template", view=view_id)
+    with pytest.raises(HomeAssistantError, match="slot: give view too"):
+        await _call(api, "geekmagic__eval_template", template="x", slot=0)
+    with pytest.raises(HomeAssistantError, match="template: give one, or view and slot"):
+        await _call(api, "geekmagic__eval_template")
+
+
+ANIMATED = (
+    "<style>@keyframes spin { to { transform: rotate(360deg); } }"
+    ".s { width: 60px; height: 20px; background: var(--primary); "
+    "animation: spin 1.6s linear infinite; }</style><div class='cell'><div class='s'></div></div>"
+)
+
+
+@requires_engine
+async def test_animated_view_reports_its_loop(api: Agent, store: GeekMagicStore) -> None:
+    """Frames to look at, and whether a display can play the GIF."""
+    still = await _html_view(store, ANIMATED)
+    report = await _call(api, "geekmagic__render_view", view=still)
+    assert "animation" not in report
+    assert report["slots"][0]["problems"] == [
+        "the template has @keyframes but options.animate is off: it shows a still"
+    ]
+
+    view_id = await _html_view(store, ANIMATED, animate=True)
+    report = await _call(api, "geekmagic__render_view", view=view_id)
+    assert "problems" not in report["slots"][0]
+    animation = report["animation"]
+    assert animation["loop_seconds"] == 1.6
+    assert animation["fps"] == 10
+    assert 0 < animation["gif_kb"] <= animation["max_kb"] == 400
+    assert "problem" not in animation
+
+
+async def test_animation_report_flags_an_oversized_gif(hass: HomeAssistant) -> None:
+    rendered = _Rendered(b"png", {}, True, 2.0, 10, 20, gif=b"x" * (500 * 1024), sheet=b"png")
+    report = _animation_report(hass, rendered)
+    assert report["gif_kb"] == 500
+    assert report["problem"].startswith(
+        "the GIF is 500 KB, over the display's 400 KB upload: it shows the first frame"
+    )
+    failed = _animation_report(hass, _Rendered(b"png", {}, True, 2.0, 10, 20))
+    assert failed["problem"] == "a frame failed to render: displays get the still"
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({"assigned_views": ["a", "b"], "screen_cycle_interval": 30},
+         "on screen now for 30 s, then it cycles on through its 2 views"),
+        ({"assigned_views": ["a"], "screen_cycle_interval": 30},
+         "on screen now, until something else is shown (it doesn't cycle)"),
+        ({"assigned_views": ["a", "b"]},
+         "on screen now, until something else is shown (it doesn't cycle)"),
+    ],
+)  # fmt: skip
+def test_showing_note(options: dict[str, Any], expected: str) -> None:
+    view = {"layout": "fullscreen", "widgets": []}
+    assert _showing_note(options, view) == expected
+    animated = {
+        "layout": "fullscreen",
+        "widgets": [{"type": "html", "slot": 0, "options": {"html": ANIMATED, "animate": True}}],
+    }
+    assert _showing_note(options, animated) == (
+        f"{expected}; its Animations switch is off, so it shows the view's first frame"
+    )
+    assert _showing_note({**options, "enable_animations": True}, animated) == expected
 
 
 async def test_assign_views_adds_removes_and_shows(

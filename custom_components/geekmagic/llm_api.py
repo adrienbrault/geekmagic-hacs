@@ -27,11 +27,13 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+import math
 import re
 import secrets
 import time
 from dataclasses import dataclass
 from datetime import timedelta
+from io import BytesIO
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import voluptuous as vol
@@ -47,22 +49,36 @@ from homeassistant.helpers import llm
 from homeassistant.helpers.http import KEY_HASS
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
+from PIL import Image as PILImage
 
+from .animation import frame_timing
 from .cellcheck import cell_warnings
 from .const import (
+    CONF_ENABLE_ANIMATIONS,
+    CONF_SCREEN_CYCLE_INTERVAL,
+    DEFAULT_ENABLE_ANIMATIONS,
+    DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
     LAYOUT_FULLSCREEN,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
+    MAX_IMAGE_SIZE,
     THEME_OPTIONS,
     THEME_WATCHOS,
 )
 from .engine_probe import async_engine_ready
 from .frame import FrameInputs
+from .history import Series
 from .htmldoc import CellContext
 from .renderer import Renderer
-from .view import assemble_widget_states, build_layout, layout_widgets, render_still
+from .view import (
+    assemble_widget_states,
+    build_layout,
+    layout_widgets,
+    render_animated,
+    render_still,
+)
 from .websocket import (
     PREVIEW_IMAGE_TIMEOUT,
     _get_coordinator,
@@ -70,6 +86,7 @@ from .websocket import (
 )
 from .widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget, stored_slot
 from .widgets.base import BrokenWidget
+from .widgets.chart import ChartWidget
 from .widgets.html import (
     TEMPLATE_REFERENCE,
     HtmlWidget,
@@ -89,12 +106,19 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Rendered PNGs, by unguessable token, until they expire.
+# Rendered images (stills, an animation's frames, its GIF), by unguessable
+# file name ("<token>.png"), until they expire.
 DATA_RENDERS: HassKey[dict[str, tuple[float, bytes]]] = HassKey(f"{DOMAIN}_llm_renders")
 DATA_RENDER_VIEW: HassKey[bool] = HassKey(f"{DOMAIN}_llm_render_view")
-RENDER_URL = "/api/geekmagic/render/{token}.png"
+RENDER_URL = "/api/geekmagic/render/{name}"
 RENDER_TTL = timedelta(minutes=10)
-MAX_RENDERS = 20
+MAX_RENDERS = 30
+_RENDER_TYPES = {"png": "image/png", "gif": "image/gif"}
+# An animated view's loop, as one still an agent can look at: this many
+# frames spread over the loop, in a grid this many wide
+_SHEET_FRAMES = 8
+_SHEET_COLUMNS = 4
+_SHEET_GAP_PX = 4
 
 _HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
 # geekmagic__eval_template: pictures elided, output capped
@@ -118,13 +142,18 @@ image_url. Fix every problem, and if you can fetch URLs, look at the image.
 - Change part of a widget with geekmagic__edit_widget: html_edits change a \
 template in place, so never resend a whole template for a small change.
 - Try before saving: geekmagic__render_view renders unsaved changes \
-(set_widgets, edit_widgets, layout, theme) with stand-in states and \
-forecasts, to test long, negative or unavailable values. Never save test \
+(set_widgets, edit_widgets, layout, theme) with stand-in states, forecasts \
+and histories, to test long, negative, unavailable or missing values. Never save test \
 values or debug output, and don't make scratch views to try things.
 - An html widget draws your own HTML/CSS: read the catalog's template \
 reference first; its templates are Jinja with their own data functions, not \
 Home Assistant's templates. To see what data a template gets (history(), \
-forecast(), attributes), run it with geekmagic__eval_template.
+forecast(), attributes), run it with geekmagic__eval_template (with view \
+and slot, in that cell).
+- Animated html (options.animate): every render of it returns animation, \
+with frames_url (frames across the loop in one image: look at it to see the \
+motion) and whether the GIF fits the display's upload. A display plays it \
+only with its Animations switch on (geekmagic__get_views says).
 - Colour comes from the theme (watchos unless the user wants another). \
 Without a colour a widget takes its slot's accent, which only decorates: set \
 one only when the colour means something. The night theme ignores them.
@@ -721,6 +750,67 @@ def _stand_in_forecasts(raw: Any, errors: list[str]) -> dict[str, list[dict[str,
     return forecasts
 
 
+_HISTORY_SHAPE = (
+    'histories: expected {"sensor.x": [12.5, 13.1, ...]} (oldest first, spread over '
+    'the window) or {"sensor.x": {"values": [...], "hours": 7}} for a history that only '
+    "covers its last 7 hours; [] for none"
+)
+
+
+def _stand_in_histories(raw: Any, errors: list[str]) -> dict[str, tuple[list[float], float | None]]:
+    """Stand-in histories: ``{"sensor.x": [values] | {"values", "hours"}}``.
+
+    Each replaces what a chart or ``history()`` gets for that entity, over
+    whatever window it asks for; ``hours`` (else the whole window) is the
+    span the values cover.
+    """
+    if not isinstance(raw, dict):
+        errors.append(_HISTORY_SHAPE)
+        return {}
+    histories: dict[str, tuple[list[float], float | None]] = {}
+    for entity_id, given in raw.items():
+        where = f"histories.{entity_id}"
+        if not valid_entity_id(str(entity_id)):
+            errors.append(f"{where}: not an entity id")
+            continue
+        values, hours = given, None
+        if isinstance(given, dict):
+            values, hours = given.get("values"), given.get("hours")
+            if hours is not None and not (_is_number(hours) and 0 < hours <= 24):
+                errors.append(f"{where}.hours: above 0, up to 24, got {hours!r}")
+                continue
+        if not isinstance(values, list) or not all(_is_number(v) for v in values):
+            errors.append(f"{where}: {_HISTORY_SHAPE}")
+            continue
+        histories[entity_id] = ([float(v) for v in values], None if hours is None else float(hours))
+    return histories
+
+
+def _apply_histories(
+    inputs: FrameInputs,
+    widgets: list[Widget],
+    histories: dict[str, tuple[list[float], float | None]],
+) -> None:
+    """Put stand-in histories where the widgets' series would be."""
+    wanted: set[tuple[str, float]] = set()
+    for widget in widgets:
+        if isinstance(widget, ChartWidget) and widget.config.entity_id:
+            wanted.add((widget.config.entity_id, widget.hours))
+        elif isinstance(widget, HtmlWidget):
+            wanted.update(widget.history_series)
+    for entity_id, window in wanted:
+        if entity_id not in histories:
+            continue
+        values, hours = histories[entity_id]
+        if values:
+            span = min(hours or window, window)
+            inputs.chart_history[entity_id, window] = Series(
+                values, hours=span, min=min(values), max=max(values)
+            )
+        else:
+            inputs.chart_history.pop((entity_id, window), None)
+
+
 def _state_getter(
     hass: HomeAssistant, stand_ins: dict[str, State]
 ) -> Callable[[str], State | None] | None:
@@ -742,14 +832,26 @@ class _Draft:
     changes: list[str]
     get_state: Callable[[str], State | None] | None = None
     forecasts: dict[str, list[dict[str, Any]]] | None = None
+    histories: dict[str, tuple[list[float], float | None]] | None = None
 
     def note(self) -> str | None:
         if not self.changes:
             return None
         note = "not saved: " + "; ".join(self.changes)
-        if self.get_state is not None:
-            note += " (Home Assistant templates in labels still read the real states)"
+        if self.get_state is not None and _has_ha_templates(self.view):
+            note += " (Home Assistant templates in labels and text widgets read the real states)"
         return note
+
+
+def _has_ha_templates(view: dict[str, Any]) -> bool:
+    """Whether a widget renders a Home Assistant template (a label, a text widget)."""
+    for widget in view.get("widgets", []):
+        parts = [widget.get("label")]
+        if widget.get("type") != "html":
+            parts.extend((widget.get("options") or {}).values())
+        if any(isinstance(p, str) and ("{{" in p or "{%" in p) for p in parts):
+            return True
+    return False
 
 
 def _draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> _Draft:
@@ -780,12 +882,17 @@ def _draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> _
             changes.append(f"slot {widget['slot']} edited")
     stand_ins = _stand_in_states(hass, args["states"], errors) if "states" in args else {}
     forecasts = _stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}
+    histories = _stand_in_histories(args["histories"], errors) if "histories" in args else {}
     if stand_ins:
         changes.append("stand-in states for " + ", ".join(stand_ins))
     if forecasts:
         changes.append("stand-in forecasts for " + ", ".join(forecasts))
+    if histories:
+        changes.append("stand-in history for " + ", ".join(histories))
     _raise(errors, "Not rendered")
-    return _Draft(draft, changes, _state_getter(hass, stand_ins), forecasts or None)
+    return _Draft(
+        draft, changes, _state_getter(hass, stand_ins), forecasts or None, histories or None
+    )
 
 
 # =============================================================================
@@ -859,6 +966,10 @@ def _widget_problems(
             problems.append("options.html is empty: the cell says No HTML configured")
         else:
             problems.extend(template_problems(source))
+            if "@keyframes" in source and not options.get("animate"):
+                problems.append(
+                    "the template has @keyframes but options.animate is off: it shows a still"
+                )
     for entity_id in widget.get_entities():
         state = get_state(entity_id)
         if state is None:
@@ -966,20 +1077,46 @@ async def _async_report(
     if not render:
         return description
     try:
-        png, problems = await _async_render_png(
-            hass, view, get_state, draft.forecasts if draft else None
-        )
+        rendered = await _async_render(hass, view, draft)
     except Exception as err:
         _LOGGER.exception("Error rendering view %s for an LLM", view.get("id"))
         description["render_error"] = f"{type(err).__name__}: {err}"
         return description
     for entry in description["slots"]:
         known = entry.get("problems", [])
-        if new := [p for p in problems.get(entry["slot"], []) if p not in known]:
+        if new := [p for p in rendered.problems.get(entry["slot"], []) if p not in known]:
             entry["problems"] = [*known, *new]
-    if (url := _async_publish_render(hass, png)) is not None:
+    if (url := _async_publish_render(hass, rendered.png)) is not None:
         description["image_url"] = url
+    if rendered.animated:
+        description["animation"] = _animation_report(hass, rendered)
     return description
+
+
+def _animation_report(hass: HomeAssistant, rendered: _Rendered) -> dict[str, Any]:
+    """An animated view's loop: its frames to look at, and whether a display can play it."""
+    report: dict[str, Any] = {"loop_seconds": rendered.loop_seconds, "fps": rendered.fps}
+    if rendered.gif is None:
+        report["problem"] = "a frame failed to render: displays get the still"
+        return report
+    size_kb = math.ceil(len(rendered.gif) / 1024)
+    max_kb = MAX_IMAGE_SIZE // 1024
+    report |= {"gif_kb": size_kb, "max_kb": max_kb}
+    if len(rendered.gif) > MAX_IMAGE_SIZE:
+        report["problem"] = (
+            f"the GIF is {size_kb} KB, over the display's {max_kb} KB upload: it shows the "
+            "first frame instead. Move less (smaller moving areas, flatter colours) or "
+            "shorten loop_seconds"
+        )
+    if rendered.sheet is not None and (url := _async_publish_render(hass, rendered.sheet)):
+        report["frames_url"] = url
+        report["frames"] = (
+            f"{min(_SHEET_FRAMES, rendered.frame_count)} of its {rendered.frame_count} frames, "
+            "evenly spread over the loop, left to right then down"
+        )
+    if url := _async_publish_render(hass, rendered.gif, "gif"):
+        report["gif_url"] = url
+    return report
 
 
 # =============================================================================
@@ -1003,6 +1140,21 @@ def _catalog_option(spec: dict[str, Any]) -> dict[str, Any]:
     if spec["type"] in _ITEM_FIELDS:
         option["row_fields"] = _ITEM_FIELDS[spec["type"]]
     return option
+
+
+# What a widget's description and options leave out, that agents asked about
+_WIDGET_NOTES = {
+    "chart": (
+        "the line is time-weighted averages (96 slices of the period); L and H are the "
+        "lowest and highest values recorded, so H can sit above the line; the period tag "
+        "names the span the history covers when that is shorter than the period"
+    ),
+    "weather": (
+        "small cells shed bands: the forecast strip needs 130px of height, humidity joins "
+        "the caption only while it fits, and a 3x3 tile shows icon and temperature only. "
+        "show_high_low is today's high and low, from the forecast"
+    ),
+}
 
 
 class GetCatalogTool(_ReadOnlyTool):
@@ -1036,6 +1188,8 @@ class GetCatalogTool(_ReadOnlyTool):
                 for spec in schema.get("options", [])
                 if not (in_options and spec["key"] == "entity_id")
             ]
+            if note := _WIDGET_NOTES.get(widget_type):
+                entry["note"] = note
             widgets[widget_type] = entry
         widgets["html"]["template"] = TEMPLATE_REFERENCE
         return {
@@ -1061,6 +1215,29 @@ class GetCatalogTool(_ReadOnlyTool):
         }
 
 
+def _display_settings(options: Any) -> dict[str, Any]:
+    """How a display moves between its views, and whether it plays animations."""
+    return {
+        # 0: it stays on a view until something else is shown
+        "cycle_seconds": options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL),
+        "animations": bool(options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)),
+    }
+
+
+def _showing_note(options: Any, view: dict[str, Any]) -> str:
+    """How long a display just switched to ``view`` stays on it, and how it shows it."""
+    cycle = options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL)
+    count = len(options.get("assigned_views", []))
+    if cycle and count > 1:
+        note = f"on screen now for {cycle} s, then it cycles on through its {count} views"
+    else:
+        note = "on screen now, until something else is shown (it doesn't cycle)"
+    animations = options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)
+    if not animations and build_layout(view).has_animated_widgets():
+        note += "; its Animations switch is off, so it shows the view's first frame"
+    return note
+
+
 class GetViewsTool(_ReadOnlyTool):
     """Every view and every display, or one view in full."""
 
@@ -1068,7 +1245,8 @@ class GetViewsTool(_ReadOnlyTool):
     title = "List GeekMagic views and displays"
     description = (
         "List every GeekMagic view (its layout, theme, and each slot's widget type and entity) "
-        "and every display (its assigned views, the view on screen, whether it is online). "
+        "and every display (its assigned views, the view on screen, whether it is online, "
+        "cycle_seconds between views (0: no cycling), whether it plays animations). "
         "With view, return that view in full instead: every widget with its options and html "
         "template."
     )
@@ -1117,6 +1295,7 @@ class GetViewsTool(_ReadOnlyTool):
                     "online": bool(coordinator and coordinator.last_update_success),
                     "assigned_views": options.get("assigned_views", []),
                     "current_view_id": coordinator.current_view_id if coordinator else None,
+                    **_display_settings(options),
                 }
             )
         return {"views": views, "displays": displays}
@@ -1135,7 +1314,8 @@ class FindEntitiesTool(_ReadOnlyTool):
     description = (
         "Find Home Assistant entities to put in widgets, by words in their id, name or "
         "area, by domain, or by the widget type that will show them (a gauge only gets "
-        "entities whose state is a number)."
+        "entities whose state is a number). Each comes with its state, unit, device class, "
+        "area and integration (a weather entity also with its temperature)."
     )
     parameters = vol.Schema(
         {
@@ -1159,6 +1339,7 @@ class FindEntitiesTool(_ReadOnlyTool):
         words = str(args.get("query", "")).lower().split()
         limit = args.get("limit", 30)
         area_of = _area_names(hass)
+        registry = er.async_get(hass)
 
         # Whole-word hits first: "temp" should rank temperature sensors
         # above an "attempted" backup sensor.
@@ -1182,6 +1363,11 @@ class FindEntitiesTool(_ReadOnlyTool):
             }
             if area:
                 entity["area"] = area
+            # Tells apart entities that read alike (a demo weather and a real one)
+            if (entry := registry.async_get(state.entity_id)) is not None:
+                entity["integration"] = entry.platform
+            if state.domain == "weather":
+                entity["temperature"] = state.attributes.get("temperature")
             ranked.append((misses, state.entity_id, entity))
         ranked.sort(key=lambda r: r[:2])
         return {"entities": [r[2] for r in ranked[:limit]], "total": len(ranked)}
@@ -1420,7 +1606,8 @@ class AssignViewsTool(GeekMagicTool):
     description = (
         "Change the views a GeekMagic display cycles through: add appends views (those "
         "already there are skipped), remove takes views off, or views replaces the whole list, "
-        "in order. show then switches the display to one of its views now."
+        "in order. show then switches the display to one of its views now, and says how long "
+        "it stays there."
     )
     parameters = vol.Schema(
         {
@@ -1473,7 +1660,7 @@ class AssignViewsTool(GeekMagicTool):
             await asyncio.sleep(0)
             await coordinator.async_show_view(show)
         store = _store(hass)
-        return {
+        result = {
             "display_id": entry.entry_id,
             "name": _display_name(hass, entry),
             "assigned_views": [
@@ -1481,7 +1668,11 @@ class AssignViewsTool(GeekMagicTool):
                 for view_id in assigned
             ],
             "current_view_id": coordinator.current_view_id if coordinator else None,
+            **_display_settings(entry.options),
         }
+        if show is not None:
+            result["showing"] = _showing_note(entry.options, _find_view(hass, show))
+        return result
 
 
 class ShowViewTool(GeekMagicTool):
@@ -1491,7 +1682,10 @@ class ShowViewTool(GeekMagicTool):
     title = "Show a view on a GeekMagic display"
     # Switches what the screen shows; loses nothing
     hints: ClassVar[dict[str, bool]] = {"destructive": False, "idempotent": True}
-    description = "Switch a GeekMagic display to one of its assigned views now."
+    description = (
+        "Switch a GeekMagic display to one of its assigned views now, and say how long it "
+        "stays there."
+    )
     parameters = vol.Schema(
         {
             vol.Required("display", description="Display id or name"): str,
@@ -1511,7 +1705,12 @@ class ShowViewTool(GeekMagicTool):
             raise HomeAssistantError(
                 f"{err}. Assign it first with geekmagic__assign_views"
             ) from err
-        return {"display_id": entry.entry_id, "current_view_id": coordinator.current_view_id}
+        return {
+            "display_id": entry.entry_id,
+            "current_view_id": coordinator.current_view_id,
+            "showing": _showing_note(entry.options, view),
+            **_display_settings(entry.options),
+        }
 
 
 class RenderViewTool(_ReadOnlyTool):
@@ -1523,11 +1722,14 @@ class RenderViewTool(_ReadOnlyTool):
         "Render a GeekMagic view exactly as a display would show it, without saving anything. "
         "Try changes before saving them: set_widgets and edit_widgets take what "
         "geekmagic__set_widget and geekmagic__edit_widget take (plus slot), with layout, theme "
-        "and clear_slots. Test values: states and forecasts stand in for the real ones, to see "
-        "long, negative or unavailable values. Returns each slot's size, widget and problems "
-        "(missing, unavailable or non-numeric entities, invalid options, template errors, text "
-        "running past the cell, empty slots), and image_url: a link to the 240x240 PNG, valid "
-        "for 10 minutes, for clients that can fetch URLs."
+        "and clear_slots. Test values: states, forecasts and histories stand in for the real "
+        "ones, to see long, negative, unavailable or missing values. Returns each slot's size, "
+        "widget and problems, listed only when there are some (missing, unavailable or "
+        "non-numeric entities, invalid options, template errors, text running past the cell, "
+        "empty slots), and image_url: a link to the 240x240 PNG, valid for 10 minutes, for "
+        "clients that can fetch URLs. A view with animated widgets also gets animation: its "
+        "loop, frames_url (frames across the loop in one image), gif_url, and whether the GIF "
+        "fits the display's upload."
     )
     parameters = vol.Schema(
         {
@@ -1552,13 +1754,18 @@ class RenderViewTool(_ReadOnlyTool):
                 description='Stand-in daily forecasts: {"weather.x": [{"datetime": '
                 '"2026-12-03", "condition": "rainy", "temperature": 9, "templow": 2}, ...]}',
             ): dict,
+            vol.Optional(
+                "histories",
+                description='Stand-in histories for charts and history(): {"sensor.x": [12.5, '
+                '13.1, ...]} oldest first, or {"sensor.x": {"values": [...], "hours": 7}} for '
+                "one that covers only its last 7 hours; [] for none",
+            ): dict,
         }
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         draft = _draft(hass, _find_view(hass, args["view"]), args)
         report = await _async_report(hass, draft.view, draft=draft)
-        report["saved"] = not draft.changes
         if note := draft.note():
             report["draft"] = note
         return report
@@ -1573,18 +1780,28 @@ class EvalTemplateTool(_ReadOnlyTool):
         "Evaluate an html widget template and return the HTML it outputs, as text, with its "
         "problems: to see what history(), forecast() or an entity's attributes hold before "
         "drawing with them. The template language is the html widget's (the catalog's "
-        "template reference), not Home Assistant's template engine. Takes stand-in states and "
-        "forecasts like geekmagic__render_view. Saves nothing."
+        "template reference), not Home Assistant's template engine. With view and slot it runs "
+        "in that cell (its size, theme and slot accent), on the slot's own template and entity "
+        "unless template or entity_id are given. Takes stand-in states, forecasts and "
+        "histories like geekmagic__render_view. Saves nothing."
     )
     parameters = vol.Schema(
         {
-            vol.Required("template", description="The template, as options.html takes it"): str,
+            vol.Optional(
+                "template",
+                description="The template, as options.html takes it (default: the slot's)",
+            ): str,
+            vol.Optional("view", description="View id or name, to run in one of its cells"): str,
+            vol.Optional("slot", description="That view's slot"): vol.Coerce(int),
             vol.Optional(
                 "entity_id", description="The widget's entity (state, name, unit, attributes)"
             ): str,
             vol.Optional("states", description="Stand-in states, as render_view takes them"): dict,
             vol.Optional(
                 "forecasts", description="Stand-in forecasts, as render_view takes them"
+            ): dict,
+            vol.Optional(
+                "histories", description="Stand-in histories, as render_view takes them"
             ): dict,
         }
     )
@@ -1593,23 +1810,46 @@ class EvalTemplateTool(_ReadOnlyTool):
         errors: list[str] = []
         stand_ins = _stand_in_states(hass, args["states"], errors) if "states" in args else {}
         forecasts = _stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}
-        entity_id = args.get("entity_id")
+        histories = _stand_in_histories(args["histories"], errors) if "histories" in args else {}
+        cell = {"layout": LAYOUT_FULLSCREEN, "theme": THEME_WATCHOS}
+        slot = 0
+        saved: dict[str, Any] = {}
+        if ref := args.get("view"):
+            view = _find_view(hass, ref)
+            cell = {"layout": view.get("layout"), "theme": view.get("theme")}
+            count = LAYOUT_SLOT_COUNTS.get(str(view.get("layout")), 1)
+            if not isinstance(args.get("slot"), int) or not 0 <= args["slot"] < count:
+                errors.append(f"slot: which slot of {view.get('name')} to run in, 0 to {count - 1}")
+            else:
+                slot = args["slot"]
+                found = _slot_widget(view, slot) or {}
+                saved = found if found.get("type") == "html" else {}
+        elif "slot" in args:
+            errors.append("slot: give view too")
+        template = args.get("template")
+        if template is None:
+            template = (saved.get("options") or {}).get("html")
+            if not isinstance(template, str):
+                errors.append(
+                    "template: give one (that slot has no html template)"
+                    if args.get("view")
+                    else "template: give one, or view and slot to run that cell's"
+                )
+        entity_id = args.get("entity_id") or widget_entity(saved)
         if entity_id and entity_id not in stand_ins:
             _check_entity(hass, entity_id, "entity_id", errors)
         _raise(errors, "Not evaluated")
-        template = args["template"]
+        assert isinstance(template, str)
         if syntax := template_syntax_error(template):
             return {"output": "", "problems": [syntax]}
 
         config = {
             "type": "html",
-            "slot": 0,
+            "slot": slot,
             "options": {"html": template} | ({"entity_id": entity_id} if entity_id else {}),
         }
-        layout = build_layout(
-            {"layout": LAYOUT_FULLSCREEN, "theme": THEME_WATCHOS, "widgets": [config]}
-        )
-        widget = layout.slots[0].widget
+        layout = build_layout({**cell, "widgets": [config]})
+        widget = layout.slots[slot].widget
         assert isinstance(widget, HtmlWidget)
         get_state = _state_getter(hass, stand_ins) or hass.states.get
         problems = _widget_problems(config, widget, get_state)
@@ -1618,13 +1858,14 @@ class EvalTemplateTool(_ReadOnlyTool):
         inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
         await inputs.async_gather([widget])
         inputs.weather_forecasts.update(forecasts)
+        _apply_histories(inputs, [widget], histories)
         now = dt_util.now()
-        x1, y1, x2, y2 = layout.slots[0].rect
+        x1, y1, x2, y2 = layout.slots[slot].rect
 
         def _evaluate() -> str:
             states = assemble_widget_states(layout, get_state, inputs, now)
-            ctx = CellContext(x2 - x1, y2 - y1, 0, layout.theme)
-            return widget.render_source(ctx, states.get(0, WidgetState()))
+            ctx = CellContext(x2 - x1, y2 - y1, slot, layout.theme)
+            return widget.render_source(ctx, states.get(slot, WidgetState()))
 
         try:
             output = await hass.async_add_executor_job(_evaluate)
@@ -1635,7 +1876,7 @@ class EvalTemplateTool(_ReadOnlyTool):
         if len(output) > MAX_TEMPLATE_OUTPUT:
             rest = len(output) - MAX_TEMPLATE_OUTPUT
             output = f"{output[:MAX_TEMPLATE_OUTPUT]}… ({rest} more characters)"
-        result: dict[str, Any] = {"output": output, "size": f"{x2 - x1}x{y2 - y1}"}
+        result: dict[str, Any] = {"output": output, "cell": f"{x2 - x1}x{y2 - y1}"}
         if problems:
             result["problems"] = list(dict.fromkeys(problems))
         return result
@@ -1664,32 +1905,49 @@ _TOOLS: list[type[GeekMagicTool]] = [
 # =============================================================================
 
 
-async def _async_render_png(
-    hass: HomeAssistant,
-    view: dict[str, Any],
-    get_state: Callable[[str], State | None] | None = None,
-    forecasts: dict[str, list[dict[str, Any]]] | None = None,
-) -> tuple[bytes, dict[int, list[str]]]:
-    """``view`` as the still a device showing it is sent, as a PNG.
+@dataclass
+class _Rendered:
+    """A view's still, what its widgets could not draw, and its loop if it animates."""
+
+    png: bytes
+    problems: dict[int, list[str]]
+    animated: bool = False
+    loop_seconds: float = 0.0
+    fps: int = 0
+    frame_count: int = 0
+    gif: bytes | None = None  # None while animated: a frame failed
+    sheet: bytes | None = None
+
+
+async def _async_render(
+    hass: HomeAssistant, view: dict[str, Any], draft: _Draft | None = None
+) -> _Rendered:
+    """``view`` as a device showing it is sent: the still as a PNG, and its GIF.
 
     Through the device's own frame pipeline (``frame``), like the panel's
-    preview (``websocket.ws_preview_render``), unless stand-in states or
-    forecasts replace some inputs. With it, by slot, what the widgets
-    could not draw (a template error, a widget that failed) and text that
-    runs past its cell.
+    preview (``websocket.ws_preview_render``), unless a draft's stand-in
+    states, forecasts or histories replace some inputs. With it, by slot,
+    what the widgets could not draw (a template error, a widget that
+    failed) and text that runs past its cell. A view with animated
+    widgets also gets the GIF a display with Animations on is sent, and
+    a sheet of its frames.
     """
     await async_engine_ready(hass)
     layout = build_layout(view)
+    widgets = layout_widgets(layout)
     inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
     # Templates render last, in the event loop, with no await before
     # the executor job below.
-    await inputs.async_gather(layout_widgets(layout))
-    if forecasts:
-        inputs.weather_forecasts.update(forecasts)
+    await inputs.async_gather(widgets)
+    if draft is not None and draft.forecasts:
+        inputs.weather_forecasts.update(draft.forecasts)
+    if draft is not None and draft.histories:
+        _apply_histories(inputs, widgets, draft.histories)
+    get_state = draft.get_state if draft is not None else None
     now = dt_util.now()
     problems: dict[int, list[str]] = {}
 
-    def _render() -> bytes:
+    def _render() -> _Rendered:
         renderer = Renderer()
         if get_state is None:
             states = inputs.widget_states(layout)
@@ -1698,18 +1956,66 @@ async def _async_render_png(
         png = renderer.to_png(render_still(renderer, layout, states, problems))
         # What the image shows but nothing raised: text past the cell's sides
         for warning in cell_warnings(layout, states):
-            texts = ", ".join(f'"{text}"' for text in warning.items)
+            texts = ", ".join(
+                f'"{text}" by {px}px' if px else f'"{text}"'
+                for text, px in zip(
+                    warning.items,
+                    warning.past_px or (0,) * len(warning.items),
+                    strict=True,
+                )
+            )
             problems.setdefault(warning.slot, []).append(
                 f"text runs past the side of the cell: {texts}"
             )
-        return png
+        rendered = _Rendered(png, problems)
+        if layout.has_animated_widgets():
+            loops = [
+                seconds
+                for slot in layout.slots
+                if slot.widget is not None
+                and slot.widget.is_animated()
+                and (seconds := slot.widget.animation_seconds())
+            ]
+            timing = frame_timing(max(loops, default=None))
+            rendered.animated = True
+            rendered.loop_seconds = timing.loop_seconds
+            rendered.fps = timing.fps
+            rendered.frame_count = timing.frame_count
+            if (animation := render_animated(renderer, layout, states)) is not None:
+                rendered.gif = animation.gif
+                rendered.sheet = _frame_sheet(renderer, animation.frames)
+        return rendered
 
-    return await hass.async_add_executor_job(_render), problems
+    return await hass.async_add_executor_job(_render)
+
+
+def _frame_sheet(renderer: Renderer, frames: list[PILImage.Image]) -> bytes:
+    """``_SHEET_FRAMES`` frames spread over the loop, in one PNG grid."""
+    count = min(_SHEET_FRAMES, len(frames))
+    picks = [frames[index * len(frames) // count] for index in range(count)]
+    columns = min(_SHEET_COLUMNS, count)
+    rows = math.ceil(count / columns)
+    width, height = renderer.width, renderer.height
+    sheet = PILImage.new(
+        "RGB",
+        (
+            columns * width + (columns - 1) * _SHEET_GAP_PX,
+            rows * height + (rows - 1) * _SHEET_GAP_PX,
+        ),
+        (96, 96, 96),
+    )
+    for index, frame in enumerate(picks):
+        row, column = divmod(index, columns)
+        position = (column * (width + _SHEET_GAP_PX), row * (height + _SHEET_GAP_PX))
+        sheet.paste(renderer.finalize(frame), position)
+    buffer = BytesIO()
+    sheet.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 @callback
-def _async_publish_render(hass: HomeAssistant, png: bytes) -> str | None:
-    """Keep ``png`` for ``RENDER_TTL`` and return a short link to it.
+def _async_publish_render(hass: HomeAssistant, image: bytes, ext: str = "png") -> str | None:
+    """Keep ``image`` (a PNG, or a GIF) for ``RENDER_TTL`` and return a short link to it.
 
     The link is a capability, like the camera proxy's access tokens: an
     unguessable token (128 bits) that serves this one image, without an
@@ -1722,14 +2028,14 @@ def _async_publish_render(hass: HomeAssistant, png: bytes) -> str | None:
         return None
     renders = hass.data.setdefault(DATA_RENDERS, {})
     now = time.monotonic()
-    for token in [t for t, (expires, _) in renders.items() if expires < now]:
-        del renders[token]
+    for name in [n for n, (expires, _) in renders.items() if expires < now]:
+        del renders[name]
     while len(renders) >= MAX_RENDERS:
         del renders[next(iter(renders))]
-    token = secrets.token_urlsafe(16)
-    renders[token] = (now + RENDER_TTL.total_seconds(), png)
+    name = f"{secrets.token_urlsafe(16)}.{ext}"
+    renders[name] = (now + RENDER_TTL.total_seconds(), image)
 
-    return f"{_base_url(hass)}{RENDER_URL.format(token=token)}"
+    return f"{_base_url(hass)}{RENDER_URL.format(name=name)}"
 
 
 def _base_url(hass: HomeAssistant) -> str:
@@ -1752,12 +2058,14 @@ class RenderImageView(HomeAssistantView):
     name = "api:geekmagic:render"
     requires_auth = False
 
-    async def get(self, request: web.Request, token: str) -> web.Response:
-        """The PNG, or 404 once it expired."""
+    async def get(self, request: web.Request, name: str) -> web.Response:
+        """The image, or 404 once it expired."""
         hass = request.app[KEY_HASS]
-        render = hass.data.get(DATA_RENDERS, {}).get(token)
+        render = hass.data.get(DATA_RENDERS, {}).get(name)
         if render is None or render[0] < time.monotonic():
             return web.Response(status=404)
         return web.Response(
-            body=render[1], content_type="image/png", headers={"Cache-Control": "no-store"}
+            body=render[1],
+            content_type=_RENDER_TYPES[name.rpartition(".")[2]],
+            headers={"Cache-Control": "no-store"},
         )
