@@ -670,6 +670,12 @@ async def test_html_templates_are_checked(api: Agent, store: GeekMagicStore) -> 
         "(see the html widget's template reference in the catalog)"
     )
     assert result["slots"][0]["problems"] == [unknown]
+    # Names the template sets itself are its own, even in a branch
+    own = "{% if unit %}{% set hi = 1 %}{% endif %}{% for d in [1] %}{{ d }}{% endfor %}{{ hi }}"
+    result = await _call(
+        api, "geekmagic__set_widget", view=view_id, slot=1, type="html", options={"html": own}
+    )
+    assert "problems" not in result["slots"][1]
 
     working = (
         "{% set t = states('sensor.temp') | float(0) %}"

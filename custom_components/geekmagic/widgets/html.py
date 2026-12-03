@@ -21,7 +21,7 @@ from functools import cache
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from jinja2 import TemplateSyntaxError, meta
+from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.sandbox import SandboxedEnvironment
 
 from ..history import CHART_RESAMPLE_BUCKETS
@@ -210,13 +210,16 @@ def template_problems(source: str) -> list[str]:
 
     A syntax error, or names it uses that don't exist here (Jinja renders
     an unknown name as nothing, and calling one fails): often Home
-    Assistant template extensions such as ``is_number``.
+    Assistant template extensions such as ``is_number``. A name the
+    template assigns anywhere counts as known: Jinja calls one set inside
+    an ``{% if %}`` undeclared, but it is the author's.
     """
     try:
         parsed = SandboxedEnvironment(autoescape=False).parse(source)
     except TemplateSyntaxError as err:
         return [template_error(err)]
-    unknown = sorted(meta.find_undeclared_variables(parsed) - template_names())
+    assigned = {node.name for node in parsed.find_all(nodes.Name) if node.ctx in ("store", "param")}
+    unknown = sorted(meta.find_undeclared_variables(parsed) - assigned - template_names())
     if not unknown:
         return []
     return [
