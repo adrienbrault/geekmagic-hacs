@@ -399,6 +399,9 @@ views. The `llm` platform (`llm.py`) adds them to core's admin-only
 - `homeassistant.helpers.llm` imported the conversation integration
   (needs `hassil`) before 2025.6, so `llm_api` is imported lazily and
   optionally from `__init__`.
+- The unit tests can't reach them through core: no
+  `pytest-homeassistant-custom-component` has a 2026.11+ core yet. See
+  "The AI tools over MCP" under Testing for what does.
 
 ## Device API
 
@@ -657,6 +660,31 @@ already be true (count fake-device uploads after an action, not "status is
 Connected"). HA UI gotchas: dropdown items are `menuitem`s, and the entity
 picker needs its own search box filled (stray keys open HA's quick bar) and
 a keyboard Enter (its virtualized list never settles for a click).
+
+### The AI tools over MCP
+
+Two checks run against `scripts/dev-ha` as an MCP client would (HA
+2026.11+); both put the views, displays and MCP Server options back.
+
+- `scripts/dev-ha mcp-check` (`dev/mcp_check.py`): deterministic. It checks
+  the listing and each tool's MCP hints, read-only mode, an editing session
+  with good and bad calls, the signed render link, and the log. The `e2e`
+  job runs it on the current stable HA. Run it after changing `llm_api.py`,
+  and add a check for any new tool or error message.
+- `scripts/dev-ha agent-eval [desk|html]` (`dev/agent_eval.py`): a headless
+  Claude Code agent (Sonnet; `AGENT_MODEL=opus`) does a user's task with
+  only two MCP servers, the dev HA's and `dev/screen_mcp.py` (shows it a
+  render). It has no built-in tools (no shell, no files), and none of your
+  settings, hooks, CLAUDE.md or memory. Deterministic checks then judge the
+  outcome, never the path: the view, its widgets and entities, the display,
+  nothing else touched, and the last version rendered and looked at.
+  `dev/.state/agent-runs/<run>/` holds `report.md` (the checks, cost, every
+  tool error, the agent's friction notes), the transcript, and each frame
+  it looked at (`seen/`). `index.tsv` there has a line per run for
+  comparing. It is not in CI: it costs money and needs a Claude login.
+  `KEEP=1` leaves the agent's view in place. A scenario is a prompt in
+  `dev/agent_evals/<name>.md` plus its view name and checks in
+  `agent_eval.py`.
 
 ### Home Assistant Testing Best Practices
 
