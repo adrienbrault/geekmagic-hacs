@@ -77,6 +77,12 @@ def _render(cell: tuple[int, int], options: dict, theme: str = "watchos", **stat
     return fragment.rsplit("</style>", 1)[-1]  # the markup, not the scoped CSS
 
 
+def _font_px(fragment: str, marker: str) -> float:
+    match = re.search(rf'class="{marker}".*?font-size: ([\d.]+)px', fragment)
+    assert match, f"no inline font-size for {marker}"
+    return float(match.group(1))
+
+
 def _chip_texts(fragment: str) -> list[str]:
     return re.findall(r'<span class="chip">([^<]*)</span>', fragment)
 
@@ -207,3 +213,42 @@ class TestOneDayForecastDoesNotRepeatToday:
         assert "wx-strip" not in fragment
         assert "chip" not in fragment
         assert "10°" not in fragment
+
+
+# ============================================================================
+# The hero in a short, wide band
+# ============================================================================
+
+
+class TestQuadrantHeroArrangement:
+    """With a band under it, a quadrant's icon sits beside the value."""
+
+    @pytest.mark.parametrize("theme", ["watchos", "standby"])
+    @pytest.mark.parametrize("options", [TODAY_NO_FORECAST, TODAY_ONE_DAY, {}])
+    def test_icon_beside_the_value(self, options, theme):
+        """Stacked, icon and value split the band and the value lands near 30px."""
+        fragment = _render(QUADRANT, options, theme)
+        assert 'class="wx-main"' in fragment
+
+    @pytest.mark.parametrize("theme", ["watchos", "standby"])
+    def test_today_cell_keeps_a_poster_value(self, theme):
+        """The pair costs the value next to nothing over a hero-only cell."""
+        alone = {"show_forecast": False, "show_high_low": False, "show_humidity": False}
+        today = _font_px(_render(QUADRANT, TODAY_NO_FORECAST, theme), "t-hero")
+        solo = _font_px(_render(QUADRANT, alone, theme), "t-hero")
+        assert today >= solo * 0.95
+        assert today >= 45.0
+
+    @pytest.mark.parametrize(("width", "height"), [(114, 236), (73, 114), (72, 236)])
+    def test_tall_narrow_cells_keep_stacking(self, width, height):
+        fragment = _render((width, height), TODAY_NO_FORECAST)
+        assert 'class="wx-main stack"' in fragment
+
+    @pytest.mark.parametrize(("width", "height"), [QUADRANT, (148, 148), (114, 236)])
+    def test_the_arrangement_ignores_the_reading(self, width, height):
+        """Geometry decides, so a grid's cells all take the same shape."""
+        shapes = {
+            _render((width, height), TODAY_NO_FORECAST, temperature=t).count("wx-main stack")
+            for t in (4.1, -12.4, 104.0)
+        }
+        assert len(shapes) == 1
