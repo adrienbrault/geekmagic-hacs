@@ -311,7 +311,9 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             "Blitz, not a browser: flexbox, grid, gradients, transforms, border-radius, "
             "box-shadow, clip-path, inline SVG, media queries. Each cell is its own "
             "viewport, so vmin/vw scale with the cell. No JavaScript, no network: "
-            "picture() for images. Text is not clipped: keep it short."
+            "picture() for images. Text is not clipped: keep it short. Absolutely "
+            "positioned elements paint over in-flow ones whatever their order: give text "
+            "that must stay on top position: relative and a z-index."
         ),
         "variables": (
             "var(--text-primary), var(--text-secondary), var(--text-tertiary), "
@@ -342,7 +344,9 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
         "template's CSS @keyframes as a looping GIF, 10 fps up to 2 s, 7 fps beyond. "
         "transform, opacity, colours and sizes of HTML elements animate; nothing inside "
         "an <svg> does (animate the element around it). A negative animation-delay "
-        "starts a copy partway through, to stagger copies. A display plays it only with "
+        "starts a copy partway through, to stagger copies. Every animation's duration "
+        "should divide loop_seconds (one loop length for the whole view), or it jumps "
+        "where the GIF loops. A display plays it only with "
         "its Animations switch on and only if the GIF fits its 400 KB upload, else it "
         "shows the first frame: geekmagic__render_view reports both and shows the "
         "frames. Large areas that change every frame (moving gradients, noise) bloat "

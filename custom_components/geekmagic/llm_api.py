@@ -117,7 +117,7 @@ _RENDER_TYPES = {"png": "image/png", "gif": "image/gif"}
 # An animated view's loop, as one still an agent can look at: this many
 # frames spread over the loop, in a grid this many wide
 _SHEET_FRAMES = 8
-_SHEET_COLUMNS = 4
+_SHEET_COLUMNS = 4  # 5 past 8 frames
 _SHEET_GAP_PX = 4
 
 _HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
@@ -682,6 +682,9 @@ def _apply_html_edits(source: str, edits: list[Any], errors: list[str], where: s
                 f'{here}: expected {{"old": text in the template, "new": its replacement}}'
             )
             break
+        if old == new:
+            errors.append(f"{here}: old and new are the same: nothing would change")
+            break
         if (count := source.count(old)) != 1:
             errors.append(
                 f"{here}: old occurs {count} times in the template, it must occur exactly once "
@@ -692,11 +695,26 @@ def _apply_html_edits(source: str, edits: list[Any], errors: list[str], where: s
     return source
 
 
+# What an unavailable entity keeps of its attributes in Home Assistant: the
+# ones about the entity, not its readings (a weather's temperature goes)
+_UNAVAILABLE_ATTRIBUTES = {
+    "friendly_name",
+    "icon",
+    "unit_of_measurement",
+    "device_class",
+    "state_class",
+    "entity_picture",
+    "supported_features",
+    "attribution",
+}
+
+
 def _stand_in_states(hass: HomeAssistant, raw: Any, errors: list[str]) -> dict[str, State]:
     """Stand-in entity states, from ``{"sensor.x": "12.5" | {"state", "attributes"}}``.
 
-    Attributes are merged over the entity's real ones; without a state,
-    the real state stays.
+    Attributes are merged over the entity's real ones (None removes one);
+    without a state, the real state stays. An unavailable stand-in keeps
+    only the real attributes Home Assistant keeps for one.
     """
     if not isinstance(raw, dict):
         errors.append(
@@ -721,10 +739,12 @@ def _stand_in_states(hass: HomeAssistant, raw: Any, errors: list[str]) -> dict[s
         if isinstance(state, bool) or not isinstance(state, str | int | float):
             errors.append(f"{where}: a state is a string or a number, got {state!r}")
             continue
+        kept = dict(real.attributes) if real else {}
+        if str(state) == STATE_UNAVAILABLE:
+            kept = {k: v for k, v in kept.items() if k in _UNAVAILABLE_ATTRIBUTES}
+        merged = {k: v for k, v in {**kept, **attributes}.items() if v is not None}
         try:
-            states[entity_id] = State(
-                entity_id, str(state), {**(real.attributes if real else {}), **attributes}
-            )
+            states[entity_id] = State(entity_id, str(state), merged)
         except HomeAssistantError as err:
             errors.append(f"{where}: {err}")
     return states
@@ -1065,6 +1085,7 @@ async def _async_report(
     *,
     render: bool = True,
     draft: _Draft | None = None,
+    sheet_frames: int = _SHEET_FRAMES,
 ) -> dict[str, Any]:
     """``describe_view``, plus what the render found and a link to it.
 
@@ -1077,7 +1098,7 @@ async def _async_report(
     if not render:
         return description
     try:
-        rendered = await _async_render(hass, view, draft)
+        rendered = await _async_render(hass, view, draft, sheet_frames)
     except Exception as err:
         _LOGGER.exception("Error rendering view %s for an LLM", view.get("id"))
         description["render_error"] = f"{type(err).__name__}: {err}"
@@ -1089,13 +1110,30 @@ async def _async_report(
     if (url := _async_publish_render(hass, rendered.png)) is not None:
         description["image_url"] = url
     if rendered.animated:
-        description["animation"] = _animation_report(hass, rendered)
+        description["animation"] = _animation_report(hass, rendered, view.get("id"))
     return description
 
 
-def _animation_report(hass: HomeAssistant, rendered: _Rendered) -> dict[str, Any]:
-    """An animated view's loop: its frames to look at, and whether a display can play it."""
+def _animations_switch(hass: HomeAssistant, entry: ConfigEntry) -> str | None:
+    """The entity id of a display's Animations switch."""
+    return er.async_get(hass).async_get_entity_id("switch", DOMAIN, f"{entry.entry_id}_animations")
+
+
+def _animation_report(
+    hass: HomeAssistant, rendered: _Rendered, view_id: str | None = None
+) -> dict[str, Any]:
+    """An animated view's loop: its frames to look at, and whether displays play it."""
     report: dict[str, Any] = {"loop_seconds": rendered.loop_seconds, "fps": rendered.fps}
+    displays = {}
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if view_id is None or view_id not in entry.options.get("assigned_views", []):
+            continue
+        if entry.options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS):
+            displays[_display_name(hass, entry)] = "plays it"
+        else:
+            switch = _animations_switch(hass, entry) or "its Animations switch"
+            displays[_display_name(hass, entry)] = f"shows its first frame: {switch} is off"
+    report["displays"] = displays or "on no display yet"
     if rendered.gif is None:
         report["problem"] = "a frame failed to render: displays get the still"
         return report
@@ -1108,12 +1146,13 @@ def _animation_report(hass: HomeAssistant, rendered: _Rendered) -> dict[str, Any
             "first frame instead. Move less (smaller moving areas, flatter colours) or "
             "shorten loop_seconds"
         )
-    if rendered.sheet is not None and (url := _async_publish_render(hass, rendered.sheet)):
-        report["frames_url"] = url
+    if rendered.sheet is not None:
         report["frames"] = (
-            f"{min(_SHEET_FRAMES, rendered.frame_count)} of its {rendered.frame_count} frames, "
-            "evenly spread over the loop, left to right then down"
+            f"{rendered.sheet_frames} of its {rendered.frame_count} frames, evenly spread over "
+            "the loop, left to right then down (render_view's frames sets how many)"
         )
+        if url := _async_publish_render(hass, rendered.sheet):
+            report["frames_url"] = url
     if url := _async_publish_render(hass, rendered.gif, "gif"):
         report["gif_url"] = url
     return report
@@ -1224,7 +1263,7 @@ def _display_settings(options: Any) -> dict[str, Any]:
     }
 
 
-def _showing_note(options: Any, view: dict[str, Any]) -> str:
+def _showing_note(options: Any, view: dict[str, Any], switch: str | None = None) -> str:
     """How long a display just switched to ``view`` stays on it, and how it shows it."""
     cycle = options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL)
     count = len(options.get("assigned_views", []))
@@ -1234,7 +1273,7 @@ def _showing_note(options: Any, view: dict[str, Any]) -> str:
         note = "on screen now, until something else is shown (it doesn't cycle)"
     animations = options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)
     if not animations and build_layout(view).has_animated_widgets():
-        note += "; its Animations switch is off, so it shows the view's first frame"
+        note += f"; {switch or 'its Animations switch'} is off, so it shows the view's first frame"
     return note
 
 
@@ -1671,7 +1710,9 @@ class AssignViewsTool(GeekMagicTool):
             **_display_settings(entry.options),
         }
         if show is not None:
-            result["showing"] = _showing_note(entry.options, _find_view(hass, show))
+            result["showing"] = _showing_note(
+                entry.options, _find_view(hass, show), _animations_switch(hass, entry)
+            )
         return result
 
 
@@ -1708,7 +1749,7 @@ class ShowViewTool(GeekMagicTool):
         return {
             "display_id": entry.entry_id,
             "current_view_id": coordinator.current_view_id,
-            "showing": _showing_note(entry.options, view),
+            "showing": _showing_note(entry.options, view, _animations_switch(hass, entry)),
             **_display_settings(entry.options),
         }
 
@@ -1747,7 +1788,9 @@ class RenderViewTool(_ReadOnlyTool):
             vol.Optional(
                 "states",
                 description='Stand-in states: {"sensor.x": "-12.5"} or {"sensor.x": '
-                '{"state": "21", "attributes": {...}}}',
+                '{"state": "21", "attributes": {...}}}; attributes merge over the real ones '
+                "(null removes one), and an unavailable state drops the readings, as in Home "
+                "Assistant",
             ): dict,
             vol.Optional(
                 "forecasts",
@@ -1760,12 +1803,19 @@ class RenderViewTool(_ReadOnlyTool):
                 '13.1, ...]} oldest first, or {"sensor.x": {"values": [...], "hours": 7}} for '
                 "one that covers only its last 7 hours; [] for none",
             ): dict,
+            vol.Optional(
+                "frames",
+                description="For an animated view: how many of its frames frames_url shows "
+                "(default 8; more to check a short cycle or the loop's seam)",
+            ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
         }
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         draft = _draft(hass, _find_view(hass, args["view"]), args)
-        report = await _async_report(hass, draft.view, draft=draft)
+        report = await _async_report(
+            hass, draft.view, draft=draft, sheet_frames=args.get("frames", _SHEET_FRAMES)
+        )
         if note := draft.note():
             report["draft"] = note
         return report
@@ -1917,10 +1967,14 @@ class _Rendered:
     frame_count: int = 0
     gif: bytes | None = None  # None while animated: a frame failed
     sheet: bytes | None = None
+    sheet_frames: int = 0
 
 
 async def _async_render(
-    hass: HomeAssistant, view: dict[str, Any], draft: _Draft | None = None
+    hass: HomeAssistant,
+    view: dict[str, Any],
+    draft: _Draft | None = None,
+    sheet_frames: int = _SHEET_FRAMES,
 ) -> _Rendered:
     """``view`` as a device showing it is sent: the still as a PNG, and its GIF.
 
@@ -1943,6 +1997,8 @@ async def _async_render(
         inputs.weather_forecasts.update(draft.forecasts)
     if draft is not None and draft.histories:
         _apply_histories(inputs, widgets, draft.histories)
+    if draft is not None:
+        _drop_unavailable_pictures(inputs, draft.get_state)
     get_state = draft.get_state if draft is not None else None
     now = dt_util.now()
     problems: dict[int, list[str]] = {}
@@ -1954,7 +2010,7 @@ async def _async_render(
         else:
             states = assemble_widget_states(layout, get_state, inputs, now)
         png = renderer.to_png(render_still(renderer, layout, states, problems))
-        # What the image shows but nothing raised: text past the cell's sides
+        # What the image shows but nothing raised: text the cell cuts
         for warning in cell_warnings(layout, states):
             texts = ", ".join(
                 f'"{text}" by {px}px' if px else f'"{text}"'
@@ -1964,9 +2020,12 @@ async def _async_render(
                     strict=True,
                 )
             )
-            problems.setdefault(warning.slot, []).append(
-                f"text runs past the side of the cell: {texts}"
+            where = (
+                "runs past the side of the cell"
+                if warning.kind == "overflow"
+                else "is cut off by the top or bottom of the cell"
             )
+            problems.setdefault(warning.slot, []).append(f"text {where}: {texts}")
         rendered = _Rendered(png, problems)
         if layout.has_animated_widgets():
             loops = [
@@ -1983,17 +2042,30 @@ async def _async_render(
             rendered.frame_count = timing.frame_count
             if (animation := render_animated(renderer, layout, states)) is not None:
                 rendered.gif = animation.gif
-                rendered.sheet = _frame_sheet(renderer, animation.frames)
+                rendered.sheet_frames = min(sheet_frames, len(animation.frames))
+                rendered.sheet = _frame_sheet(renderer, animation.frames, rendered.sheet_frames)
         return rendered
 
     return await hass.async_add_executor_job(_render)
 
 
-def _frame_sheet(renderer: Renderer, frames: list[PILImage.Image]) -> bytes:
-    """``_SHEET_FRAMES`` frames spread over the loop, in one PNG grid."""
-    count = min(_SHEET_FRAMES, len(frames))
+def _drop_unavailable_pictures(
+    inputs: FrameInputs, get_state: Callable[[str], State | None] | None
+) -> None:
+    """A camera or player stood in as unavailable shows no picture, as a real one."""
+    if get_state is None:
+        return
+    for images in (inputs.camera_images, inputs.media_images):
+        for entity_id in list(images):
+            if (state := get_state(entity_id)) is not None and state.state == STATE_UNAVAILABLE:
+                del images[entity_id]
+
+
+def _frame_sheet(renderer: Renderer, frames: list[PILImage.Image], count: int) -> bytes:
+    """``count`` frames spread evenly over the loop, in one PNG grid."""
+    count = max(1, min(count, len(frames)))
     picks = [frames[index * len(frames) // count] for index in range(count)]
-    columns = min(_SHEET_COLUMNS, count)
+    columns = min(_SHEET_COLUMNS if count <= _SHEET_FRAMES else _SHEET_COLUMNS + 1, count)
     rows = math.ceil(count / columns)
     width, height = renderer.width, renderer.height
     sheet = PILImage.new(

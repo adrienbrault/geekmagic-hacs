@@ -947,6 +947,7 @@ async def test_edit_widget_patches(api: Agent, store: GeekMagicStore) -> None:
         ({"options": {"colour": "red"}}, "not an option of html"),
         ({"slot": 2, "label": "x"}, "slot 2 is empty: put a widget there"),
         ({"slot": 1, "html_edits": [{"old": "a", "new": "b"}]}, "no html template to edit"),
+        ({"html_edits": [{"old": "div", "new": "div"}]}, "old and new are the same"),
     ],
 )
 async def test_edit_widget_refuses(
@@ -1050,6 +1051,22 @@ async def test_eval_template_shows_the_data(api: Agent, store: GeekMagicStore) -
     assert syntax["problems"][0].startswith("template syntax error")
 
 
+async def test_unavailable_stand_ins_drop_readings(hass: HomeAssistant, api: Agent) -> None:
+    """As in Home Assistant: an unavailable weather has no temperature left."""
+    hass.states.async_set("weather.home", "sunny", {"temperature": 21, "friendly_name": "Home"})
+    template = "{{ state_attr('weather.home', 'temperature') }}|{{ name }}|{{ state }}"
+    down = await _call(
+        api, "geekmagic__eval_template", template=template, entity_id="weather.home",
+        states={"weather.home": "unavailable"},
+    )  # fmt: skip
+    assert down["output"] == "None|Home|unavailable"
+    removed = await _call(
+        api, "geekmagic__eval_template", template=template, entity_id="weather.home",
+        states={"weather.home": {"attributes": {"temperature": None}}},
+    )  # fmt: skip
+    assert removed["output"] == "None|Home|sunny"
+
+
 async def test_stand_in_histories(api: Agent, store: GeekMagicStore) -> None:
     """Charts and history() can be tried on a short, flat or missing history."""
     template = (
@@ -1130,11 +1147,27 @@ async def test_animated_view_reports_its_loop(api: Agent, store: GeekMagicStore)
     assert animation["fps"] == 10
     assert 0 < animation["gif_kb"] <= animation["max_kb"] == 400
     assert "problem" not in animation
+    assert animation["displays"] == "on no display yet"
+    assert animation["frames"].startswith("8 of its 16 frames")
+    every = await _call(api, "geekmagic__render_view", view=view_id, frames=60)
+    assert every["animation"]["frames"].startswith("16 of its 16 frames")
 
 
 async def test_animation_report_flags_an_oversized_gif(hass: HomeAssistant) -> None:
     rendered = _Rendered(b"png", {}, True, 2.0, 10, 20, gif=b"x" * (500 * 1024), sheet=b"png")
-    report = _animation_report(hass, rendered)
+    MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": ["v"]}).add_to_hass(
+        hass
+    )
+    MockConfigEntry(
+        domain=DOMAIN,
+        title="Hall",
+        options={"assigned_views": ["v"], "enable_animations": True},
+    ).add_to_hass(hass)
+    report = _animation_report(hass, rendered, "v")
+    assert report["displays"] == {
+        "Desk": "shows its first frame: its Animations switch is off",
+        "Hall": "plays it",
+    }
     assert report["gif_kb"] == 500
     assert report["problem"].startswith(
         "the GIF is 500 KB, over the display's 400 KB upload: it shows the first frame"
