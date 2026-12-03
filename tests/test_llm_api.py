@@ -52,13 +52,16 @@ READ_ONLY_TOOLS = {
     "geekmagic__get_views",
     "geekmagic__find_entities",
     "geekmagic__render_view",
+    "geekmagic__eval_template",
 }
 ALL_TOOLS = READ_ONLY_TOOLS | {
     "geekmagic__create_view",
     "geekmagic__duplicate_view",
     "geekmagic__update_view",
     "geekmagic__set_widget",
+    "geekmagic__edit_widget",
     "geekmagic__clear_widget",
+    "geekmagic__delete_view",
     "geekmagic__assign_views",
     "geekmagic__show_view",
 }
@@ -214,12 +217,16 @@ async def test_mcp_hints(api: Agent) -> None:
     assert {name for name, hint in hints.items() if hint.destructive} == {
         "geekmagic__update_view",
         "geekmagic__set_widget",
+        "geekmagic__edit_widget",
         "geekmagic__clear_widget",
+        "geekmagic__delete_view",
         "geekmagic__assign_views",
     }
     assert {name for name, hint in hints.items() if not hint.idempotent} == {
         "geekmagic__create_view",
         "geekmagic__duplicate_view",
+        "geekmagic__edit_widget",
+        "geekmagic__delete_view",
     }
     assert not any(hint.open_world for hint in hints.values())
     for tool in tools.values():
@@ -257,11 +264,15 @@ async def test_catalog_lists_everything(api: Agent) -> None:
     assert set(catalog["layouts"]) == set(LAYOUT_SLOT_COUNTS)
     for layout_id, layout in catalog["layouts"].items():
         assert len(layout["slots"]) == LAYOUT_SLOT_COUNTS[layout_id]
-    assert catalog["layouts"]["fullscreen"]["slots"] == [{"x": 0, "y": 0, "w": 240, "h": 240}]
+    assert catalog["layouts"]["fullscreen"]["slots"] == [[0, 0, 240, 240]]
     # Where each slot is, not only its size: these two differ only by position
     bl, br = (catalog["layouts"][f"hero_corner_{c}"]["slots"] for c in ("bl", "br"))
-    assert [(s["w"], s["h"]) for s in bl] == [(s["w"], s["h"]) for s in br]
+    assert [s[2:] for s in bl] == [s[2:] for s in br]
     assert bl != br
+    # One entity field: html and text read theirs from entity_id, not an option
+    html = catalog["widget_types"]["html"]
+    assert "entity_id" in html
+    assert "entity_id" not in {o["key"] for o in html["options"]}
     gauge = {o["key"]: o for o in catalog["widget_types"]["gauge"]["options"]}
     assert gauge["style"]["options"] == ["bar", "ring", "arc"]
     assert "row_fields" in gauge["color_thresholds"]
@@ -405,8 +416,9 @@ async def test_build_a_view(api: Agent, store: GeekMagicStore) -> None:
         {"type": "clock", "slot": 1},
     ]
     assert "problems" not in result["slots"][0]
-    assert result["slots"][0]["widget"]["color"] == [255, 136, 0]
+    assert result["slots"][0]["color"] == [255, 136, 0]
     assert result["slots"][0]["size"].count("x") == 1
+    assert "options" not in result["slots"][0]  # the agent sent them: never echoed
 
     # Replace, then clear
     await _call(api, "geekmagic__set_widget", view=view_id, slot=0, type="text", label="Hi")
@@ -436,7 +448,7 @@ async def test_one_entity_field(api: Agent, store: GeekMagicStore, widget_type: 
             "slot": slot,
             "options": {"entity_id": "sensor.temp"},
         }
-        assert result["slots"][slot]["widget"]["entity_id"] == "sensor.temp"
+        assert result["slots"][slot]["entity_id"] == "sensor.temp"
 
     with pytest.raises(HomeAssistantError, match="give the entity once, as entity_id"):
         await _call(
@@ -563,7 +575,7 @@ async def test_duplicate_view_leaves_the_original_alone(api: Agent, store: GeekM
     assert copy["view_id"] != source_id
     assert copy["name"] == "Desk (Copy)"
     assert (copy["layout"], copy["theme"]) == ("split_vertical", "night")
-    assert copy["slots"][0]["widget"] == {"type": "clock"}
+    assert copy["slots"][0]["type"] == "clock"
 
     await _call(api, "geekmagic__set_widget", view=copy["view_id"], slot=0, type="text", label="x")
     source = store.get_view(source_id)
@@ -592,7 +604,7 @@ async def test_assign_views_by_name(hass: HomeAssistant, api: Agent, store: Geek
     entry.add_to_hass(hass)
     view_id = await store.async_create_view(name="Weather")
     result = await _call(api, "geekmagic__assign_views", display="desk", views=["weather"])
-    assert result["assigned_views"] == [view_id]
+    assert result["assigned_views"] == [{"view_id": view_id, "name": "Weather"}]
     assert entry.options == {"other": 1, "assigned_views": [view_id]}
 
     with pytest.raises(HomeAssistantError, match='No view "nope"'):
@@ -701,7 +713,11 @@ async def test_html_templates_are_checked(api: Agent, store: GeekMagicStore) -> 
         "the template uses names that don't exist here: is_number, value "
         "(see the html widget's template reference in the catalog)"
     )
-    assert result["slots"][0]["problems"] == [unknown]
+    # The write renders: what the template does to the cell comes with it
+    assert result["slots"][0]["problems"] == [
+        unknown,
+        "template error: UndefinedError: 'is_number' is undefined",
+    ]
     # Names the template sets itself are its own, even in a branch
     own = "{% if unit %}{% set hi = 1 %}{% endif %}{% for d in [1] %}{{ d }}{% endfor %}{{ hi }}"
     result = await _call(
@@ -789,3 +805,272 @@ async def test_render_links_to_the_png(
 
     hass.data[DATA_RENDERS].clear()
     assert (await client.get(path)).status == 404
+
+
+# =============================================================================
+# Built around what agents do: one call per iteration, no echo, no scratch views
+# =============================================================================
+
+TEMPLATE = (
+    "<div class='cell'><div class='t-label'>{{ name }}</div>"
+    "<div class='t-hero'>{{ state }}{{ unit }}</div></div>"
+)
+
+
+async def test_reports_never_echo_a_template(api: Agent, store: GeekMagicStore) -> None:
+    view_id = await store.async_create_view(name="V", layout="fullscreen")
+    result = await _call(
+        api, "geekmagic__set_widget", view=view_id, slot=0, type="html",
+        entity_id="sensor.temp", options={"html": TEMPLATE},
+    )  # fmt: skip
+    assert TEMPLATE not in json.dumps(result)
+    assert result["slots"][0] == {
+        "slot": 0,
+        "size": result["slots"][0]["size"],
+        "type": "html",
+        "entity_id": "sensor.temp",
+        "html_chars": len(TEMPLATE),
+    }
+    # The list is compact too; one view reads in full
+    listing = await _call(api, "geekmagic__get_views")
+    assert TEMPLATE not in json.dumps(listing)
+    assert listing["views"][0]["widgets"] == [
+        {"slot": 0, "type": "html", "entity_id": "sensor.temp"}
+    ]
+    full = await _call(api, "geekmagic__get_views", view=view_id)
+    assert full["view"]["widgets"][0]["options"]["html"] == TEMPLATE
+    assert full["assigned_to"] == []
+
+
+async def test_create_view_with_its_widgets(api: Agent, store: GeekMagicStore) -> None:
+    created = await _call(
+        api,
+        "geekmagic__create_view",
+        name="Desk",
+        layout="grid_2x2",
+        widgets=[
+            {"slot": 1, "type": "gauge", "entity_id": "sensor.temp", "options": {"max": 40}},
+            {"slot": 0, "type": "clock"},
+        ],
+    )
+    view = store.get_view(created["view_id"])
+    assert view is not None
+    assert [w["slot"] for w in view["widgets"]] == [0, 1]
+    assert [s.get("type") for s in created["slots"]] == ["clock", "gauge", None, None]
+
+    # All or nothing: every problem, prefixed by its widget
+    with pytest.raises(HomeAssistantError) as err:
+        await _call(
+            api,
+            "geekmagic__create_view",
+            name="Broken",
+            widgets=[
+                {"slot": 0, "type": "clock"},
+                {"slot": 0, "type": "text"},
+                {"slot": 1, "type": "gauge", "entity_id": "sensor.nope"},
+            ],
+        )
+    message = str(err.value)
+    assert message.startswith("View not created")
+    assert "widgets[1].slot: slot 0 has two widgets" in message
+    assert "widgets[2].entity_id: entity sensor.nope does not exist" in message
+    assert [v["name"] for v in store.views.values()] == ["Desk"]
+
+
+async def _html_view(store: GeekMagicStore, html: str = TEMPLATE, **options: Any) -> str:
+    return await store.async_create_view(
+        name="V",
+        layout="grid_2x2",
+        widgets=[
+            {
+                "type": "html",
+                "slot": 0,
+                "options": {"html": html, "entity_id": "sensor.temp", **options},
+            },
+            {"type": "clock", "slot": 1, "label": "Now", "options": {"legacy": 1}},
+        ],
+    )
+
+
+async def test_edit_widget_patches(api: Agent, store: GeekMagicStore) -> None:
+    view_id = await _html_view(store)
+    await _call(
+        api,
+        "geekmagic__edit_widget",
+        view=view_id,
+        slot=0,
+        options={"animate": True},
+        html_edits=[
+            {"old": "t-hero", "new": "t-value"},
+            {"old": "{{ unit }}", "new": " {{ unit }}"},
+        ],
+    )
+    widget = store.views[view_id]["widgets"][0]
+    assert widget["options"] == {
+        "html": TEMPLATE.replace("t-hero", "t-value").replace("{{ unit }}", " {{ unit }}"),
+        "entity_id": "sensor.temp",
+        "animate": True,
+    }
+
+    # null removes an option, "" a label; options it doesn't touch stay as stored
+    await _call(api, "geekmagic__edit_widget", view=view_id, slot=0, options={"animate": None})
+    assert "animate" not in store.views[view_id]["widgets"][0]["options"]
+    await _call(api, "geekmagic__edit_widget", view=view_id, slot=1, label="")
+    assert store.views[view_id]["widgets"][1] == {
+        "type": "clock",
+        "slot": 1,
+        "options": {"legacy": 1},
+    }
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"html_edits": [{"old": "nowhere", "new": "x"}]}, "old occurs 0 times"),
+        ({"html_edits": [{"old": "div", "new": "p"}]}, "old occurs 6 times"),
+        (
+            {"html_edits": [{"old": "t-hero", "new": "a"}, {"old": "t-hero", "new": "b"}]},
+            r"html_edits\[1\]: old occurs 0 times",
+        ),
+        ({"html_edits": [{"old": "{{ state }}", "new": "{{ state"}]}, "template syntax error"),
+        (
+            {"options": {"html": "<p></p>"}, "html_edits": [{"old": "t-hero", "new": "x"}]},
+            "not both",
+        ),
+        ({"options": {"colour": "red"}}, "not an option of html"),
+        ({"slot": 2, "label": "x"}, "slot 2 is empty: put a widget there"),
+        ({"slot": 1, "html_edits": [{"old": "a", "new": "b"}]}, "no html template to edit"),
+    ],
+)
+async def test_edit_widget_refuses(
+    api: Agent, store: GeekMagicStore, args: dict[str, Any], expected: str
+) -> None:
+    view_id = await _html_view(store)
+    before = json.dumps(store.views[view_id])
+    with pytest.raises(HomeAssistantError, match=expected):
+        await _call(api, "geekmagic__edit_widget", view=view_id, **{"slot": 0, **args})
+    assert json.dumps(store.views[view_id]) == before  # nothing saved
+
+
+async def test_render_view_tries_changes_without_saving(api: Agent, store: GeekMagicStore) -> None:
+    view_id = await _html_view(store)
+    before = json.dumps(store.views[view_id])
+    result = await _call(
+        api,
+        "geekmagic__render_view",
+        view=view_id,
+        theme="night",
+        set_widgets=[{"slot": 2, "type": "gauge", "entity_id": "sensor.humidity"}],
+        edit_widgets=[{"slot": 0, "html_edits": [{"old": "t-hero", "new": "t-value"}]}],
+        clear_slots=[1],
+        states={"sensor.humidity": "unavailable"},
+    )
+    assert json.dumps(store.views[view_id]) == before
+    assert result["saved"] is False
+    assert result["theme"] == "night"
+    assert result["draft"].startswith(
+        "not saved: theme night; slot 1 cleared; slot 2 set; slot 0 edited; "
+        "stand-in states for sensor.humidity"
+    )
+    problems = {s["slot"]: s.get("problems") for s in result["slots"]}
+    assert problems[1] == ["empty"]
+    assert problems[2] == ["sensor.humidity is unavailable"]
+
+    saved = await _call(api, "geekmagic__render_view", view=view_id)
+    assert saved["saved"] is True
+    assert "draft" not in saved
+
+    with pytest.raises(HomeAssistantError, match=r"Not rendered:\n- set_widgets\[0\]\.type"):
+        await _call(api, "geekmagic__render_view", view=view_id, set_widgets=[{"slot": 0}])
+    with pytest.raises(HomeAssistantError, match=r"states\.sensor\.temp: a state is a string"):
+        await _call(api, "geekmagic__render_view", view=view_id, states={"sensor.temp": [1]})
+
+
+@requires_engine
+async def test_stand_in_states_reach_the_render(api: Agent, store: GeekMagicStore) -> None:
+    """A worst case tried on the saved view, not on a scratch copy."""
+    hero = (
+        "<div class='cell'><div style='font-size: 50px; white-space: nowrap'>"
+        "{{ state }}</div></div>"
+    )
+    view_id = await _html_view(store, hero)
+    fits = await _call(api, "geekmagic__render_view", view=view_id)
+    assert "problems" not in fits["slots"][0]
+    long = await _call(
+        api, "geekmagic__render_view", view=view_id, states={"sensor.temp": "-12.5 °C"}
+    )
+    assert long["slots"][0]["problems"] == ['text runs past the side of the cell: "-12.5 °C"']
+
+
+async def test_eval_template_shows_the_data(api: Agent, store: GeekMagicStore) -> None:
+    result = await _call(
+        api,
+        "geekmagic__eval_template",
+        template="{{ name }}={{ state }}{{ unit }} {% for d in forecast('weather.home') %}"
+        "{{ d.condition }}/{{ d.templow }}{% endfor %}",
+        entity_id="sensor.temp",
+        forecasts={"weather.home": [{"condition": "rainy", "temperature": 9, "templow": 2}]},
+    )
+    assert result["output"] == "Room=21.5°C rainy/2"
+    assert "problems" not in result
+
+    stand_in = await _call(
+        api, "geekmagic__eval_template", template="{{ states('sensor.temp') }}",
+        states={"sensor.temp": {"state": "-3"}},
+    )  # fmt: skip
+    assert stand_in["output"] == "-3"
+
+    picture = "<img src='data:image/png;base64,iVBORw0KGgo='>" + "x" * 5000
+    capped = await _call(api, "geekmagic__eval_template", template=picture)
+    assert capped["output"].startswith("<img src='data:…'>")
+    assert capped["output"].endswith(" more characters)")
+
+    broken = await _call(api, "geekmagic__eval_template", template="{{ 1 / 0 }}")
+    assert broken["problems"] == ["template error: ZeroDivisionError: division by zero"]
+    unknown = await _call(api, "geekmagic__eval_template", template="{{ as_timestamp(now) }}")
+    assert "as_timestamp" in unknown["problems"][0]
+    syntax = await _call(api, "geekmagic__eval_template", template="{{ oops")
+    assert syntax["problems"][0].startswith("template syntax error")
+
+
+async def test_assign_views_adds_removes_and_shows(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
+) -> None:
+    first = await store.async_create_view(name="First")
+    second = await store.async_create_view(name="Second")
+    elsewhere = await store.async_create_view(name="Elsewhere")
+    entry = MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": [first]})
+    entry.add_to_hass(hass)
+
+    added = await _call(api, "geekmagic__assign_views", display="Desk", add=["second", "first"])
+    assert [v["view_id"] for v in added["assigned_views"]] == [first, second]
+    removed = await _call(api, "geekmagic__assign_views", display="Desk", remove=["First"])
+    assert entry.options["assigned_views"] == [second]
+    assert removed["assigned_views"] == [{"view_id": second, "name": "Second"}]
+
+    with pytest.raises(HomeAssistantError, match="not both"):
+        await _call(api, "geekmagic__assign_views", display="Desk", views=[first], add=[first])
+    with pytest.raises(HomeAssistantError, match="Give add, remove or views"):
+        await _call(api, "geekmagic__assign_views", display="Desk", show="Second")
+    with pytest.raises(HomeAssistantError, match="isn't in the display's new list"):
+        await _call(api, "geekmagic__assign_views", display="Desk", add=[first], show=elsewhere)
+    with pytest.raises(HomeAssistantError, match="Nothing changed: Desk isn't connected"):
+        await _call(api, "geekmagic__assign_views", display="Desk", add=[first], show=first)
+    assert entry.options["assigned_views"] == [second]  # nothing changed
+
+
+async def test_delete_view_only_when_no_display_has_it(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
+) -> None:
+    shown = await store.async_create_view(name="Shown")
+    scratch = await store.async_create_view(name="Scratch")
+    MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": [shown]}).add_to_hass(
+        hass
+    )
+    with pytest.raises(HomeAssistantError, match='"Shown" is assigned to Desk: take it off'):
+        await _call(api, "geekmagic__delete_view", view="Shown")
+    assert await _call(api, "geekmagic__delete_view", view="scratch") == {
+        "deleted": scratch,
+        "name": "Scratch",
+    }
+    assert set(store.views) == {shown}

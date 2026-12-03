@@ -434,13 +434,17 @@ class HtmlWidget(Widget):
         """User-tuned loop length (slow ambient loops read best)."""
         return self.loop_seconds if self.animate else None
 
+    def render_source(self, ctx: CellContext, state: WidgetState) -> str:
+        """The template's output for ``state``; raises what ``render_html`` reports."""
+        return _render_template(self.html, state, self.dynamic_entity_id, ctx)
+
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Render the HTML widget fragment."""
         if not self.html.strip():
             return _placeholder("No HTML configured")
 
         try:
-            return _render_template(self.html, state, self.dynamic_entity_id, ctx)
+            return self.render_source(ctx, state)
         except Exception as err:
             _LOGGER.exception("Invalid Jinja template in HTML widget")
             # For whoever renders to check (geekmagic__render_view)

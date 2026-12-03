@@ -24,10 +24,13 @@ what each cell shows and what is wrong with it (for those that can't).
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import logging
 import re
 import secrets
 import time
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -35,18 +38,20 @@ import voluptuous as vol
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.core import HomeAssistant, State, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.http import KEY_HASS
+from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .cellcheck import cell_warnings
 from .const import (
     DOMAIN,
+    LAYOUT_FULLSCREEN,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
@@ -55,8 +60,9 @@ from .const import (
 )
 from .engine_probe import async_engine_ready
 from .frame import FrameInputs
+from .htmldoc import CellContext
 from .renderer import Renderer
-from .view import build_layout, layout_widgets, render_still
+from .view import assemble_widget_states, build_layout, layout_widgets, render_still
 from .websocket import (
     PREVIEW_IMAGE_TIMEOUT,
     _get_coordinator,
@@ -64,7 +70,14 @@ from .websocket import (
 )
 from .widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget, stored_slot
 from .widgets.base import BrokenWidget
-from .widgets.html import TEMPLATE_REFERENCE, template_problems, template_syntax_error
+from .widgets.html import (
+    TEMPLATE_REFERENCE,
+    HtmlWidget,
+    template_error,
+    template_problems,
+    template_syntax_error,
+)
+from .widgets.state import WidgetState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,34 +97,46 @@ RENDER_TTL = timedelta(minutes=10)
 MAX_RENDERS = 20
 
 _HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
+# geekmagic__eval_template: pictures elided, output capped
+_DATA_URI = re.compile(r"data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+")
+MAX_TEMPLATE_OUTPUT = 4000
 
 API_PROMPT = """\
 GeekMagic displays: the geekmagic__ tools build and edit what they show.
 - A display is a 240x240 px screen, about 3 cm wide, read from up to a metre \
 away. It shows one view at a time and cycles through the views assigned to it.
-- A view has a layout (how the screen is split into slots), a theme, and one \
-widget per slot. Slots are numbered from 0; the catalog gives each slot's \
-position and size.
+- A view has a layout (how the screen is split into slots, numbered from 0), \
+a theme, and one widget per slot. Fewer, bigger cells read better: prefer 2-4 \
+slots. A widget's label is optional; leave it out unless the entity name is \
+unclear.
 - Start with geekmagic__get_catalog (layouts, themes, widget types and their \
-options) and geekmagic__get_views (views and displays). Find entity ids with \
-geekmagic__find_entities; never guess one.
-- Fewer, bigger cells read better: prefer 2-4 slots. A widget's label is \
-optional; leave it out unless the entity name is unclear.
-- An html widget draws your own HTML/CSS. Read the catalog's template \
-reference for it first: its templates are Jinja with their own data \
-functions and helpers, not Home Assistant's templates.
-- Colour comes from the theme (watchos unless the user wants another). Set a \
-widget's colour only when the colour means something. The night theme is \
-monochrome: it ignores widget colours.
-- A display shows every change to a view assigned to it at once. To rework \
-such a view, copy it with geekmagic__duplicate_view, edit and render the \
-copy, then assign the copy in its place (deleting the old one is up to the \
-user, in the panel), unless the user asked to change it in place.
-- A new view shows nowhere until it is assigned to a display \
-(geekmagic__assign_views, which replaces the display's list). \
-geekmagic__show_view switches a display to one of its assigned views now.
-- After changing a view, call geekmagic__render_view and fix every problem it \
-reports. If you can fetch URLs, look at the image it links to.
+options) and geekmagic__get_views (a compact list: pass view to read one in \
+full). Find entity ids with geekmagic__find_entities; never guess one.
+- Build a view in one call: geekmagic__create_view with its widgets. Every \
+write returns the render of what it saved: each slot's problems and \
+image_url. Fix every problem, and if you can fetch URLs, look at the image.
+- Change part of a widget with geekmagic__edit_widget: html_edits change a \
+template in place, so never resend a whole template for a small change.
+- Try before saving: geekmagic__render_view renders unsaved changes \
+(set_widgets, edit_widgets, layout, theme) with stand-in states and \
+forecasts, to test long, negative or unavailable values. Never save test \
+values or debug output, and don't make scratch views to try things.
+- An html widget draws your own HTML/CSS: read the catalog's template \
+reference first; its templates are Jinja with their own data functions, not \
+Home Assistant's templates. To see what data a template gets (history(), \
+forecast(), attributes), run it with geekmagic__eval_template.
+- Colour comes from the theme (watchos unless the user wants another). \
+Without a colour a widget takes its slot's accent, which only decorates: set \
+one only when the colour means something. The night theme ignores them.
+- A display shows every change to a view assigned to it at once: try changes \
+with render_view first. For a large rework of such a view, copy it with \
+geekmagic__duplicate_view, edit the copy, then assign it in the original's \
+place, unless the user asked to change it in place.
+- A new view shows nowhere until it is assigned: geekmagic__assign_views with \
+add appends it and show switches the display to it (views replaces the whole \
+list).
+- Delete only views you created in this conversation, or that the user asked \
+you to delete (geekmagic__delete_view); a view a display has can't be deleted.
 """
 
 
@@ -255,13 +280,10 @@ def _area_names(hass: HomeAssistant) -> Callable[[str], str | None]:
     return area_of
 
 
-def _layout_slots(layout_id: str) -> list[dict[str, int]]:
-    """Each slot's box on the 240x240 screen, in px from the top-left corner."""
+def _layout_slots(layout_id: str) -> list[list[int]]:
+    """Each slot's ``[x, y, w, h]`` on the 240x240 screen, in px from the top-left corner."""
     layout = build_layout({"layout": layout_id, "widgets": [{"type": "text"}]})
-    return [
-        {"x": x1, "y": y1, "w": x2 - x1, "h": y2 - y1}
-        for x1, y1, x2, y2 in (slot.rect for slot in layout.slots)
-    ]
+    return [[x1, y1, x2 - x1, y2 - y1] for x1, y1, x2, y2 in (slot.rect for slot in layout.slots)]
 
 
 async def _async_save_view(hass: HomeAssistant, view_id: str, **updates: Any) -> None:
@@ -498,14 +520,272 @@ def validate_widget(
     return widget
 
 
-def _check_layout_theme(layout: str | None, theme: str | None) -> None:
+def _layout_theme_errors(layout: Any, theme: Any, where: str = "") -> list[str]:
     errors = []
     if layout is not None and layout not in LAYOUT_SLOT_COUNTS:
-        errors.append(f"layout: one of {', '.join(LAYOUT_SLOT_COUNTS)}")
+        errors.append(f"{where}layout: one of {', '.join(LAYOUT_SLOT_COUNTS)}")
     if theme is not None and theme not in THEME_OPTIONS:
-        errors.append(f"theme: one of {', '.join(THEME_OPTIONS)}")
+        errors.append(f"{where}theme: one of {', '.join(THEME_OPTIONS)}")
+    return errors
+
+
+def _raise(errors: list[str], what: str = "Not saved") -> None:
     if errors:
-        raise HomeAssistantError("Not saved:\n- " + "\n- ".join(errors))
+        raise HomeAssistantError(f"{what}:\n- " + "\n- ".join(errors))
+
+
+def _slot_widget(view: dict[str, Any], slot: Any) -> dict[str, Any] | None:
+    return next((w for w in view.get("widgets", []) if stored_slot(w) == slot), None)
+
+
+def _with_widget(view: dict[str, Any], widget: dict[str, Any]) -> list[dict[str, Any]]:
+    """``view``'s widgets with ``widget`` in its slot, replacing what was there."""
+    widgets = [w for w in view.get("widgets", []) if stored_slot(w) != widget["slot"]]
+    widgets.append(widget)
+    widgets.sort(key=lambda w: stored_slot(w) or 0)
+    return widgets
+
+
+_MISSING = object()
+
+
+def _patched_widget(
+    hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any], errors: list[str], where: str
+) -> dict[str, Any] | None:
+    """The widget in ``args["slot"]`` with ``args``' changes; problems go to ``errors``.
+
+    ``options`` merge into the stored ones (None removes one); entity_id,
+    label and color replace ("" or None removes them); each html edit
+    replaces text that occurs exactly once in the template, in order.
+    Only what changes is validated, so stored options the panel saved
+    long ago pass through untouched.
+    """
+    slot = args.get("slot")
+    current = _slot_widget(view, slot)
+    if current is None:
+        errors.append(
+            f"{where}slot: slot {slot} is empty: put a widget there with geekmagic__set_widget"
+        )
+        return None
+    widget_type = current.get("type")
+    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
+    specs = {spec["key"]: spec for spec in schema.get("options", [])}
+    widget = copy.deepcopy(current)
+    stored_options = widget.get("options")
+    options = dict(stored_options) if isinstance(stored_options, dict) else {}
+    patch = dict(args.get("options") or {})
+    in_options = _entity_in_options(widget_type)
+
+    entity: Any = args.get("entity_id", _MISSING)
+    if in_options and "entity_id" in patch:
+        option_entity = patch.pop("entity_id")
+        if entity is not _MISSING and entity != option_entity:
+            errors.append(
+                f"{where}entity_id: {entity} and options.entity_id {option_entity} differ: "
+                "give the entity once, as entity_id"
+            )
+        entity = option_entity
+    if entity is not _MISSING:
+        holder = options if in_options else widget
+        if entity in (None, ""):
+            holder.pop("entity_id", None)
+            if schema.get("needs_entity"):
+                errors.append(f"{where}entity_id: a {widget_type} widget needs an entity")
+        else:
+            domains = None if in_options else schema.get("entity_domains")
+            _check_entity(hass, entity, f"{where}entity_id", errors, domains)
+            holder["entity_id"] = entity
+    if "label" in args:
+        if args["label"] in (None, ""):
+            widget.pop("label", None)
+        else:
+            widget["label"] = args["label"]
+    if "color" in args:
+        if args["color"] in (None, ""):
+            widget.pop("color", None)
+        else:
+            widget["color"] = _rgb(args["color"], f"{where}color", errors)
+
+    edits = args.get("html_edits") or []
+    if edits and "html" in patch:
+        errors.append(
+            f"{where}html_edits: change the template either with options.html or with "
+            "html_edits, not both"
+        )
+    for key, raw in patch.items():
+        if (spec := specs.get(key)) is None:
+            errors.append(
+                f"{where}options.{key}: not an option of {widget_type} "
+                f"(options: {', '.join(specs) or 'none'})"
+            )
+        elif raw is None:
+            options.pop(key, None)
+        else:
+            options[key] = _check_option(hass, spec, raw, f"{where}options.{key}", errors)
+    if edits:
+        source = options.get("html")
+        if widget_type != "html" or not isinstance(source, str):
+            errors.append(f"{where}html_edits: slot {slot} has no html template to edit")
+        else:
+            options["html"] = _apply_html_edits(source, edits, errors, f"{where}html_edits")
+    if options:
+        widget["options"] = options
+    else:
+        widget.pop("options", None)
+    if (
+        widget_type == "html"
+        and ("html" in patch or edits)
+        and isinstance(options.get("html"), str)
+        and (syntax := template_syntax_error(options["html"]))
+    ):
+        errors.append(f"{where}options.html: {syntax}")
+    return widget
+
+
+def _apply_html_edits(source: str, edits: list[Any], errors: list[str], where: str) -> str:
+    """``source`` with each ``{old, new}`` applied in turn; stops at the first that can't be."""
+    for index, edit in enumerate(edits):
+        here = f"{where}[{index}]"
+        old = edit.get("old") if isinstance(edit, dict) else None
+        new = edit.get("new", "") if isinstance(edit, dict) else None
+        if not isinstance(old, str) or not old or not isinstance(new, str):
+            errors.append(
+                f'{here}: expected {{"old": text in the template, "new": its replacement}}'
+            )
+            break
+        if (count := source.count(old)) != 1:
+            errors.append(
+                f"{here}: old occurs {count} times in the template, it must occur exactly once "
+                "(include more of the text around it)"
+            )
+            break
+        source = source.replace(old, new)
+    return source
+
+
+def _stand_in_states(hass: HomeAssistant, raw: Any, errors: list[str]) -> dict[str, State]:
+    """Stand-in entity states, from ``{"sensor.x": "12.5" | {"state", "attributes"}}``.
+
+    Attributes are merged over the entity's real ones; without a state,
+    the real state stays.
+    """
+    if not isinstance(raw, dict):
+        errors.append(
+            'states: expected {"sensor.x": "12.5"} or {"sensor.x": {"state", "attributes"}}'
+        )
+        return {}
+    states: dict[str, State] = {}
+    for entity_id, value in raw.items():
+        where = f"states.{entity_id}"
+        if not valid_entity_id(entity_id):
+            errors.append(f"{where}: not an entity id")
+            continue
+        real = hass.states.get(entity_id)
+        attributes: Any = {}
+        state = value
+        if isinstance(value, dict):
+            attributes = value.get("attributes") or {}
+            state = value.get("state", real.state if real else None)
+        if not isinstance(attributes, dict):
+            errors.append(f"{where}.attributes: expected an object")
+            continue
+        if isinstance(state, bool) or not isinstance(state, str | int | float):
+            errors.append(f"{where}: a state is a string or a number, got {state!r}")
+            continue
+        try:
+            states[entity_id] = State(
+                entity_id, str(state), {**(real.attributes if real else {}), **attributes}
+            )
+        except HomeAssistantError as err:
+            errors.append(f"{where}: {err}")
+    return states
+
+
+def _stand_in_forecasts(raw: Any, errors: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Stand-in daily forecasts, from ``{"weather.x": [{...day...}, ...]}``."""
+    shape = (
+        'forecasts: expected {"weather.home": [{"datetime": "2026-12-03", "condition": '
+        '"rainy", "temperature": 9, "templow": 2}, ...]}, today first'
+    )
+    if not isinstance(raw, dict):
+        errors.append(shape)
+        return {}
+    forecasts = {}
+    for entity_id, days in raw.items():
+        if not str(entity_id).startswith("weather.") or not valid_entity_id(entity_id):
+            errors.append(f"forecasts.{entity_id}: not a weather entity id")
+        elif not isinstance(days, list) or not all(isinstance(day, dict) for day in days):
+            errors.append(f"forecasts.{entity_id}: {shape}")
+        else:
+            forecasts[entity_id] = days
+    return forecasts
+
+
+def _state_getter(
+    hass: HomeAssistant, stand_ins: dict[str, State]
+) -> Callable[[str], State | None] | None:
+    """``hass.states.get`` with ``stand_ins`` first; None without any."""
+    if not stand_ins:
+        return None
+
+    def get_state(entity_id: str) -> State | None:
+        return stand_ins.get(entity_id) or hass.states.get(entity_id)
+
+    return get_state
+
+
+@dataclass
+class _Draft:
+    """A view with unsaved changes, and what it is rendered with."""
+
+    view: dict[str, Any]
+    changes: list[str]
+    get_state: Callable[[str], State | None] | None = None
+    forecasts: dict[str, list[dict[str, Any]]] | None = None
+
+    def note(self) -> str | None:
+        if not self.changes:
+            return None
+        note = "not saved: " + "; ".join(self.changes)
+        if self.get_state is not None:
+            note += " (Home Assistant templates in labels still read the real states)"
+        return note
+
+
+def _draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> _Draft:
+    """``view`` with the unsaved changes and stand-in values ``args`` give, or raise."""
+    errors = _layout_theme_errors(args.get("layout"), args.get("theme"))
+    draft = copy.deepcopy(view)
+    changes: list[str] = []
+    for key in ("layout", "theme"):
+        if args.get(key) and not errors:
+            draft[key] = args[key]
+            changes.append(f"{key} {args[key]}")
+    for slot in args.get("clear_slots") or []:
+        draft["widgets"] = [w for w in draft.get("widgets", []) if stored_slot(w) != slot]
+        changes.append(f"slot {slot} cleared")
+    for index, item in enumerate(args.get("set_widgets") or []):
+        where = f"set_widgets[{index}]."
+        if not isinstance(item, dict):
+            errors.append(f"{where[:-1]}: expected a widget, as geekmagic__set_widget takes it")
+        elif (widget := _widget_from_args(hass, draft, item, errors, where)) is not None:
+            draft["widgets"] = _with_widget(draft, widget)
+            changes.append(f"slot {widget['slot']} set")
+    for index, item in enumerate(args.get("edit_widgets") or []):
+        where = f"edit_widgets[{index}]."
+        if not isinstance(item, dict):
+            errors.append(f"{where[:-1]}: expected an edit, as geekmagic__edit_widget takes it")
+        elif (widget := _patched_widget(hass, draft, item, errors, where)) is not None:
+            draft["widgets"] = _with_widget(draft, widget)
+            changes.append(f"slot {widget['slot']} edited")
+    stand_ins = _stand_in_states(hass, args["states"], errors) if "states" in args else {}
+    forecasts = _stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}
+    if stand_ins:
+        changes.append("stand-in states for " + ", ".join(stand_ins))
+    if forecasts:
+        changes.append("stand-in forecasts for " + ", ".join(forecasts))
+    _raise(errors, "Not rendered")
+    return _Draft(draft, changes, _state_getter(hass, stand_ins), forecasts or None)
 
 
 # =============================================================================
@@ -566,7 +846,9 @@ def _stored_option_problems(widget_type: str, options: Any) -> list[str]:
     return problems
 
 
-def _widget_problems(hass: HomeAssistant, config: dict[str, Any], widget: Widget) -> list[str]:
+def _widget_problems(
+    config: dict[str, Any], widget: Widget, get_state: Callable[[str], State | None]
+) -> list[str]:
     """What is wrong with a placed widget, short of rendering it."""
     widget_type = config.get("type")
     options = config.get("options") or {}
@@ -578,7 +860,7 @@ def _widget_problems(hass: HomeAssistant, config: dict[str, Any], widget: Widget
         else:
             problems.extend(template_problems(source))
     for entity_id in widget.get_entities():
-        state = hass.states.get(entity_id)
+        state = get_state(entity_id)
         if state is None:
             problems.append(f"{entity_id} does not exist")
         elif state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -594,8 +876,32 @@ def _widget_problems(hass: HomeAssistant, config: dict[str, Any], widget: Widget
     return problems
 
 
-def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
+def _slot_summary(config: dict[str, Any]) -> dict[str, Any]:
+    """A placed widget in a few fields: never its options.
+
+    The agent sent them, and an html template echoed with every edit was
+    most of what these tools returned. ``html_chars`` says a template is
+    there; ``geekmagic__get_views`` with ``view`` reads it.
+    """
+    summary: dict[str, Any] = {"type": config.get("type")}
+    if entity_id := widget_entity(config):
+        summary["entity_id"] = entity_id
+    for key in ("label", "color"):
+        if config.get(key):
+            summary[key] = config[key]
+    options = config.get("options")
+    if isinstance(options, dict) and isinstance(source := options.get("html"), str):
+        summary["html_chars"] = len(source)
+    return summary
+
+
+def describe_view(
+    hass: HomeAssistant,
+    view: dict[str, Any],
+    get_state: Callable[[str], State | None] | None = None,
+) -> dict[str, Any]:
     """What each slot of ``view`` shows, and what is wrong with it."""
+    get_state = get_state or hass.states.get
     layout = build_layout(view)
     by_slot: dict[int, dict[str, Any]] = {}
     hidden = []
@@ -615,18 +921,14 @@ def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
         if config is None:
             problems.append("empty")
         else:
-            entry["widget"] = {
-                k: config[k] for k in ("type", "label", "color", "options") if config.get(k)
-            }
-            if entity_id := widget_entity(config):
-                entry["widget"]["entity_id"] = entity_id
+            entry.update(_slot_summary(config))
             widget = build_widget(config)
             if widget is None:
                 problems.append(f"unknown widget type {config.get('type')!r}: not shown")
             elif isinstance(widget, BrokenWidget):
                 problems.append("the widget's options are invalid: the cell shows an error")
             else:
-                problems.extend(_widget_problems(hass, config, widget))
+                problems.extend(_widget_problems(config, widget, get_state))
         if problems:
             entry["problems"] = problems
         slots.append(entry)
@@ -640,15 +942,67 @@ def describe_view(hass: HomeAssistant, view: dict[str, Any]) -> dict[str, Any]:
     }
     if hidden:
         description["hidden_widgets"] = {
-            "note": "outside this layout's slots, kept but not shown",
-            "widgets": hidden,
+            "note": "outside this layout's slots: kept, not shown",
+            "widgets": [{"slot": stored_slot(w), **_slot_summary(w)} for w in hidden],
         }
+    return description
+
+
+async def _async_report(
+    hass: HomeAssistant,
+    view: dict[str, Any],
+    *,
+    render: bool = True,
+    draft: _Draft | None = None,
+) -> dict[str, Any]:
+    """``describe_view``, plus what the render found and a link to it.
+
+    What every write returns, so one call is one iteration: the agent
+    renders after every change anyway. A render that fails leaves the
+    report (and the saved change) standing, with ``render_error``.
+    """
+    get_state = draft.get_state if draft else None
+    description = describe_view(hass, view, get_state)
+    if not render:
+        return description
+    try:
+        png, problems = await _async_render_png(
+            hass, view, get_state, draft.forecasts if draft else None
+        )
+    except Exception as err:
+        _LOGGER.exception("Error rendering view %s for an LLM", view.get("id"))
+        description["render_error"] = f"{type(err).__name__}: {err}"
+        return description
+    for entry in description["slots"]:
+        known = entry.get("problems", [])
+        if new := [p for p in problems.get(entry["slot"], []) if p not in known]:
+            entry["problems"] = [*known, *new]
+    if (url := _async_publish_render(hass, png)) is not None:
+        description["image_url"] = url
     return description
 
 
 # =============================================================================
 # Tools
 # =============================================================================
+
+_WIDGET_ARGS = (
+    '{"slot": 0, "type": "gauge", "entity_id": "sensor.x", "label": "...", "color": '
+    '"#rrggbb", "options": {...}}'
+)
+
+
+def _catalog_option(spec: dict[str, Any]) -> dict[str, Any]:
+    """An option as the catalog lists it: only what tells an agent something."""
+    option = {
+        k: v
+        for k, v in spec.items()
+        if k not in ("placeholder", "label") and v is not None and v != ""
+    }
+    option["label"] = spec.get("label")
+    if spec["type"] in _ITEM_FIELDS:
+        option["row_fields"] = _ITEM_FIELDS[spec["type"]]
+    return option
 
 
 class GetCatalogTool(_ReadOnlyTool):
@@ -657,31 +1011,32 @@ class GetCatalogTool(_ReadOnlyTool):
     name = "geekmagic__get_catalog"
     title = "GeekMagic catalog"
     description = (
-        "List the layouts (each slot's position and size on the 240x240 screen), themes "
-        "and widget types of GeekMagic displays, with every widget option, its type and "
-        "allowed values, and the html widget's template reference. Call this before "
-        "creating or editing views."
+        "List the layouts (each slot's [x, y, w, h] on the 240x240 screen), themes and widget "
+        "types of GeekMagic displays, with every widget option, its type and allowed values, "
+        "and the html widget's template reference. Call this before creating or editing views."
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         widgets = {}
         for widget_type, schema in WIDGET_TYPE_SCHEMAS.items():
-            options = []
-            for spec in schema.get("options", []):
-                option = {k: v for k, v in spec.items() if k not in ("label", "placeholder")}
-                option["label"] = spec.get("label")
-                if spec["type"] in _ITEM_FIELDS:
-                    option["row_fields"] = _ITEM_FIELDS[spec["type"]]
-                options.append(option)
-            widgets[widget_type] = {
-                "description": schema.get("description"),
-                "needs_entity": bool(schema.get("needs_entity")),
-                "entity_domains": schema.get("entity_domains"),
-                "uses_label": schema.get("uses_label", True),
-                "options": options,
-            }
+            in_options = _entity_in_options(widget_type)
+            entry: dict[str, Any] = {"description": schema.get("description")}
+            if schema.get("needs_entity"):
+                entry["needs_entity"] = True
+            if domains := schema.get("entity_domains"):
+                entry["entity_domains"] = domains
             if widget_type in _NUMERIC_WIDGETS:
-                widgets[widget_type]["needs_numeric_entity"] = True
+                entry["needs_numeric_entity"] = True
+            if in_options:
+                entry["entity_id"] = "optional: the entity the widget reads"
+            if not schema.get("uses_label", True):
+                entry["uses_label"] = False
+            entry["options"] = [
+                _catalog_option(spec)
+                for spec in schema.get("options", [])
+                if not (in_options and spec["key"] == "entity_id")
+            ]
+            widgets[widget_type] = entry
         widgets["html"]["template"] = TEMPLATE_REFERENCE
         return {
             "layouts": {
@@ -693,8 +1048,13 @@ class GetCatalogTool(_ReadOnlyTool):
             },
             "themes": dict(THEME_OPTIONS),
             "widget_types": widgets,
-            "value_formats": {
-                "color": '"#rrggbb" or [r, g, b] (saved as [r, g, b])',
+            "notes": {
+                "slots": "[x, y, w, h] in px from the screen's top-left corner",
+                "color": (
+                    '"#rrggbb" or [r, g, b]. Without one, a widget takes its slot\'s accent '
+                    "from the theme, which rotates by slot and only decorates: set a colour "
+                    "when it means something"
+                ),
                 "icon": 'Material Design icon, "mdi:<name>"',
                 "visible_when": "the option only applies when these other options match",
             },
@@ -702,22 +1062,52 @@ class GetCatalogTool(_ReadOnlyTool):
 
 
 class GetViewsTool(_ReadOnlyTool):
-    """Every view and every display."""
+    """Every view and every display, or one view in full."""
 
     name = "geekmagic__get_views"
     title = "List GeekMagic views and displays"
     description = (
-        "List every GeekMagic view (layout, theme, widgets per slot) and every display "
-        "(its assigned views, the view on screen, whether it is online)."
+        "List every GeekMagic view (its layout, theme, and each slot's widget type and entity) "
+        "and every display (its assigned views, the view on screen, whether it is online). "
+        "With view, return that view in full instead: every widget with its options and html "
+        "template."
+    )
+    parameters = vol.Schema(
+        {vol.Optional("view", description="View id or name, to read that view in full"): str}
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+        entries = hass.config_entries.async_entries(DOMAIN)
+
+        def shown_on(view_id: str) -> list[str]:
+            return [
+                _display_name(hass, e)
+                for e in entries
+                if view_id in e.options.get("assigned_views", [])
+            ]
+
+        if ref := args.get("view"):
+            view = _find_view(hass, ref)
+            full = {k: v for k, v in view.items() if k not in ("created_at", "updated_at")}
+            return {"view": full, "assigned_to": shown_on(view["id"])}
+
         views = [
-            {k: v for k, v in view.items() if k not in ("created_at", "updated_at")}
+            {
+                "view_id": view["id"],
+                "name": view.get("name"),
+                "layout": view.get("layout"),
+                "theme": view.get("theme"),
+                "widgets": [
+                    {"slot": stored_slot(w), "type": w.get("type")}
+                    | ({"entity_id": entity_id} if (entity_id := widget_entity(w)) else {})
+                    for w in view.get("widgets", [])
+                ],
+                "assigned_to": shown_on(view["id"]),
+            }
             for view in _store(hass).get_views_list()
         ]
         displays = []
-        for entry in hass.config_entries.async_entries(DOMAIN):
+        for entry in entries:
             coordinator = _get_coordinator(hass, entry.entry_id)
             options = coordinator.options if coordinator else entry.options
             displays.append(
@@ -798,32 +1188,53 @@ class FindEntitiesTool(_ReadOnlyTool):
 
 
 class CreateViewTool(GeekMagicTool):
-    """Create an empty view."""
+    """Create a view, with its widgets."""
 
     name = "geekmagic__create_view"
     title = "Create a GeekMagic view"
     hints: ClassVar[dict[str, bool]] = {"destructive": False}
     description = (
-        "Create a GeekMagic view with a layout and theme. It starts empty: fill its "
-        "slots with geekmagic__set_widget, then assign it to a display."
+        "Create a GeekMagic view with a layout, a theme and, best, all its widgets in one call. "
+        "Widgets are checked together: if one is wrong, nothing is created and every problem "
+        "is listed. Returns the render (see geekmagic__render_view). A new view shows nowhere "
+        "until it is assigned to a display (geekmagic__assign_views)."
     )
     parameters = vol.Schema(
         {
             vol.Required("name", description="View name"): str,
             vol.Optional("layout", description="Layout id (default grid_2x2)"): str,
             vol.Optional("theme", description="Theme id (default watchos)"): str,
+            vol.Optional(
+                "widgets",
+                description=f"Widgets, one per slot, as geekmagic__set_widget takes them: "
+                f"[{_WIDGET_ARGS}, ...]",
+            ): [dict],
         }
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         layout = args.get("layout", LAYOUT_GRID_2X2)
         theme = args.get("theme", THEME_WATCHOS)
-        _check_layout_theme(layout, theme)
+        errors = _layout_theme_errors(layout, theme)
+        _raise(errors, "View not created")
+        widgets: list[dict[str, Any]] = []
+        for index, item in enumerate(args.get("widgets") or []):
+            where = f"widgets[{index}]."
+            if not isinstance(item, dict):
+                errors.append(f"{where[:-1]}: expected a widget, as geekmagic__set_widget takes it")
+            elif widget := _widget_from_args(hass, {"layout": layout}, item, errors, where):
+                if _slot_widget({"widgets": widgets}, widget["slot"]) is not None:
+                    errors.append(f"{where}slot: slot {widget['slot']} has two widgets")
+                widgets.append(widget)
+        _raise(errors, "View not created")
+        widgets.sort(key=lambda w: w["slot"])
         store = _store(hass)
-        view_id = await store.async_create_view(name=args["name"], layout=layout, theme=theme)
+        view_id = await store.async_create_view(
+            name=args["name"], layout=layout, theme=theme, widgets=widgets
+        )
         view = store.get_view(view_id)
         assert view is not None
-        return describe_view(hass, view)
+        return await _async_report(hass, view, render=bool(widgets))
 
 
 class DuplicateViewTool(GeekMagicTool):
@@ -833,8 +1244,9 @@ class DuplicateViewTool(GeekMagicTool):
     title = "Duplicate a GeekMagic view"
     hints: ClassVar[dict[str, bool]] = {"destructive": False}
     description = (
-        "Copy a GeekMagic view (layout, theme and widgets). Edit the copy to rework a "
-        "view without changing what displays show, then assign the copy when it is done."
+        "Copy a GeekMagic view (layout, theme and widgets), for a large rework of a view a "
+        "display shows: edit the copy, then assign it in the original's place. For small "
+        "changes, try them with geekmagic__render_view instead."
     )
     parameters = vol.Schema(
         {
@@ -849,7 +1261,7 @@ class DuplicateViewTool(GeekMagicTool):
         view_id = await store.async_duplicate_view(source["id"], args.get("name"))
         view = store.get_view(view_id) if view_id else None
         assert view is not None
-        return describe_view(hass, view)
+        return await _async_report(hass, view, render=False)
 
 
 class UpdateViewTool(GeekMagicTool):
@@ -860,7 +1272,8 @@ class UpdateViewTool(GeekMagicTool):
     hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
         "Rename a GeekMagic view or change its layout or theme. Widgets keep their slot "
-        "numbers; those beyond the new layout's slots are kept but hidden."
+        "numbers; those beyond the new layout's slots are kept but hidden. Returns the render "
+        "when the layout or theme changed."
     )
     parameters = vol.Schema(
         {
@@ -873,10 +1286,10 @@ class UpdateViewTool(GeekMagicTool):
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         view = _find_view(hass, args["view"])
-        _check_layout_theme(args.get("layout"), args.get("theme"))
+        _raise(_layout_theme_errors(args.get("layout"), args.get("theme")))
         updates = {k: args[k] for k in ("name", "layout", "theme") if k in args}
         await _async_save_view(hass, view["id"], **updates)
-        return describe_view(hass, view)
+        return await _async_report(hass, view, render=bool(set(updates) - {"name"}))
 
 
 class SetWidgetTool(GeekMagicTool):
@@ -886,9 +1299,10 @@ class SetWidgetTool(GeekMagicTool):
     title = "Set a GeekMagic widget"
     hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
-        "Put a widget in a slot of a GeekMagic view, replacing whatever is there. "
-        "Options are the widget type's options from geekmagic__get_catalog; leave out "
-        "those you don't need (they take their default)."
+        "Put a widget in a slot of a GeekMagic view, replacing whatever is there. Options are "
+        "the widget type's options from geekmagic__get_catalog; leave out those you don't "
+        "need (they take their default). To change part of a widget, use "
+        "geekmagic__edit_widget. Returns the render (see geekmagic__render_view)."
     )
     parameters = vol.Schema(
         {
@@ -904,13 +1318,49 @@ class SetWidgetTool(GeekMagicTool):
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         view = _find_view(hass, args["view"])
-        slot = args["slot"]
-        widget = validate_widget(hass, view, slot, args)
-        widgets = [w for w in view.get("widgets", []) if stored_slot(w) != slot]
-        widgets.append(widget)
-        widgets.sort(key=lambda w: stored_slot(w) or 0)
-        await _async_save_view(hass, view["id"], widgets=widgets)
-        return describe_view(hass, view)
+        widget = validate_widget(hass, view, args["slot"], args)
+        await _async_save_view(hass, view["id"], widgets=_with_widget(view, widget))
+        return await _async_report(hass, view)
+
+
+class EditWidgetTool(GeekMagicTool):
+    """Change part of a widget, keeping the rest."""
+
+    name = "geekmagic__edit_widget"
+    title = "Edit a GeekMagic widget"
+    description = (
+        "Change part of the widget in a slot of a GeekMagic view and keep the rest. options "
+        "are merged into its options (null removes one); entity_id, label and color replace "
+        '("" removes them); html_edits change an html template in place: each '
+        '{"old": ..., "new": ...} replaces text that must occur exactly once, in order. Use '
+        "it rather than resending a whole template. Nothing is saved if one change fails. "
+        "Returns the render (see geekmagic__render_view)."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("view", description="View id or name"): str,
+            vol.Required("slot", description="Slot index, from 0"): vol.Coerce(int),
+            vol.Optional("entity_id", description='New entity ("" removes it)'): str,
+            vol.Optional("label", description='New caption ("" removes it)'): str,
+            vol.Optional("color", description='New accent colour, "#rrggbb" ("" removes it)'): str,
+            vol.Optional(
+                "options", description="Options to change, by key; null removes one"
+            ): dict,
+            vol.Optional(
+                "html_edits",
+                description='Template edits, in order: [{"old": "exact text", "new": "text"}]',
+            ): [dict],
+        }
+    )
+
+    async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+        view = _find_view(hass, args["view"])
+        errors: list[str] = []
+        widget = _patched_widget(hass, view, args, errors, "")
+        _raise(errors, "Widget not saved")
+        assert widget is not None
+        await _async_save_view(hass, view["id"], widgets=_with_widget(view, widget))
+        return await _async_report(hass, view)
 
 
 class ClearWidgetTool(GeekMagicTool):
@@ -919,7 +1369,7 @@ class ClearWidgetTool(GeekMagicTool):
     name = "geekmagic__clear_widget"
     title = "Clear a GeekMagic widget"
     hints: ClassVar[dict[str, bool]] = {"idempotent": True}
-    description = "Remove the widget from a slot of a GeekMagic view."
+    description = "Remove the widget from a slot of a GeekMagic view. Returns the render."
     parameters = vol.Schema(
         {
             vol.Required("view", description="View id or name"): str,
@@ -931,33 +1381,107 @@ class ClearWidgetTool(GeekMagicTool):
         view = _find_view(hass, args["view"])
         widgets = [w for w in view.get("widgets", []) if stored_slot(w) != args["slot"]]
         await _async_save_view(hass, view["id"], widgets=widgets)
-        return describe_view(hass, view)
+        return await _async_report(hass, view)
+
+
+class DeleteViewTool(GeekMagicTool):
+    """Delete a view no display shows."""
+
+    name = "geekmagic__delete_view"
+    title = "Delete a GeekMagic view"
+    description = (
+        "Delete a GeekMagic view that no display has assigned (take it off first with "
+        "geekmagic__assign_views remove). Only delete views you created in this conversation "
+        "or that the user asked you to delete."
+    )
+    parameters = vol.Schema({vol.Required("view", description="View id or name"): str})
+
+    async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+        view = _find_view(hass, args["view"])
+        if displays := [
+            _display_name(hass, entry)
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if view["id"] in entry.options.get("assigned_views", [])
+        ]:
+            raise HomeAssistantError(
+                f'"{view.get("name")}" is assigned to {", ".join(displays)}: take it off '
+                "first with geekmagic__assign_views (remove)"
+            )
+        await _store(hass).async_delete_view(view["id"])
+        return {"deleted": view["id"], "name": view.get("name")}
 
 
 class AssignViewsTool(GeekMagicTool):
-    """Set the views a display cycles through."""
+    """Change the views a display cycles through, and switch to one."""
 
     name = "geekmagic__assign_views"
     title = "Assign views to a GeekMagic display"
     hints: ClassVar[dict[str, bool]] = {"idempotent": True}
     description = (
-        "Set the views a GeekMagic display cycles through, in order. This replaces the "
-        "display's list: include the views it already has to keep them."
+        "Change the views a GeekMagic display cycles through: add appends views (those "
+        "already there are skipped), remove takes views off, or views replaces the whole list, "
+        "in order. show then switches the display to one of its views now."
     )
     parameters = vol.Schema(
         {
             vol.Required("display", description="Display id or name"): str,
-            vol.Required("views", description="View ids or names, in order"): [str],
+            vol.Optional("add", description="View ids or names to append"): [str],
+            vol.Optional("remove", description="View ids or names to take off"): [str],
+            vol.Optional("views", description="View ids or names: the whole new list, in order"): [
+                str
+            ],
+            vol.Optional("show", description="View id or name to show now"): str,
         }
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         entry = _find_display(hass, args["display"])
-        view_ids = [_find_view(hass, ref)["id"] for ref in args["views"]]
+        changes_list = any(k in args for k in ("add", "remove"))
+        if "views" in args and changes_list:
+            raise HomeAssistantError("Give views (the whole list) or add/remove, not both")
+        if "views" not in args and not changes_list:
+            raise HomeAssistantError(
+                "Give add, remove or views (geekmagic__show_view switches without changing "
+                "the list)"
+            )
+        assigned = list(entry.options.get("assigned_views", []))
+        if "views" in args:
+            assigned = [_find_view(hass, ref)["id"] for ref in args["views"]]
+        for ref in args.get("remove", []):
+            # A view deleted elsewhere is still taken off by its id
+            view_id = ref if ref in assigned else _find_view(hass, ref)["id"]
+            assigned = [v for v in assigned if v != view_id]
+        for ref in args.get("add", []):
+            assigned.append(_find_view(hass, ref)["id"])
+        assigned = list(dict.fromkeys(assigned))
+
+        coordinator = _get_coordinator(hass, entry.entry_id)
+        show = _find_view(hass, args["show"])["id"] if "show" in args else None
+        if show is not None and show not in assigned:
+            raise HomeAssistantError(
+                f"Nothing changed: show {args['show']} isn't in the display's new list"
+            )
+        if show is not None and coordinator is None:
+            raise HomeAssistantError(
+                f"Nothing changed: {entry.title} isn't connected ({entry.state.value})"
+            )
         hass.config_entries.async_update_entry(
-            entry, options={**entry.options, "assigned_views": view_ids}
+            entry, options={**entry.options, "assigned_views": assigned}
         )
-        return {"display_id": entry.entry_id, "assigned_views": view_ids}
+        if show is not None and coordinator is not None:
+            # The options listener hands the coordinator its new list
+            await asyncio.sleep(0)
+            await coordinator.async_show_view(show)
+        store = _store(hass)
+        return {
+            "display_id": entry.entry_id,
+            "name": _display_name(hass, entry),
+            "assigned_views": [
+                {"view_id": view_id, "name": (store.get_view(view_id) or {}).get("name")}
+                for view_id in assigned
+            ],
+            "current_view_id": coordinator.current_view_id if coordinator else None,
+        }
 
 
 class ShowViewTool(GeekMagicTool):
@@ -991,65 +1515,168 @@ class ShowViewTool(GeekMagicTool):
 
 
 class RenderViewTool(_ReadOnlyTool):
-    """Render a view: a link to the image, and a report of each slot."""
+    """Render a view, as saved or with unsaved changes: a report and a link to the image."""
 
     name = "geekmagic__render_view"
     title = "Render a GeekMagic view"
     description = (
-        "Render a GeekMagic view exactly as a display would show it. Returns each slot's "
-        "pixel size, its widget and its problems (missing, unavailable or non-numeric "
-        "entities, invalid options, template errors, text running past the cell, empty "
-        "slots), and image_url: a link "
-        "to the 240x240 PNG, valid for 10 minutes, for clients that can fetch URLs."
+        "Render a GeekMagic view exactly as a display would show it, without saving anything. "
+        "Try changes before saving them: set_widgets and edit_widgets take what "
+        "geekmagic__set_widget and geekmagic__edit_widget take (plus slot), with layout, theme "
+        "and clear_slots. Test values: states and forecasts stand in for the real ones, to see "
+        "long, negative or unavailable values. Returns each slot's size, widget and problems "
+        "(missing, unavailable or non-numeric entities, invalid options, template errors, text "
+        "running past the cell, empty slots), and image_url: a link to the 240x240 PNG, valid "
+        "for 10 minutes, for clients that can fetch URLs."
     )
-    parameters = vol.Schema({vol.Required("view", description="View id or name"): str})
+    parameters = vol.Schema(
+        {
+            vol.Required("view", description="View id or name"): str,
+            vol.Optional("layout", description="Unsaved layout id"): str,
+            vol.Optional("theme", description="Unsaved theme id"): str,
+            vol.Optional("set_widgets", description=f"Unsaved widgets: [{_WIDGET_ARGS}, ...]"): [
+                dict
+            ],
+            vol.Optional(
+                "edit_widgets",
+                description='Unsaved edits: [{"slot": 0, "options": {...}, "html_edits": [...]}]',
+            ): [dict],
+            vol.Optional("clear_slots", description="Slots to show empty"): [vol.Coerce(int)],
+            vol.Optional(
+                "states",
+                description='Stand-in states: {"sensor.x": "-12.5"} or {"sensor.x": '
+                '{"state": "21", "attributes": {...}}}',
+            ): dict,
+            vol.Optional(
+                "forecasts",
+                description='Stand-in daily forecasts: {"weather.x": [{"datetime": '
+                '"2026-12-03", "condition": "rainy", "temperature": 9, "templow": 2}, ...]}',
+            ): dict,
+        }
+    )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
-        view = _find_view(hass, args["view"])
-        description = describe_view(hass, view)
+        draft = _draft(hass, _find_view(hass, args["view"]), args)
+        report = await _async_report(hass, draft.view, draft=draft)
+        report["saved"] = not draft.changes
+        if note := draft.note():
+            report["draft"] = note
+        return report
+
+
+class EvalTemplateTool(_ReadOnlyTool):
+    """An html template's output, as text."""
+
+    name = "geekmagic__eval_template"
+    title = "Evaluate a GeekMagic html template"
+    description = (
+        "Evaluate an html widget template and return the HTML it outputs, as text, with its "
+        "problems: to see what history(), forecast() or an entity's attributes hold before "
+        "drawing with them. The template language is the html widget's (the catalog's "
+        "template reference), not Home Assistant's template engine. Takes stand-in states and "
+        "forecasts like geekmagic__render_view. Saves nothing."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("template", description="The template, as options.html takes it"): str,
+            vol.Optional(
+                "entity_id", description="The widget's entity (state, name, unit, attributes)"
+            ): str,
+            vol.Optional("states", description="Stand-in states, as render_view takes them"): dict,
+            vol.Optional(
+                "forecasts", description="Stand-in forecasts, as render_view takes them"
+            ): dict,
+        }
+    )
+
+    async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+        errors: list[str] = []
+        stand_ins = _stand_in_states(hass, args["states"], errors) if "states" in args else {}
+        forecasts = _stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}
+        entity_id = args.get("entity_id")
+        if entity_id and entity_id not in stand_ins:
+            _check_entity(hass, entity_id, "entity_id", errors)
+        _raise(errors, "Not evaluated")
+        template = args["template"]
+        if syntax := template_syntax_error(template):
+            return {"output": "", "problems": [syntax]}
+
+        config = {
+            "type": "html",
+            "slot": 0,
+            "options": {"html": template} | ({"entity_id": entity_id} if entity_id else {}),
+        }
+        layout = build_layout(
+            {"layout": LAYOUT_FULLSCREEN, "theme": THEME_WATCHOS, "widgets": [config]}
+        )
+        widget = layout.slots[0].widget
+        assert isinstance(widget, HtmlWidget)
+        get_state = _state_getter(hass, stand_ins) or hass.states.get
+        problems = _widget_problems(config, widget, get_state)
+
+        await async_engine_ready(hass)
+        inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
+        await inputs.async_gather([widget])
+        inputs.weather_forecasts.update(forecasts)
+        now = dt_util.now()
+        x1, y1, x2, y2 = layout.slots[0].rect
+
+        def _evaluate() -> str:
+            states = assemble_widget_states(layout, get_state, inputs, now)
+            ctx = CellContext(x2 - x1, y2 - y1, 0, layout.theme)
+            return widget.render_source(ctx, states.get(0, WidgetState()))
+
         try:
-            png, problems = await _async_render_png(hass, view)
+            output = await hass.async_add_executor_job(_evaluate)
         except Exception as err:
-            _LOGGER.exception("Error rendering view %s for an LLM", view["id"])
-            description["render_error"] = str(err)
-            return description
-        for entry in description["slots"]:
-            known = entry.get("problems", [])
-            if new := [p for p in problems.get(entry["slot"], []) if p not in known]:
-                entry["problems"] = [*known, *new]
-        if (url := _async_publish_render(hass, png)) is not None:
-            description["image_url"] = url
-        return description
+            problems.append(template_error(err))
+            output = ""
+        output = _DATA_URI.sub("data:…", output)
+        if len(output) > MAX_TEMPLATE_OUTPUT:
+            rest = len(output) - MAX_TEMPLATE_OUTPUT
+            output = f"{output[:MAX_TEMPLATE_OUTPUT]}… ({rest} more characters)"
+        result: dict[str, Any] = {"output": output, "size": f"{x2 - x1}x{y2 - y1}"}
+        if problems:
+            result["problems"] = list(dict.fromkeys(problems))
+        return result
 
 
 _TOOLS: list[type[GeekMagicTool]] = [
     GetCatalogTool,
     GetViewsTool,
     FindEntitiesTool,
+    RenderViewTool,
+    EvalTemplateTool,
     CreateViewTool,
     DuplicateViewTool,
     UpdateViewTool,
     SetWidgetTool,
+    EditWidgetTool,
     ClearWidgetTool,
+    DeleteViewTool,
     AssignViewsTool,
     ShowViewTool,
-    RenderViewTool,
 ]
 
 
 # =============================================================================
-# Rendered images, served for a few minutes behind a signed URL
+# Rendered images, served for a few minutes behind a short link
 # =============================================================================
 
 
 async def _async_render_png(
-    hass: HomeAssistant, view: dict[str, Any]
+    hass: HomeAssistant,
+    view: dict[str, Any],
+    get_state: Callable[[str], State | None] | None = None,
+    forecasts: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[bytes, dict[int, list[str]]]:
     """``view`` as the still a device showing it is sent, as a PNG.
 
     Through the device's own frame pipeline (``frame``), like the panel's
-    preview (``websocket.ws_preview_render``). With it, by slot, what the
-    widgets could not draw (a template error, a widget that failed).
+    preview (``websocket.ws_preview_render``), unless stand-in states or
+    forecasts replace some inputs. With it, by slot, what the widgets
+    could not draw (a template error, a widget that failed) and text that
+    runs past its cell.
     """
     await async_engine_ready(hass)
     layout = build_layout(view)
@@ -1057,11 +1684,17 @@ async def _async_render_png(
     # Templates render last, in the event loop, with no await before
     # the executor job below.
     await inputs.async_gather(layout_widgets(layout))
+    if forecasts:
+        inputs.weather_forecasts.update(forecasts)
+    now = dt_util.now()
     problems: dict[int, list[str]] = {}
 
     def _render() -> bytes:
         renderer = Renderer()
-        states = inputs.widget_states(layout)
+        if get_state is None:
+            states = inputs.widget_states(layout)
+        else:
+            states = assemble_widget_states(layout, get_state, inputs, now)
         png = renderer.to_png(render_still(renderer, layout, states, problems))
         # What the image shows but nothing raised: text past the cell's sides
         for warning in cell_warnings(layout, states):
