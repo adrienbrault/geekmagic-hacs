@@ -302,10 +302,13 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
         ),
         "classes": {
             ".cell": "flex column filling the cell, space-evenly (add .row for a row)",
-            ".t-hero": "the main value, scaled to the cell",
+            ".t-hero": "the main value, bold, scaled to the cell",
             ".t-value": "a secondary emphasised value",
             ".t-unit": "a unit, in the secondary colour",
-            ".t-label": "a caps caption, in the tertiary colour",
+            ".t-label": (
+                "a small bold caption in the secondary colour (not uppercased: use | upper)"
+            ),
+            "note": "the .t-* classes keep their text on one line: it never wraps",
             ".hide-short / .hide-narrow / .hide-small": (
                 "hidden when the cell is under 100px tall / 100px wide / 130px either way"
             ),

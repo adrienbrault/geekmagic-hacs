@@ -835,7 +835,7 @@ Each cell is its own CSS viewport, so one template adapts to every cell size: `v
 | `.t-hero` | Primary value, scales with cell size, capped by width |
 | `.t-value` | Secondary emphasized value |
 | `.t-unit` | Unit suffix, secondary color |
-| `.t-label` | Caps caption, tertiary color |
+| `.t-label` | Small bold caption, secondary color (not uppercased: add `\| upper` in the template) |
 | `.hide-short` | Hidden when the cell is under 100px tall |
 | `.hide-narrow` | Hidden when the cell is under 100px wide |
 | `.hide-small` | Hidden when either dimension is under 130px |
