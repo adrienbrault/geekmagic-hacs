@@ -20,10 +20,9 @@ steps; this script is the first and the last:
    shows every run, newest first, to review in a browser.
 
 Scenarios (``SCENARIOS``): ``desk`` (ready-made widgets), ``html`` (custom
-HTML), ``html-tailwind`` (the same, styled with the Tailwind option, to
-compare), ``home`` (three views of many entity kinds, tested against
-unlocked locks and unavailable sensors), ``animated`` (an ambitious
-animated scene that has to fit the display's upload).
+HTML), ``home`` (three views of many entity kinds, tested against unlocked
+locks and unavailable sensors), ``animated`` (an ambitious animated scene
+that has to fit the display's upload).
 
 An agent's path differs from run to run; the checks judge only the outcome
 a competent run must reach, so they hold for any good run.
@@ -368,18 +367,6 @@ async def check_html(ha: HA, mcp: MCP, views: Views, transcript: Transcript, che
     )
 
 
-async def check_tailwind(
-    ha: HA, mcp: MCP, views: Views, transcript: Transcript, check: Checks
-) -> None:
-    await check_html(ha, mcp, views, transcript, check)
-    (view,) = views.values()
-    html_widgets = [w for w in view.get("widgets", []) if w["type"] == "html"]
-    check(
-        html_widgets and all(w.get("options", {}).get("tailwind") is True for w in html_widgets),
-        "every HTML widget has the Tailwind option on",
-    )
-
-
 LOCKS = (
     "lock.front_door",
     "lock.kitchen_door",
@@ -471,7 +458,6 @@ class Scenario:
 SCENARIOS = {
     "desk": Scenario(("Desk",), check_desk),
     "html": Scenario(("Desk HTML",), check_html),
-    "html-tailwind": Scenario(("Desk Tailwind",), check_tailwind),
     "home": Scenario(("Home: Now", "Home: Security", "Home: Climate"), check_home, appended=True),
     "animated": Scenario(("Weather Live",), check_animated, appended=True),
 }

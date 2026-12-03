@@ -43,10 +43,8 @@ _TAG_RE = re.compile(r"<\s*(/?)\s*([a-zA-Z][\w-]*)")
 _PROBE_ID = "gm-probe-{}"
 _CLIP_ID = "gm-clip-{}"
 # What makes an element clip its text (the engine paints text-overflow's
-# "…" since blitz-py 0.7.0): inline, in a <style> rule (Tailwind's
-# truncate / overflow-hidden end up there too), or a Tailwind class
+# "…" since blitz-py 0.7.0), inline or in a <style> rule
 _CLIPS_RE = re.compile(r"overflow(?:-x)?\s*:\s*(?:hidden|clip)|text-overflow\s*:", re.IGNORECASE)
-_CLIP_CLASSES = {"truncate", "overflow-hidden", "overflow-clip", "overflow-x-hidden"}
 _RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _STYLE_BLOCK_RE = re.compile(r"<style[^>]*>(.*?)</style>", re.IGNORECASE | re.DOTALL)
 _ATTR_RE = re.compile(r"""\s([\w-]+)\s*=\s*("[^"]*"|'[^']*')""")
@@ -107,7 +105,7 @@ class _Open:
 
 def _clipping_classes(document: str) -> set[str]:
     """Classes a <style> rule makes clip their overflow."""
-    classes = set(_CLIP_CLASSES)
+    classes: set[str] = set()
     for block in _STYLE_BLOCK_RE.findall(document):
         for selectors, body in _RULE_RE.findall(block):
             if not _CLIPS_RE.search(body):

@@ -19,9 +19,9 @@
 #                           client uses them (deterministic; CI runs it too)
 #   scripts/dev-ha agent-eval [scenario ...]  let a Claude Code agent do a task
 #                           over MCP, then judge what it left (dev/agent_evals/:
-#                           desk html html-tailwind home animated; AGENT_MODEL=
-#                           sonnet, KEEP=1 keeps its views). Every run, newest
-#                           first: dev/.state/agent-runs/index.html
+#                           desk html home animated; AGENT_MODEL=sonnet, KEEP=1
+#                           keeps its views). Every run, newest first:
+#                           dev/.state/agent-runs/index.html
 #
 # Env:
 #   HA_PORT=8123  FAKE_PORT=8124   host ports (127.0.0.1 only). Default: the first

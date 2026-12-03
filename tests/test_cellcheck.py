@@ -90,7 +90,7 @@ class TestTextOverflow:
             "</style><div style='width: 200px; font-size: 40px'>"
             "<div class='name'>Grandmother's Annexe Back Entrance</div></div>",
             "<style>.box .name { overflow: hidden }</style><div class='box' style='width: 200px'>"
-            "<div class='name truncate' style='white-space: nowrap; font-size: 40px'>"
+            "<div class='name' style='white-space: nowrap; font-size: 40px'>"
             "Grandmother's Annexe Back Entrance</div></div>",
         ],
     )

@@ -704,7 +704,7 @@ Two checks run against `scripts/dev-ha` as an MCP client would (HA
   job runs it on the current stable HA. Run it after changing `llm_api.py`,
   and add a check for any new tool or error message.
 - `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval.py`; `desk`,
-  `html`, `html-tailwind`, `home`, `animated`; default `desk html`): a headless
+  `html`, `home`, `animated`; default `desk html`): a headless
   Claude Code agent (Sonnet; `AGENT_MODEL=opus`) does a user's task with
   only two MCP servers, the dev HA's and `dev/screen_mcp.py` (shows it a
   render). It has no built-in tools (no shell, no files), and none of your
