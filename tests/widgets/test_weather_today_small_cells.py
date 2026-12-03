@@ -22,11 +22,14 @@ from typing import Any
 import pytest
 
 from custom_components.geekmagic.htmldoc import CellContext
+from custom_components.geekmagic.widgets._cardfit import cell_box, chip_px
+from custom_components.geekmagic.widgets._textfit import metrics_for
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.theme import THEMES
 from custom_components.geekmagic.widgets.weather import (
     WeatherWidget,
+    _fitted_pair,
 )
 
 NOW = datetime(2026, 12, 3, 9, 37, tzinfo=UTC)
@@ -98,3 +101,42 @@ class TestHighLowWithoutTheStrip:
         assert "FOG" in fragment
         assert "4°" in fragment
         assert _chip_texts(fragment) == ["10° / 4°"]
+
+
+# ============================================================================
+# Narrow cells: the pair under a stacked hero
+# ============================================================================
+
+
+class TestNarrowCellsCarryThePair:
+    """Cells under 100px wide keep the pair once they are tall enough."""
+
+    @pytest.mark.parametrize(("width", "height"), [(73, 114), (72, 236), (77, 236)])
+    def test_tall_narrow_cells_carry_the_pair(self, width, height):
+        fragment = _render((width, height), TODAY_NO_FORECAST)
+        assert _chip_texts(fragment) == ["10° / 4°"]
+
+    @pytest.mark.parametrize(("width", "height"), [(73, 73), (69, 65), (76, 73), (73, 69)])
+    def test_3x3_tiles_stay_icon_and_value(self, width, height):
+        """A 10px line under a 73px tile's hero would halve the value."""
+        fragment = _render((width, height), TODAY_NO_FORECAST)
+        assert "chip" not in fragment
+        assert "4°" in fragment
+
+    @pytest.mark.parametrize("theme", ["watchos", "standby", "brutal"])
+    @pytest.mark.parametrize(("width", "height"), [(72, 236), (73, 114), (100, 100), (113, 113)])
+    @pytest.mark.parametrize(("high", "low"), [(9.9, 3.8), (-12, -18), (-112, -118), (104, 88)])
+    def test_the_pair_never_runs_past_the_cell(self, theme, width, height, high, low):
+        """It tightens, then drops: Blitz would draw it over the edge."""
+        ctx = _ctx(width, height, theme)
+        forecast = [{**FORECAST[0], "temperature": high, "templow": low}]
+        fragment = _render((width, height), TODAY_NO_FORECAST, theme, forecast=forecast)
+        room = cell_box(ctx)[0] - 1.7 * chip_px(ctx)
+        for text in _chip_texts(fragment):
+            assert metrics_for(ctx.theme).width(text, chip_px(ctx), "bold") <= room
+
+    def test_wide_readings_tighten_before_they_drop(self):
+        ctx = _ctx(72, 236)
+        assert _fitted_pair(ctx, ["10°", "4°"]) == "10° / 4°"
+        assert _fitted_pair(ctx, ["-12°", "-18°"]) == "-12°/-18°"
+        assert _fitted_pair(ctx, ["-1112°", "-1118°"]) is None

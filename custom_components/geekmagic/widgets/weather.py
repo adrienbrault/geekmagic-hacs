@@ -12,11 +12,13 @@ from ._cardfit import (
     caption_visible,
     cell_box,
     chip_band_px,
+    chip_px,
     fit_caption_sized,
     fit_hero,
     hero_block,
     label_px,
 )
+from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
 from .helpers import parse_datetime
 
@@ -167,6 +169,12 @@ _SOLO_STACK_RATIO = 0.8
 # more width than they add meaning and the pair reads "26° / 14°".
 _CHIPS_MIN_H = 70
 _CHIP_ARROWS_MIN_W = 150
+# Narrower than _COMPACT_MIN_W the pair stacks under the hero, which
+# needs the height of a cell that keeps its caption: a 73px 3x3 tile
+# would halve its value to fit a 10px line under it.
+_NARROW_CHIPS_MIN_H = 100
+# The pill's horizontal padding, 0.85em each side (.chip in _card.py).
+_CHIP_PAD_EM = 1.7
 
 # Humidity rides along in the caption only while the pair still renders
 # at nearly the kit's label size.
@@ -277,6 +285,23 @@ def _condition_label(condition: str) -> str:
     if condition == "partlycloudy":
         return "Partly Cloudy"
     return condition.replace("-", " ").title()
+
+
+def _fitted_pair(ctx: CellContext, temps: list[str]) -> str | None:
+    """Today's ``"26° / 14°"`` as one chip's text, or None when it can't fit.
+
+    Blitz clips neither the pill nor its text, so a pair wider than the
+    cell would run past its edge: it tightens to ``"26°/14°"`` first, and
+    a cell that can't hold even that drops the chip.
+    """
+    px = chip_px(ctx)
+    room = cell_box(ctx)[0] - _CHIP_PAD_EM * px
+    metrics = metrics_for(ctx.theme)
+    for sep in (" / ", "/"):
+        pair = sep.join(temps)
+        if metrics.width(pair, px, "bold") <= room:
+            return pair
+    return None
 
 
 def _tinted_chip(text: str, icon: str, icon_color: str) -> str:
@@ -666,18 +691,24 @@ class WeatherWidget(Widget):
 
         The band runs down to _COMPACT_MIN_W x 70 rather than 130x130: a
         2x2 tile has the room, and a hero floating over an empty half
-        cell is the worse trade. Under _CHIP_ARROWS_MIN_W the ↑/↓ glyphs
-        and the second pill cost more width than they earn, so the pair
-        collapses into one arrowless "26° / 14°" chip.
+        cell is the worse trade. Narrower cells carry it once they are
+        tall enough to stack caption, icon, value and chip (a 2x3 tile, a
+        split column); a 3x3 tile is not, and stays icon + value. Under
+        _CHIP_ARROWS_MIN_W the ↑/↓ glyphs and the second pill cost more
+        width than they earn, so the pair collapses into one arrowless
+        "26° / 14°" chip, measured so it never runs past the cell.
         """
-        if not self.show_high_low or ctx.width < _COMPACT_MIN_W or ctx.height < _CHIPS_MIN_H:
+        if not self.show_high_low or ctx.height < _CHIPS_MIN_H:
+            return []
+        if ctx.width < _COMPACT_MIN_W and ctx.height < _NARROW_CHIPS_MIN_H:
             return []
         high, low = self._today_high_low(forecast)
         if high is None and low is None:
             return []
         if ctx.width < _CHIP_ARROWS_MIN_W:
-            pair = " / ".join(f"{_fmt_num(t)}°" for t in (high, low) if t is not None)
-            return [f'<span class="chip">{escape(pair)}</span>']
+            temps = [f"{_fmt_num(t)}°" for t in (high, low) if t is not None]
+            pair = _fitted_pair(ctx, temps)
+            return [f'<span class="chip">{escape(pair)}</span>'] if pair else []
         chips: list[str] = []
         if high is not None:
             chips.append(_tinted_chip(f"{_fmt_num(high)}°", "arrow-up-thin", "var(--warning)"))
