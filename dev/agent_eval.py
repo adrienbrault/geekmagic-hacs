@@ -208,11 +208,25 @@ def _numeric(state: Json) -> bool:
     return True
 
 
+def _html_sources(widgets: list[Json]) -> str:
+    """Everything the view's HTML widgets read: entities and templates."""
+    return " ".join(
+        f"{w.get('entity_id', '')} {w.get('options', {}).get('entity_id', '')} "
+        f"{w.get('options', {}).get('html', '')}"
+        for w in widgets
+        if w["type"] == "html"
+    )
+
+
 async def check_desk(ha: HA, view: Json, check: Checks) -> None:
     widgets = {w["type"]: w for w in view.get("widgets", [])}
     check(
-        {"clock", "gauge", "weather", "chart"} <= set(widgets),
-        "clock, gauge, weather and chart",
+        {"clock", "gauge", "chart"} <= set(widgets), "a clock, a gauge and a chart", sorted(widgets)
+    )
+    # The Weather widget, or an HTML cell of the agent's own that reads a weather entity
+    check(
+        "weather" in widgets or "weather." in _html_sources(view.get("widgets", [])),
+        "today's weather is shown",
         sorted(widgets),
     )
     if clock := widgets.get("clock"):
@@ -247,11 +261,7 @@ async def check_html(ha: HA, view: Json, check: Checks) -> None:
         all(str(w.get("options", {}).get("html", "")).strip() for w in html),
         "every HTML widget has a template",
     )
-    sources = " ".join(
-        f"{w.get('entity_id', '')} {w.get('options', {}).get('entity_id', '')} "
-        f"{w.get('options', {}).get('html', '')}"
-        for w in html
-    )
+    sources = _html_sources(widgets)
     check(
         "sensor.outside_temperature" in sources, "an HTML widget shows sensor.outside_temperature"
     )
