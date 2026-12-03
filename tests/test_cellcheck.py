@@ -8,7 +8,12 @@ from __future__ import annotations
 import pytest
 
 from custom_components.geekmagic import cellcheck
-from custom_components.geekmagic.cellcheck import cell_warnings, probe_text, text_overflow
+from custom_components.geekmagic.cellcheck import (
+    cell_warnings,
+    probe_text,
+    text_overflow,
+    text_overflow_px,
+)
 from custom_components.geekmagic.engine import get_engine
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.grid import Grid2x2
@@ -68,6 +73,12 @@ class TestTextOverflow:
     def test_long_text_runs_past_the_side(self) -> None:
         doc = '<div style="white-space: nowrap; font-size: 82px">unavailable</div>'
         assert text_overflow(doc, 240, 240) == ["unavailable"]
+
+    def test_says_how_far(self) -> None:
+        doc = '<div style="white-space: nowrap; font-size: 82px">unavailable</div>'
+        ((text, past),) = text_overflow_px(doc, 240, 240)
+        assert text == "unavailable"
+        assert 100 < past < 400  # the word is far wider than the 240px cell
 
     def test_text_that_fits(self) -> None:
         doc = '<div style="font-size: 40px; text-align: center">21.5°C</div>'

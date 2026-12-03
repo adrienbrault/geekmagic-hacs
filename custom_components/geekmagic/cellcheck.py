@@ -19,6 +19,7 @@ costs one extra layout pass per HTML cell, so only the AI tools'
 from __future__ import annotations
 
 import logging
+import math
 import re
 import threading
 from dataclasses import dataclass, field
@@ -55,6 +56,8 @@ class CellWarning:
     slot: int
     kind: str  # "overflow"
     items: tuple[str, ...]
+    # How far each item runs past the cell, in px (rounded up)
+    past_px: tuple[int, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {"slot": self.slot, "kind": self.kind, "items": list(self.items)}
@@ -187,11 +190,16 @@ def _layout_boxes(document: str, width: int, height: int) -> dict[str, tuple]:
 
 def text_overflow(document: str, width: int, height: int) -> list[str]:
     """The texts of ``document`` that run past the sides of a ``width`` x ``height`` cell."""
+    return [text for text, _ in text_overflow_px(document, width, height)]
+
+
+def text_overflow_px(document: str, width: int, height: int) -> list[tuple[str, int]]:
+    """``text_overflow``, each text with how far it runs past the cell, in px."""
     probed, texts = probe_text(document)
     if not texts:
         return []
     boxes = _layout_boxes(probed, width, height)
-    overflowing = []
+    overflowing: dict[str, int] = {}
     for probe, text in texts.items():
         x, y, w, h = boxes.get(probe, (0.0, 0.0, 0.0, 0.0))
         if w <= 0 or h <= 0 or y >= height or y + h <= 0:
@@ -201,8 +209,9 @@ def text_overflow(document: str, width: int, height: int) -> list[str]:
         slack = _TOLERANCE_PX + _BEARING_SHARE * h
         if x < -slack or x + w > width + slack:
             snippet = text if len(text) <= _SNIPPET_CHARS else text[: _SNIPPET_CHARS - 1] + "…"
-            overflowing.append(snippet)
-    return list(dict.fromkeys(overflowing))
+            past = math.ceil(max(-x, x + w - width))
+            overflowing[snippet] = max(past, overflowing.get(snippet, 0))
+    return list(overflowing.items())
 
 
 def cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> list[CellWarning]:
@@ -229,10 +238,11 @@ def _cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> lis
             continue
         x1, y1, x2, y2 = slot.rect
         try:
-            overflow = text_overflow(document, x2 - x1, y2 - y1)
+            overflow = text_overflow_px(document, x2 - x1, y2 - y1)
         except Exception:  # pragma: no cover - engine failure: no warning, still a preview
             _LOGGER.debug("Overflow check failed for slot %s", slot.index, exc_info=True)
             overflow = []
         if overflow:
-            warnings.append(CellWarning(slot.index, "overflow", tuple(overflow)))
+            texts, past = zip(*overflow, strict=True)
+            warnings.append(CellWarning(slot.index, "overflow", texts, past))
     return warnings
