@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from jinja2.sandbox import SandboxedEnvironment
 
-from ..history import CHART_RESAMPLE_BUCKETS
+from ..history import CHART_RESAMPLE_BUCKETS, Series, series_range
 from ..htmldoc import CellContext, mdi_span
 from ._htmlkit import template_helpers
 from .base import Widget, WidgetConfig
@@ -135,11 +135,22 @@ def _build_template_context(
     def forecast(entity_id: str) -> list[dict[str, Any]]:
         return _forecast_days(state.forecasts.get(entity_id, []), state)
 
-    def history(entity_id: str, hours: Any = HISTORY_DEFAULT_HOURS) -> list[float]:
+    def history(entity_id: str, hours: Any = HISTORY_DEFAULT_HOURS) -> Series:
+        # A Series: the values plus .hours (the span they cover) and
+        # .min / .max (the extremes recorded in the window)
         window = history_hours(hours)
         if window is None:
-            return []
-        return list(state.histories.get((entity_id, window), []))
+            return Series()
+        values = state.histories.get((entity_id, window), [])
+        if isinstance(values, Series):
+            # A copy: the cached series is shared by every display
+            return values.copy()
+        if not values:
+            return Series()
+        # Only a resampled Series knows its span: a plain list (sample
+        # data, tests) is taken to cover the window
+        low, high = series_range(values)
+        return Series(values, hours=window, min=low, max=high)
 
     def picture(entity_id: str) -> str:
         return state.pictures.get(entity_id, "")
