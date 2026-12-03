@@ -22,12 +22,14 @@ from typing import Any
 import pytest
 
 from custom_components.geekmagic.htmldoc import CellContext
+from custom_components.geekmagic.icons import get_mdi_char
 from custom_components.geekmagic.widgets._cardfit import cell_box, chip_px
 from custom_components.geekmagic.widgets._textfit import metrics_for
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.theme import THEMES
 from custom_components.geekmagic.widgets.weather import (
+    WEATHER_ICONS,
     WeatherWidget,
     _fitted_pair,
 )
@@ -39,8 +41,14 @@ FORECAST = [
     for day, c, hi, lo in ((3, "fog", 9.9, 3.8), (4, "rainy", 11, 6), (5, "cloudy", 8, 2))
 ]
 
-# The "today" cell the agent tried first.
+# The two "today" cells the agent tried.
 TODAY_NO_FORECAST = {"show_forecast": False, "show_high_low": True, "show_humidity": False}
+TODAY_ONE_DAY = {
+    "show_forecast": True,
+    "forecast_days": 1,
+    "show_high_low": True,
+    "show_humidity": False,
+}
 
 QUADRANT = (113, 113)
 
@@ -71,6 +79,11 @@ def _render(cell: tuple[int, int], options: dict, theme: str = "watchos", **stat
 
 def _chip_texts(fragment: str) -> list[str]:
     return re.findall(r'<span class="chip">([^<]*)</span>', fragment)
+
+
+def _glyph_count(fragment: str, name: str) -> int:
+    """How many times an MDI glyph is drawn (as ``mdi_span`` writes it)."""
+    return fragment.count(f"&#x{ord(get_mdi_char(name)):X};")
 
 
 # ============================================================================
@@ -140,3 +153,57 @@ class TestNarrowCellsCarryThePair:
         assert _fitted_pair(ctx, ["10°", "4°"]) == "10° / 4°"
         assert _fitted_pair(ctx, ["-12°", "-18°"]) == "-12°/-18°"
         assert _fitted_pair(ctx, ["-1112°", "-1118°"]) is None
+
+
+# ============================================================================
+# Bug 2: a one-day forecast repeating today
+# ============================================================================
+
+
+# Every family a one-day strip reached: quadrants, fullscreen, the corner
+# hero, split rows, 3x2 tiles (mini strip) and split columns (rows).
+ONE_DAY_CELLS = [QUADRANT, (108, 108), (240, 240), (152, 152), (236, 114), (114, 73), (72, 236)]
+
+
+class TestOneDayForecastDoesNotRepeatToday:
+    """A strip of today alone gives way to today's high/low."""
+
+    @pytest.mark.parametrize(("width", "height"), ONE_DAY_CELLS)
+    def test_no_strip_and_one_condition_glyph(self, width, height):
+        fragment = _render((width, height), TODAY_ONE_DAY)
+        assert "wx-strip" not in fragment
+        assert "wx-list" not in fragment
+        assert "wx-day" not in fragment
+        assert _glyph_count(fragment, WEATHER_ICONS["fog"]) == 1
+
+    @pytest.mark.parametrize(("width", "height"), ONE_DAY_CELLS)
+    def test_today_high_low_ride_in_the_chips(self, width, height):
+        fragment = _render((width, height), TODAY_ONE_DAY)
+        assert 'class="chips"' in fragment
+        chips = fragment.split('class="chips"', 1)[1]  # nothing follows them
+        assert "10°" in chips
+        assert "4°" in chips
+
+    def test_quadrant_matches_the_no_forecast_cell(self):
+        """Both ways of asking for "today" draw the same quadrant."""
+        assert _render(QUADRANT, TODAY_ONE_DAY) == _render(QUADRANT, TODAY_NO_FORECAST)
+
+    def test_a_provider_with_one_day_is_today_too(self):
+        """Three days asked, one sent: still only today."""
+        fragment = _render(QUADRANT, {}, forecast=FORECAST[:1])
+        assert "wx-strip" not in fragment
+        assert _chip_texts(fragment) == ["10° / 4°"]
+
+    def test_one_day_from_tomorrow_is_a_forecast(self):
+        options = {**TODAY_ONE_DAY, "forecast_start_tomorrow": True}
+        fragment = _render((240, 240), options)
+        assert "wx-strip" in fragment
+        assert "FRI" in fragment
+        assert _glyph_count(fragment, WEATHER_ICONS["rainy"]) == 1
+
+    def test_without_high_low_the_hero_stands_alone(self):
+        options = {**TODAY_ONE_DAY, "show_high_low": False}
+        fragment = _render(QUADRANT, options)
+        assert "wx-strip" not in fragment
+        assert "chip" not in fragment
+        assert "10°" not in fragment

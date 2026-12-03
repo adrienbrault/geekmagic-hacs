@@ -394,7 +394,9 @@ class WeatherWidget(Widget):
 
     Smaller cells shed bands from the bottom up: the strip drops below
     130px, the hero stacks under the icon below 170px wide, and a 3x3
-    tile is icon + temperature only.
+    tile is icon + temperature only. Without a strip (switched off, or
+    one that would only repeat today) today's high/low ride under the
+    hero wherever the cell has the room.
     """
 
     WIDGET_TYPE: ClassVar[str] = "weather"
@@ -480,10 +482,16 @@ class WeatherWidget(Widget):
         Each column needs roughly 42px to keep ``DAY`` and a two-digit
         temperature legible, so wide cells show every requested day and
         narrower ones truncate rather than crush the columns together.
+
+        A strip of today alone is no forecast: it repeats the condition
+        glyph the hero already shows and spends the hero's room on it.
+        Without it, today's high/low ride in the chips instead.
         """
         if not self.show_forecast:
             return []
         items = self._visible_forecast(forecast)
+        if len(items) == 1 and not self.forecast_start_tomorrow:
+            return []
         if ctx.height < _STRIP_MIN_H:
             # Short cells have no room for day names or lows, but a
             # tomorrow-and-after glance still beats a lone temperature —
