@@ -11,6 +11,8 @@ Covers:
   options in sync
 - Palette invariants: true-black watchos, text hierarchy contrast,
   every theme ships an ``info`` role, valid accent cycling
+- Level accents: which (theme, slot) default gauge/progress fills skip
+  an accent that looks like the theme's error colour, pinned
 - CSS field consistency: backdrop always defined, no leftover Python
   format placeholders, only embedded font families, var() references
   resolve against the emitted variables
@@ -36,6 +38,7 @@ import pytest
 from custom_components.geekmagic import const
 from custom_components.geekmagic.htmldoc import (
     FLUID_KIT_CSS,
+    CellContext,
     build_cell_document,
     css_rgb,
     theme_css_variables,
@@ -193,6 +196,90 @@ class TestThemePalette:
             assert len(color) == 3 and all(0 <= c <= 255 for c in color)
         for slot in range(9):
             assert theme.get_accent_color(slot) in theme.accent_colors
+
+
+# ---------------------------------------------------------------------------
+# Level accents: default gauge / progress fills skip error look-alikes
+# ---------------------------------------------------------------------------
+
+# Every (theme, slot) whose default level fill differs from its accent,
+# mapped to the accent slot it borrows instead. Changing a palette (or the
+# closeness threshold in theme.py) that moves this map is a design
+# decision: look at the affected fills, then update the map.
+LEVEL_ACCENT_SUBSTITUTES: dict[str, dict[int, int]] = {
+    "aurora": {2: 3},  # pink = its error -> sky
+    "blueprint": {3: 4},  # coral = its error -> pale steel
+    "brutal": {1: 2},  # red = its error -> amber
+    "candy": {0: 1},  # hot pink -> sky
+    "classic": {4: 0},  # rose -> violet
+    "ink": {0: 1},  # vermilion = its error -> ink black
+    "light": {1: 2},  # crimson -> green
+    "soft": {4: 0},  # pink -> blue
+    "standby": {1: 2},  # system pink -> green
+    "sunset": {0: 1},  # coral -> orange
+    "watchos": {1: 2},  # system pink -> green
+}
+
+
+class TestLevelAccent:
+    def test_substitutes_are_pinned(self) -> None:
+        """Exactly the pinned (theme, slot) pairs differ from the accent."""
+        actual: dict[str, dict[int, int]] = {}
+        for name, theme in ALL_THEMES:
+            for slot in range(len(theme.accent_colors)):
+                level = theme.get_level_accent(slot)
+                if level != theme.get_accent_color(slot):
+                    actual.setdefault(name, {})[slot] = theme.accent_colors.index(level)
+        assert actual == LEVEL_ACCENT_SUBSTITUTES
+
+    @pytest.mark.parametrize("theme", THEME_OBJS, ids=THEME_IDS)
+    def test_rotation_cycles_like_the_accent(self, theme: Theme) -> None:
+        """Slots past the rotation wrap exactly as get_accent_color does."""
+        cycle = len(theme.accent_colors)
+        for slot in range(cycle):
+            assert theme.get_level_accent(slot + cycle) == theme.get_level_accent(slot)
+
+    @pytest.mark.parametrize("theme", THEME_OBJS, ids=THEME_IDS)
+    def test_level_accents_are_the_unsubstituted_rotation(self, theme: Theme) -> None:
+        """Multi-progress rows cycle the accents no slot substitutes away."""
+        substituted = LEVEL_ACCENT_SUBSTITUTES.get(theme.name, {})
+        expected = tuple(c for i, c in enumerate(theme.accent_colors) if i not in substituted)
+        assert theme.level_accent_colors == expected
+
+    def test_monochrome_keeps_its_rotation(self) -> None:
+        """Night's ember primary is near its error red, yet stays: on one
+        ramp a fill's hue carries no meaning."""
+        night = get_theme("night")
+        assert night.monochrome
+        assert night.level_accent_colors == night.accent_colors
+        for slot in range(9):
+            assert night.get_level_accent(slot) == night.get_accent_color(slot)
+
+    def test_all_accents_alike_falls_back_to_primary(self) -> None:
+        theme = Theme(
+            name="t",
+            error=(255, 60, 60),
+            primary=(10, 132, 255),
+            accent_colors=((255, 55, 95), (255, 70, 60)),
+        )
+        assert theme.level_accent_colors == ((10, 132, 255),)
+        assert theme.get_level_accent(1) == (10, 132, 255)
+
+    def test_everything_alike_keeps_the_slot_accent(self) -> None:
+        theme = Theme(
+            name="t",
+            error=(255, 60, 60),
+            primary=(255, 70, 60),
+            accent_colors=((255, 55, 95), (255, 70, 60)),
+        )
+        assert theme.level_accent_colors == theme.accent_colors
+        assert theme.get_level_accent(1) == (255, 70, 60)
+
+    def test_cell_context_level_accent(self) -> None:
+        cell = CellContext(width=115, height=115, slot_index=1, theme=THEME_WATCHOS)
+        assert cell.accent() == css_rgb(THEME_WATCHOS.accent_colors[1])
+        assert cell.level_accent() == css_rgb(THEME_WATCHOS.accent_colors[2])
+        assert CellContext(width=115, height=115).level_accent() == "var(--primary)"
 
 
 # ---------------------------------------------------------------------------

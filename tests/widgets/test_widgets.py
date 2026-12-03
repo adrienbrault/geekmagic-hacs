@@ -20,7 +20,7 @@ from PIL import Image
 
 from custom_components.geekmagic.const import COLOR_CYAN
 from custom_components.geekmagic.history import Series
-from custom_components.geekmagic.htmldoc import CellContext, svg_sparkline
+from custom_components.geekmagic.htmldoc import CellContext, css_rgb, css_rgba, svg_sparkline
 from custom_components.geekmagic.widgets._gauge import hero_font_resolved_px
 from custom_components.geekmagic.widgets.attribute_list import AttributeListWidget
 from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
@@ -1450,6 +1450,39 @@ class TestGaugeWidget:
         assert decimal == ("num", hero_font_resolved_px(cell, "99.46", "%"))
         assert decimal[1] < whole[1]
 
+    # -- default fill colour ----------------------------------------------
+
+    @pytest.mark.parametrize("style", ["bar", "ring", "arc"])
+    def test_default_fill_skips_an_error_lookalike_accent(self, style):
+        """watchOS slot 1 is system pink, a hair from the theme's error red:
+        an outside temperature filled in it reads as a bad reading. The
+        gauge takes the next accent (green), fill, icon and track alike."""
+        cell = CellContext(width=115, height=115, slot_index=1, theme=DEFAULT_THEME)
+        pink, green = DEFAULT_THEME.accent_colors[1], DEFAULT_THEME.accent_colors[2]
+        entity = make_entity("sensor.outside", "12", {"friendly_name": "Outside"})
+        widget = self._gauge(style=style, icon="mdi:thermometer")
+        fragment = widget.render_html(cell, make_state(entity))
+        assert "{}, {}, {}".format(*pink) not in fragment
+        assert css_rgb(green) in fragment
+        assert css_rgba(green, DEFAULT_THEME.tint_track_opacity) in fragment
+
+    def test_configured_colour_wins_over_the_level_accent(self):
+        """The substitution only replaces the default: a colour the user
+        picked, error-like or not, is theirs."""
+        cell = CellContext(width=115, height=115, slot_index=1, theme=DEFAULT_THEME)
+        pink = DEFAULT_THEME.accent_colors[1]
+        widget = GaugeWidget(
+            WidgetConfig(
+                widget_type="gauge",
+                slot=1,
+                entity_id="sensor.outside",
+                color=pink,
+                options={"style": "arc"},
+            )
+        )
+        entity = make_entity("sensor.outside", "12", {"friendly_name": "Outside"})
+        assert css_rgb(pink) in widget.render_html(cell, make_state(entity))
+
 
 # ============================================================================
 # StatusWidget
@@ -1829,6 +1862,19 @@ class TestProgressWidget:
         assert "STEPS" not in fragment
         assert ">50<" in fragment  # percent hero survives
 
+    def test_default_fill_skips_an_error_lookalike_accent(self):
+        """Like the gauge: watchOS slot 1's pink bar would read as a problem."""
+        cell = CellContext(width=115, height=115, slot_index=1, theme=DEFAULT_THEME)
+        pink, green = DEFAULT_THEME.accent_colors[1], DEFAULT_THEME.accent_colors[2]
+        widget = ProgressWidget(
+            WidgetConfig(widget_type="progress", slot=1, entity_id="sensor.steps")
+        )
+        entity = make_entity("sensor.steps", "40", {"friendly_name": "Steps"})
+        fragment = widget.render_html(cell, make_state(entity))
+        assert "{}, {}, {}".format(*pink) not in fragment
+        assert css_rgb(green) in fragment
+        assert css_rgba(green, DEFAULT_THEME.tint_track_opacity) in fragment
+
 
 # ============================================================================
 # MultiProgressWidget
@@ -1888,6 +1934,28 @@ class TestMultiProgressWidget:
         assert "50%" in fragment  # steps percent
         assert "60%" in fragment  # calories percent
         assert "5000/10000" in fragment  # raw value column (visible at 240px)
+
+    def test_default_row_colours_skip_error_lookalikes(self, ctx):
+        """Rows cycle watchOS's accents without its pink, so no bar reads as
+        a problem and no two neighbouring rows share a colour."""
+        widget = MultiProgressWidget(
+            WidgetConfig(
+                widget_type="multi_progress",
+                slot=0,
+                options={
+                    "items": [
+                        {"entity_id": f"sensor.goal_{i}", "target": 100, "label": f"Goal {i}"}
+                        for i in range(4)
+                    ]
+                },
+            )
+        )
+        entities = {f"sensor.goal_{i}": make_entity(f"sensor.goal_{i}", "50", {}) for i in range(4)}
+        fragment = widget.render_html(ctx, make_state(entities=entities))
+        cyan, pink, green, orange = DEFAULT_THEME.accent_colors
+        fills = re.findall(r"width: 50\.0%; height: 100%; background: (rgb\([^)]*\))", fragment)
+        assert fills == [css_rgb(c) for c in (cyan, green, orange, cyan)]
+        assert "{}, {}, {}".format(*pink) not in fragment
 
 
 # ============================================================================
