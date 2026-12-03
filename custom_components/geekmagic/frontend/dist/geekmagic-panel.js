@@ -2166,6 +2166,7 @@ const oi = {
   gauge: "gauge_bar",
   image: "image",
   media: "media",
+  multi_entity: "multi_entity",
   multi_progress: "multi_progress",
   progress: "progress",
   status: "status",
