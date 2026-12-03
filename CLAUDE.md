@@ -560,7 +560,13 @@ Available CSS variables (resolve to `theme.<role>`):
 
 Also: `var(--bg)`, `var(--surface)`, `var(--surface-variant)`,
 `var(--border)`, `var(--accent-0..N)`, `var(--radius)`. For the
-slot-cycled accent use `ctx.accent()`. Inside **SVG paint attributes**
+slot-cycled accent use `ctx.accent()`. A **level fill** (gauge
+ring/arc/bar, progress bar) with no configured colour uses
+`ctx.level_accent()` instead: the slot's accent unless it looks like
+the theme's error colour (watchOS pink in slot 1), since a fill in it
+reads as "this value is bad". Rows of one widget cycle
+`theme.level_accent_colors`. Which slots substitute is pinned in
+`tests/test_watchos_design_system.py`. Inside **SVG paint attributes**
 `var()` does not resolve — pass concrete colors via
 `css_rgb(ctx.theme.success)` etc.
 

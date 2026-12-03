@@ -118,13 +118,17 @@ def test_missing_entity_shows_the_placeholder(cell):
 )
 def test_forecast_day_without_a_glyph_is_muted_not_sunny(day, cell):
     """Columns, rows and the mini strip all share the no-data fallback."""
-    forecast = [{"datetime": "2025-12-29T00:00:00+00:00", "temperature": 20, "templow": 10, **day}]
+    # Two days: a strip of today alone gives way to the hi/lo chips.
+    forecast = [
+        {"datetime": "2025-12-29T00:00:00+00:00", "condition": "rainy", "temperature": 20},
+        {"datetime": "2025-12-30T00:00:00+00:00", "temperature": 20, "templow": 10, **day},
+    ]
     state = WidgetState(entity=_entity("rainy", temperature=18), forecast=forecast)
     fragment = _widget().render_html(_ctx(cell), state)
 
     icons = _icons(fragment)
     assert SUN not in fragment
-    # The hero (rainy) first, then the one forecast day.
+    # The hero (rainy) first, then today, then the day under test.
     assert icons[-1] == ("var(--muted)", NO_DATA)
 
 

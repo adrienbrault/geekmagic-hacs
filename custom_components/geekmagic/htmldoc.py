@@ -618,3 +618,14 @@ class CellContext:
         if self.theme is None:
             return "var(--primary)"
         return css_rgb(self.theme.get_accent_color(self.slot_index))
+
+    def level_accent(self) -> str:
+        """CSS color for a level fill in this slot (gauge, progress bar).
+
+        The slot's accent unless it looks like the theme's error colour,
+        which on a fill reads as "this value is bad" (see
+        ``Theme.get_level_accent``).
+        """
+        if self.theme is None:
+            return "var(--primary)"
+        return css_rgb(self.theme.get_level_accent(self.slot_index))

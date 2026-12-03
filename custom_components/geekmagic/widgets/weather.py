@@ -12,11 +12,13 @@ from ._cardfit import (
     caption_visible,
     cell_box,
     chip_band_px,
+    chip_px,
     fit_caption_sized,
     fit_hero,
     hero_block,
     label_px,
 )
+from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
 from .helpers import parse_datetime
 
@@ -162,11 +164,30 @@ _SOLO_ICON_SHARE = 0.42
 _SOLO_ICON_MAX_PX = 132.0
 _SOLO_STACK_RATIO = 0.8
 
+# The icon + value pair's three arrangements: stacked and sized from the
+# free height (nothing under it), icon beside the value, icon above it.
+_SOLO = "solo"
+_ROW = "row"
+_STACK = "stack"
+# Between the width cliffs above, the pair takes whichever arrangement
+# sets this reading larger. A fixed two-digit reading, never the live
+# value: the choice is geometric, so every cell of a grid takes the same
+# shape. A quadrant with chips or a mini strip under the pair has a short,
+# wide band — stacked, the icon and the value split ~55px of height and
+# the value lands near 30px; side by side the value gets the whole band.
+_REF_READING = "88°"
+
 # Today's hi/lo chips. They run narrower than the kit's 130px so 2x2
 # tiles carry the pair; below _CHIP_ARROWS_MIN_W the ↑/↓ glyphs cost
 # more width than they add meaning and the pair reads "26° / 14°".
 _CHIPS_MIN_H = 70
 _CHIP_ARROWS_MIN_W = 150
+# Narrower than _COMPACT_MIN_W the pair stacks under the hero, which
+# needs the height of a cell that keeps its caption: a 73px 3x3 tile
+# would halve its value to fit a 10px line under it.
+_NARROW_CHIPS_MIN_H = 100
+# The pill's horizontal padding, 0.85em each side (.chip in _card.py).
+_CHIP_PAD_EM = 1.7
 
 # Humidity rides along in the caption only while the pair still renders
 # at nearly the kit's label size.
@@ -279,6 +300,62 @@ def _condition_label(condition: str) -> str:
     return condition.replace("-", " ").title()
 
 
+def _pair_geometry(
+    ctx: CellContext, avail_w: float, avail_h: float, arrangement: str
+) -> tuple[float, float, float]:
+    """``(icon_px, value_w, value_h)`` of the icon + value pair in a band."""
+    if arrangement == _SOLO:
+        icon_px = min(avail_h * _SOLO_ICON_SHARE, avail_w * 0.55, _SOLO_ICON_MAX_PX)
+    else:
+        icon_px = max(_ICON_MIN_PX, min(_ICON_VMIN * min(ctx.width, ctx.height), _ICON_MAX_PX))
+        icon_px = min(icon_px, avail_h * (0.95 if arrangement == _ROW else _STACK_ICON_SHARE))
+    icon_px = max(_ICON_MIN_PX, icon_px)
+    if arrangement == _ROW:
+        return icon_px, avail_w - icon_px * 1.15, avail_h
+    return icon_px, avail_w, max(20.0, avail_h - icon_px)
+
+
+def _ref_value_px(ctx: CellContext, avail_w: float, avail_h: float, arrangement: str) -> float:
+    """Size ``_REF_READING`` would set at in ``arrangement``."""
+    _, value_w, value_h = _pair_geometry(ctx, avail_w, avail_h, arrangement)
+    return fit_hero(_REF_READING, ctx, max(24.0, value_w) * _FIT_SLACK, value_h).px
+
+
+def _pair_arrangement(ctx: CellContext, avail_w: float, avail_h: float, *, solo: bool) -> str:
+    """How the icon + value pair sits in its ``avail_w`` x ``avail_h`` band."""
+    # Squarish cells with nothing underneath stack: side by side the
+    # pair is width-bound, saturating the cell at a third of its
+    # height. Short cells do the opposite for the same reason.
+    if solo and avail_h >= avail_w * _SOLO_STACK_RATIO:
+        return _SOLO
+    if ctx.width >= _SIDE_BY_SIDE_MIN_W or (
+        ctx.width >= _COMPACT_MIN_W and ctx.height < _STACK_MIN_H
+    ):
+        return _ROW
+    if ctx.width >= _COMPACT_MIN_W and _ref_value_px(ctx, avail_w, avail_h, _ROW) > _ref_value_px(
+        ctx, avail_w, avail_h, _STACK
+    ):
+        return _ROW
+    return _STACK
+
+
+def _fitted_pair(ctx: CellContext, temps: list[str]) -> str | None:
+    """Today's ``"26° / 14°"`` as one chip's text, or None when it can't fit.
+
+    Blitz clips neither the pill nor its text, so a pair wider than the
+    cell would run past its edge: it tightens to ``"26°/14°"`` first, and
+    a cell that can't hold even that drops the chip.
+    """
+    px = chip_px(ctx)
+    room = cell_box(ctx)[0] - _CHIP_PAD_EM * px
+    metrics = metrics_for(ctx.theme)
+    for sep in (" / ", "/"):
+        pair = sep.join(temps)
+        if metrics.width(pair, px, "bold") <= room:
+            return pair
+    return None
+
+
 def _tinted_chip(text: str, icon: str, icon_color: str) -> str:
     """A chip whose icon carries a semantic tint while the text stays neutral.
 
@@ -368,8 +445,10 @@ class WeatherWidget(Widget):
       strip   = equal-width day columns, each DAY / icon / hi over lo
 
     Smaller cells shed bands from the bottom up: the strip drops below
-    130px, the hero stacks under the icon below 170px wide, and a 3x3
-    tile is icon + temperature only.
+    130px, the icon moves above the value when the band is too narrow to
+    share, and a 3x3 tile is icon + temperature only. Without a strip
+    (switched off, or one that would only repeat today) today's high/low
+    ride under the hero wherever the cell has the room.
     """
 
     WIDGET_TYPE: ClassVar[str] = "weather"
@@ -417,6 +496,16 @@ class WeatherWidget(Widget):
         self.show_humidity = config.options.get("show_humidity", True)
         self.show_high_low = config.options.get("show_high_low", True)
 
+    @property
+    def needs_forecast(self) -> bool:
+        """Whether the cell reads the daily forecast.
+
+        The strip does, and so does today's high/low: a weather entity
+        carries no high/low attribute, so the pair comes from the
+        forecast's first day even with the strip switched off.
+        """
+        return bool(self.show_forecast or self.show_high_low)
+
     # ------------------------------------------------------------------
     # Data helpers
     # ------------------------------------------------------------------
@@ -445,10 +534,16 @@ class WeatherWidget(Widget):
         Each column needs roughly 42px to keep ``DAY`` and a two-digit
         temperature legible, so wide cells show every requested day and
         narrower ones truncate rather than crush the columns together.
+
+        A strip of today alone is no forecast: it repeats the condition
+        glyph the hero already shows and spends the hero's room on it.
+        Without it, today's high/low ride in the chips instead.
         """
         if not self.show_forecast:
             return []
         items = self._visible_forecast(forecast)
+        if len(items) == 1 and not self.forecast_start_tomorrow:
+            return []
         if ctx.height < _STRIP_MIN_H:
             # Short cells have no room for day names or lows, but a
             # tomorrow-and-after glance still beats a lone temperature —
@@ -656,18 +751,24 @@ class WeatherWidget(Widget):
 
         The band runs down to _COMPACT_MIN_W x 70 rather than 130x130: a
         2x2 tile has the room, and a hero floating over an empty half
-        cell is the worse trade. Under _CHIP_ARROWS_MIN_W the ↑/↓ glyphs
-        and the second pill cost more width than they earn, so the pair
-        collapses into one arrowless "26° / 14°" chip.
+        cell is the worse trade. Narrower cells carry it once they are
+        tall enough to stack caption, icon, value and chip (a 2x3 tile, a
+        split column); a 3x3 tile is not, and stays icon + value. Under
+        _CHIP_ARROWS_MIN_W the ↑/↓ glyphs and the second pill cost more
+        width than they earn, so the pair collapses into one arrowless
+        "26° / 14°" chip, measured so it never runs past the cell.
         """
-        if not self.show_high_low or ctx.width < _COMPACT_MIN_W or ctx.height < _CHIPS_MIN_H:
+        if not self.show_high_low or ctx.height < _CHIPS_MIN_H:
+            return []
+        if ctx.width < _COMPACT_MIN_W and ctx.height < _NARROW_CHIPS_MIN_H:
             return []
         high, low = self._today_high_low(forecast)
         if high is None and low is None:
             return []
         if ctx.width < _CHIP_ARROWS_MIN_W:
-            pair = " / ".join(f"{_fmt_num(t)}°" for t in (high, low) if t is not None)
-            return [f'<span class="chip">{escape(pair)}</span>']
+            temps = [f"{_fmt_num(t)}°" for t in (high, low) if t is not None]
+            pair = _fitted_pair(ctx, temps)
+            return [f'<span class="chip">{escape(pair)}</span>'] if pair else []
         chips: list[str] = []
         if high is not None:
             chips.append(_tinted_chip(f"{_fmt_num(high)}°", "arrow-up-thin", "var(--warning)"))
@@ -723,31 +824,19 @@ class WeatherWidget(Widget):
 
         Wide cells set the icon beside the value so both read at poster
         size; narrow ones stack it above, where the value keeps the full
-        cell width to itself. ``solo`` means nothing follows the pair —
-        then the cell's height is theirs to spend.
+        cell width to itself; in between, the pair takes whichever sets
+        the value larger (``_pair_arrangement``). ``solo`` means nothing
+        follows the pair — then the cell's height is theirs to spend.
 
         The icon size is always resolved here rather than by .wx-icon's
         clamp: the clamp knows the cell but not what shares it, so it
         claims a band the strip below it needs.
         """
         icon, tint = condition_icon
-        # Squarish cells with nothing underneath stack: side by side the
-        # pair is width-bound, saturating the cell at a third of its
-        # height. Short cells do the opposite for the same reason.
-        solo_stack = solo and avail_h >= avail_w * _SOLO_STACK_RATIO
-        side_by_side = not solo_stack and (
-            ctx.width >= _SIDE_BY_SIDE_MIN_W
-            or (ctx.width >= _COMPACT_MIN_W and ctx.height < _STACK_MIN_H)
-        )
-        if solo_stack:
-            icon_px = min(avail_h * _SOLO_ICON_SHARE, avail_w * 0.55, _SOLO_ICON_MAX_PX)
-        else:
-            icon_px = max(_ICON_MIN_PX, min(_ICON_VMIN * min(ctx.width, ctx.height), _ICON_MAX_PX))
-            icon_px = min(icon_px, avail_h * (0.95 if side_by_side else _STACK_ICON_SHARE))
-        icon_px = max(_ICON_MIN_PX, icon_px)
+        arrangement = _pair_arrangement(ctx, avail_w, avail_h, solo=solo)
+        icon_px, hero_w, hero_h = _pair_geometry(ctx, avail_w, avail_h, arrangement)
         icon_html = mdi_span(icon, "wx-icon", f"color: {tint}; font-size: {icon_px:.1f}px")
-        hero_w = avail_w - icon_px * 1.15 if side_by_side else avail_w
-        hero_h = avail_h if side_by_side else max(20.0, avail_h - icon_px)
+        side_by_side = arrangement == _ROW
 
         # The degree sign stays *inside* the hero rather than becoming a
         # smaller .t-unit: a bare "°" is a ring that occupies only the top

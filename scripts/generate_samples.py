@@ -2987,6 +2987,9 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                 | StatusWidget
             )
 
+            # Gauges and progress bars keep the default fill a user gets: the
+            # theme's level accent, which skips accents that look like its
+            # error colour (Theme.get_level_accent).
             if widget_type == "gauge":
                 widget = GaugeWidget(
                     WidgetConfig(
@@ -2994,7 +2997,6 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                         slot=i,
                         entity_id=entity_id,
                         label=label,
-                        color=color,
                         options=options,
                     )
                 )
@@ -3029,7 +3031,6 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                         slot=i,
                         entity_id=entity_id,
                         label=label,
-                        color=color,
                         options=options,
                     )
                 )
