@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import llm
 
+from .ai import API_PROMPT, core_has_home_assistant_api, make_tools
 from .const import DOMAIN
-from .llm_api import API_PROMPT, core_has_home_assistant_api, make_tools
 
 try:
     from homeassistant.components.llm import LLMTools  # ty: ignore[import-not-found]

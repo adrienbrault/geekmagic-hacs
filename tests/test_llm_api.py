@@ -29,18 +29,17 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from custom_components.geekmagic.const import DOMAIN, LAYOUT_SLOT_COUNTS
-from custom_components.geekmagic.engine import get_engine
-from custom_components.geekmagic.llm_api import (
+from custom_components.geekmagic.ai import (
     API_PROMPT,
-    DATA_RENDERS,
-    _animation_report,
-    _Rendered,
-    _showing_note,
     async_setup_render_view,
     core_has_home_assistant_api,
     make_tools,
 )
+from custom_components.geekmagic.ai.render import DATA_RENDERS, Rendered
+from custom_components.geekmagic.ai.report import _animation_report
+from custom_components.geekmagic.ai.tools.displays import _showing_note
+from custom_components.geekmagic.const import DOMAIN, LAYOUT_SLOT_COUNTS
+from custom_components.geekmagic.engine import get_engine
 from custom_components.geekmagic.store import GeekMagicStore
 from custom_components.geekmagic.widgets import WIDGET_TYPE_SCHEMAS
 from custom_components.geekmagic.widgets.clock import ClockWidget
@@ -1154,7 +1153,7 @@ async def test_animated_view_reports_its_loop(api: Agent, store: GeekMagicStore)
 
 
 async def test_animation_report_flags_an_oversized_gif(hass: HomeAssistant) -> None:
-    rendered = _Rendered(b"png", {}, True, 2.0, 10, 20, gif=b"x" * (500 * 1024), sheet=b"png")
+    rendered = Rendered(b"png", {}, True, 2.0, 10, 20, gif=b"x" * (500 * 1024), sheet=b"png")
     MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": ["v"]}).add_to_hass(
         hass
     )
@@ -1172,7 +1171,7 @@ async def test_animation_report_flags_an_oversized_gif(hass: HomeAssistant) -> N
     assert report["problem"].startswith(
         "the GIF is 500 KB, over the display's 400 KB upload: it shows the first frame"
     )
-    failed = _animation_report(hass, _Rendered(b"png", {}, True, 2.0, 10, 20))
+    failed = _animation_report(hass, Rendered(b"png", {}, True, 2.0, 10, 20))
     assert failed["problem"] == "a frame failed to render: displays get the still"
 
 

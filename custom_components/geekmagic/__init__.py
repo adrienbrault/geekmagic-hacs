@@ -122,7 +122,7 @@ async def _async_setup_render_view(hass: HomeAssistant) -> None:
     must keep working there; those cores have no AI tools anyway.
     """
     try:
-        module = await async_import_module(hass, f"{__package__}.llm_api")
+        module = await async_import_module(hass, f"{__package__}.ai")
     except ImportError as err:
         _LOGGER.debug("GeekMagic AI tools unavailable on this Home Assistant: %s", err)
         return
