@@ -206,17 +206,16 @@ class TestThemePalette:
 # mapped to the accent slot it borrows instead. Changing a palette (or the
 # closeness threshold in theme.py) that moves this map is a design
 # decision: look at the affected fills, then update the map.
+# Sunset's coral, candy's hot pink and ink's vermilion are near their error
+# colours too, but each is its theme's primary: its identity, kept.
 LEVEL_ACCENT_SUBSTITUTES: dict[str, dict[int, int]] = {
     "aurora": {2: 3},  # pink = its error -> sky
     "blueprint": {3: 4},  # coral = its error -> pale steel
     "brutal": {1: 2},  # red = its error -> amber
-    "candy": {0: 1},  # hot pink -> sky
     "classic": {4: 0},  # rose -> violet
-    "ink": {0: 1},  # vermilion = its error -> ink black
     "light": {1: 2},  # crimson -> green
     "soft": {4: 0},  # pink -> blue
     "standby": {1: 2},  # system pink -> green
-    "sunset": {0: 1},  # coral -> orange
     "watchos": {1: 2},  # system pink -> green
 }
 
@@ -265,14 +264,16 @@ class TestLevelAccent:
         assert theme.level_accent_colors == ((10, 132, 255),)
         assert theme.get_level_accent(1) == (10, 132, 255)
 
-    def test_everything_alike_keeps_the_slot_accent(self) -> None:
+    def test_the_primary_is_never_swapped_out(self) -> None:
+        """A red primary is the theme's identity (ink's vermilion), not an alarm."""
         theme = Theme(
             name="t",
             error=(255, 60, 60),
             primary=(255, 70, 60),
             accent_colors=((255, 55, 95), (255, 70, 60)),
         )
-        assert theme.level_accent_colors == theme.accent_colors
+        assert theme.level_accent_colors == ((255, 70, 60),)
+        assert theme.get_level_accent(0) == (255, 70, 60)
         assert theme.get_level_accent(1) == (255, 70, 60)
 
     def test_cell_context_level_accent(self) -> None:

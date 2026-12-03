@@ -50,7 +50,10 @@ FontWeight = Literal["light", "regular"]
 # its slot's accent. When that accent looks like the theme's error colour,
 # the fill says "this value is bad" while nothing is wrong (watchOS pink,
 # slot 1 of the default rotation, is a hair from system red), so
-# ``Theme.get_level_accent`` skips such accents.
+# ``Theme.get_level_accent`` skips such accents. Never the theme's own
+# primary, though: that is its identity, which everything uncoloured
+# already wears (sunset's coral, candy's hot pink, ink's vermilion), so
+# on that theme it reads as the theme, not as an alarm.
 #
 # Closeness is the "redmean" weighted RGB distance, a cheap approximation of
 # perceived difference that counts green, the channel the eye resolves best,
@@ -242,18 +245,18 @@ class Theme:
         """The accents a level fill (gauge, progress bar) may default to.
 
         The rotation minus the colours that look like the theme's error,
-        which on a fill read as "this value is bad". Never empty: with
-        every accent too close it is ``primary``, or if that is close too,
-        the plain rotation. Monochrome themes keep the plain rotation:
-        their whole palette is one ramp, error included, so a fill's hue
-        says nothing.
+        which on a fill read as "this value is bad", except the theme's
+        own primary (its identity, not an alarm). Never empty: with every
+        accent too close it is ``primary``. Monochrome themes keep the
+        plain rotation: their whole palette is one ramp, error included,
+        so a fill's hue says nothing.
         """
         if self.monochrome:
             return self.accent_colors
-        kept = tuple(c for c in self.accent_colors if not self._looks_like_error(c))
-        if kept:
-            return kept
-        return self.accent_colors if self._looks_like_error(self.primary) else (self.primary,)
+        kept = tuple(
+            c for c in self.accent_colors if c == self.primary or not self._looks_like_error(c)
+        )
+        return kept or (self.primary,)
 
     def get_level_accent(self, index: int) -> Color:
         """Default colour of a level fill in slot ``index``.
