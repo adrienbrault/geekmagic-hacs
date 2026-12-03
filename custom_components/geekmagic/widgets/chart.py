@@ -12,6 +12,7 @@ import contextlib
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
+from ..history import Series, series_range
 from ..htmldoc import css_rgb, svg_sparkline
 from ._cardfit import fit_caption_sized
 from ._textfit import TextMetrics, metrics_for
@@ -22,12 +23,19 @@ if TYPE_CHECKING:
     from .state import WidgetState
 
 
+# The range strip names the span the line covers instead of the chart's
+# period when the history starts this far inside it (an entity added this
+# morning): the line is stretched over the full width either way, and
+# "24h" under seven hours of data would misread the time axis.
+SHORT_SPAN_RATIO = 0.9
+
+
 def _format_period(hours: float) -> str:
     """Format a chart period as a compact label (e.g. "24h", "15m")."""
     if hours <= 0:
         return ""
     if hours < 1:
-        return f"{round(hours * 60)}m"
+        return f"{max(1, round(hours * 60))}m"
     return f"{round(hours)}h"
 
 
@@ -429,6 +437,17 @@ class ChartWidget(Widget):
 
         return value_header(caption=caption, value_html=value_html, value_width=value_w, m=m, tm=tm)
 
+    def _strip_hours(self, data: list[float]) -> float:
+        """The span the range strip names, in hours.
+
+        The chart's period, or the span the history really covers when it
+        starts well inside the period (``SHORT_SPAN_RATIO``). Only a
+        ``Series`` knows its span; other data (samples, tests) is taken to
+        cover the whole period.
+        """
+        span = data.hours if isinstance(data, Series) else 0.0
+        return span if 0 < span < SHORT_SPAN_RATIO * self.hours else self.hours
+
     def _footer(
         self,
         data: list[float],
@@ -442,13 +461,18 @@ class ChartWidget(Widget):
         a step larger in the secondary tone, and the period sits centered
         as a quiet tag. Both the tag and the letters drop out (in that
         order) when the numbers alone need the width.
+
+        The bounds are the series' true extremes, so a spike the averaged
+        line flattens still reads as ``H``; the period is the span the line
+        covers when that is clearly shorter (``_strip_hours``).
         """
         if not enabled:
             return "", 0.0
-        lo_text, hi_text = _range_text(min(data)), _range_text(max(data))
+        low, high = series_range(data)
+        lo_text, hi_text = _range_text(low), _range_text(high)
         num_w = tm.width(lo_text, m.detail_px, "bold") + tm.width(hi_text, m.detail_px, "bold")
         letter_w = 2.0 * (tm.width("L", m.label_px, "bold", tm.label_tracking) + m.detail_px * 0.42)
-        period = _format_period(self.hours)
+        period = _format_period(self._strip_hours(data))
         period_w = tm.width(period, m.label_px, "bold", tm.label_tracking) + 12.0
 
         show_letters = num_w + letter_w + 12.0 <= m.inner_w
