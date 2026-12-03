@@ -228,7 +228,8 @@ class HtmlWidget(Widget):
       ``picture('camera.x')`` — the data the Weather, Chart and Camera /
       Media widgets draw, fetched ahead for literal arguments
     - ``ring()``, ``arc()``, ``bar()``, ``sparkline()``, ``icon()``,
-      ``color()`` — the built-ins' drawing helpers (``_htmlkit``)
+      ``color()`` — the built-ins' drawing helpers, and ``fit()``, text
+      sized to fit like the built-ins' values (``_htmlkit``)
 
     Theme colours are available in CSS as ``var(--text-primary)``,
     ``var(--primary)``, ``var(--success)``, etc., and the fluid kit
