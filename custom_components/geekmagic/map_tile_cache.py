@@ -46,8 +46,9 @@ DEFAULT_LIFETIME = 7 * 24 * 3600
 # Never revalidate a tile more often than this, whatever the headers say
 # (a basemap that expires on every refresh would be fetched every refresh)
 MIN_LIFETIME = 3600
-# Disk the cache may use: a place's basemap is at most 9 tiles of 5-40 KB,
-# so this holds well over a hundred places
+# Disk the cache may use: a place's basemap is at most 9 tiles, of 5-45 KB
+# (Streets, Satellite) or up to 95 KB (Dark's PNGs), so this holds about
+# ten places of the heaviest map, beyond the eight radar_source keeps
 MAX_BYTES = 8 * 1024 * 1024
 
 # (map style, zoom, column, row) of a tile

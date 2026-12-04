@@ -55,13 +55,21 @@ DEFAULT_ZOOM = "Close"
 # History choice -> seconds of radar replayed before the newest frame
 HISTORIES: dict[str, int] = {"30 min": 1800, "1 hour": 3600, "2 hours": 7200}
 DEFAULT_HISTORY = "2 hours"
-# Keys of radar_source.SOURCES (not imported: this module is HA-free)
+# Keys of radar_source.SOURCES / MAP_STYLES (not imported: this module is HA-free)
 SOURCES: dict[str, str] = {"librewxr": "librewxr", "rainviewer": "rainviewer"}
 DEFAULT_SOURCE = "LibreWXR"
 SOURCE_LABELS = {"librewxr": "LibreWXR", "rainviewer": "RainViewer"}
-# OpenStreetMap's tile policy asks for "© OpenStreetMap contributors"; the
-# no-break space keeps "©" with the name when the credit wraps
-MAP_CREDIT = "©\u00a0OpenStreetMap contributors"
+MAP_STYLES: dict[str, str] = {"streets": "streets", "dark": "dark", "satellite": "satellite"}
+DEFAULT_STYLE = "Streets"
+# The credit each map asks for: OpenStreetMap's tile policy, "©
+# OpenStreetMap contributors" (the no-break space keeps "©" with the name
+# when the credit wraps); NASA GIBS, that GIBS be acknowledged and NASA
+# named as the source
+MAP_CREDITS = {
+    "streets": "©\u00a0OpenStreetMap contributors",
+    "dark": "NASA GIBS",
+    "satellite": "NASA GIBS",
+}
 # Ticks the newest frame holds at the start of a smooth loop
 _SMOOTH_HOLD_TICKS = 10
 DEFAULT_FORECAST_ATTRIBUTE = "1_hour_forecast"
@@ -193,6 +201,13 @@ class RadarWidget(Widget):
                 "default": DEFAULT_SOURCE,
             },
             {
+                "key": "map_style",
+                "type": "select",
+                "label": "Map",
+                "options": ["Streets", "Dark", "Satellite"],
+                "default": DEFAULT_STYLE,
+            },
+            {
                 "key": "zoom",
                 "type": "select",
                 "label": "Zoom",
@@ -253,6 +268,7 @@ class RadarWidget(Widget):
         super().__init__(config)
         options = config.options
         self.source = _choice(options.get("source"), SOURCES, DEFAULT_SOURCE)
+        self.map_style = _choice(options.get("map_style"), MAP_STYLES, DEFAULT_STYLE)
         self.zoom = _choice(options.get("zoom"), ZOOMS, DEFAULT_ZOOM)
         self.history_seconds = _choice(options.get("history"), HISTORIES, DEFAULT_HISTORY)
         self.frame_count = self.history_seconds // FRAME_STEP_SECONDS + 1
@@ -423,7 +439,7 @@ class RadarWidget(Widget):
         if short >= 100:
             names = [SOURCE_LABELS[self.source]]
             if cell.base_uri:
-                names.append(MAP_CREDIT)
+                names.append(MAP_CREDITS[self.map_style])
             bottom = bar_bottom + bar_h + 3 * s if timeline else inset
             font = max(7.0, round(7.5 * s, 1))
             lines = credit_lines(names, width - 2 * inset - 2 * 0.35 * font, font, ctx.theme)

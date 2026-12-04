@@ -1,7 +1,7 @@
 """Rain radar geometry, frame selection and per-cell images (HA-free).
 
 The Rain Radar widget shows radar frames (LibreWXR or RainViewer) over a
-basemap (OpenStreetMap).
+basemap (OpenStreetMap, or NASA GIBS imagery).
 ``radar_source`` fetches the bytes in Home Assistant; everything that
 works on them lives here, so tools and tests run it without Home
 Assistant (no ``homeassistant`` or ``aiohttp`` import):

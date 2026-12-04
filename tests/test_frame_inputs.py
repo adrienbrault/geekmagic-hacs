@@ -8,6 +8,7 @@ from datetime import timedelta
 from io import BytesIO
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.components.camera import Image as CameraImage
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.util import dt as dt_util
@@ -316,3 +317,25 @@ async def test_still_radar_fetches_only_the_newest_frame(hass, aioclient_mock):
     assert states[0].radar is not None
     assert len(states[0].radar.frames) == 1
     assert len(_tile_urls(aioclient_mock)) == 1
+
+
+@pytest.mark.parametrize(
+    ("map_style", "host"),
+    [("Dark", "gibs.earthdata.nasa.gov"), ("Streets", "tile.openstreetmap.org")],
+)
+async def test_radar_map_comes_from_the_widget_s_map_style(hass, aioclient_mock, map_style, host):
+    hass.config.latitude, hass.config.longitude = 50.0, 8.0
+    _serve_radar(aioclient_mock)
+    basemap = BytesIO()
+    Image.new("RGB", (256, 256), (40, 40, 40)).save(basemap, format="PNG")
+    aioclient_mock.get(
+        re.compile(r"^https://gibs\.earthdata\.nasa\.gov/"), content=basemap.getvalue()
+    )
+    widget = {"type": "radar", "options": {"map_style": map_style}}
+    states = await _states(hass, {"layout": "fullscreen", "widgets": [widget]})
+    assert states[0].radar is not None
+    assert states[0].radar.base_uri is not None
+    map_hosts = {
+        c[1].host for c in aioclient_mock.mock_calls if not RADAR_TILE_RE.match(str(c[1]))
+    } - {"api.librewxr.net"}
+    assert map_hosts == {host}
