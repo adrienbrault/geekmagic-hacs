@@ -16,16 +16,15 @@ preview) showing one location fetch it once.
   raw bytes, and dropped when its path leaves the index. They are
   requested at the location rounded to 0.1° (the exact home location
   never leaves Home Assistant); the crop is shifted so home stays centred.
-- The basemap (a ``MAP_STYLES`` entry: Esri's dark gray canvas or world
-  imagery, or OpenStreetMap; a base under the radar and, for some,
-  place names over it) is stitched once per location, zoom and style, in
-  the executor, and kept in memory; a failure is retried after
-  ``BASEMAP_RETRY``. Map servers only ever see tile indices.
-- OpenStreetMap tiles (``MapStyle.persist``) are also kept on disk, under
-  ``.storage/geekmagic.map_tiles`` (``map_tile_cache``), for as long as
-  their caching headers allow, and revalidated with conditional requests
-  once expired: a restart does not download them again, and the basemap
-  is rebuilt when its tiles expire, as OpenStreetMap's tile policy asks.
+- The basemap (a ``MAP_STYLES`` entry: OpenStreetMap, dimmed under the
+  radar) is stitched once per location, zoom and style, in the executor,
+  and kept in memory; a failure is retried after ``BASEMAP_RETRY``. Map
+  servers only ever see tile indices.
+- Its tiles are also kept on disk, under ``.storage/geekmagic.map_tiles``
+  (``map_tile_cache``), for as long as their caching headers allow, and
+  revalidated with conditional requests once expired: a restart does not
+  download them again, and the basemap is rebuilt when its tiles expire,
+  as OpenStreetMap's tile policy asks.
 - Every request carries the integration's own User-Agent
   (``USER_AGENT``): OpenStreetMap blocks generic library ones, Home
   Assistant's included, and every operator can tell this app's traffic
@@ -99,37 +98,26 @@ SOURCES: dict[str, RadarSource] = {
 }
 DEFAULT_SOURCE = "librewxr"
 
-_ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/{service}/MapServer/tile/{{z}}/{{y}}/{{x}}"
-_DARK_LABELS = _ESRI.format(service="Canvas/World_Dark_Gray_Reference")
-
 
 @dataclass(frozen=True)
 class MapStyle:
-    """Basemap layers: a base under the radar, optional place names over it."""
+    """The basemap under the radar: its tiles, kept on disk (``map_tile_cache``)."""
 
     base_url: str
-    labels_url: str | None = None
     # The base is dimmed and desaturated so the radar stays readable
-    brightness: float = 1.0
-    saturation: float = 1.0
-    # Keep the tiles on disk per their caching headers (map_tile_cache)
-    persist: bool = False
+    brightness: float
+    saturation: float
 
 
 MAP_STYLES: dict[str, MapStyle] = {
-    "dark": MapStyle(_ESRI.format(service="Canvas/World_Dark_Gray_Base"), _DARK_LABELS),
-    "satellite": MapStyle(
-        _ESRI.format(service="World_Imagery"), _DARK_LABELS, brightness=0.55, saturation=0.6
-    ),
     # OpenStreetMap's tile policy: https://operations.osmfoundation.org/policies/tiles/
     "streets": MapStyle(
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         brightness=0.45,
         saturation=0.25,
-        persist=True,
     ),
 }
-DEFAULT_STYLE = "dark"
+DEFAULT_STYLE = "streets"
 
 # Largest body accepted (index or tile); real radar tiles are under 110 KB.
 MAX_BODY_BYTES = 512 * 1024
@@ -203,10 +191,9 @@ class _Location:
     last_used: float = 0.0
     max_count: int = 1
     base: Image.Image | None = None
-    labels: Image.Image | None = None
     basemap_retry_at: float = 0.0
-    # Wall clock: a persisted layer's tiles expire then (rebuilt from the
-    # disk cache, revalidating what expired); None when nothing expires
+    # Wall clock: the basemap's tiles expire then (rebuilt from the disk
+    # cache, revalidating what expired); None until it is fetched
     basemap_expires_at: float | None = None
     task: asyncio.Task[None] | None = None
     # Failures of the running refresh log at DEBUG only while every caller
@@ -340,16 +327,14 @@ class RadarCache:
     def _basemap_expired(loc: _Location) -> bool:
         return loc.basemap_expires_at is not None and _wall() >= loc.basemap_expires_at
 
-    def _basemap_due(self, key: _LocationKey, loc: _Location, now: float) -> bool:
-        style = MAP_STYLES[key[1]]
-        missing = loc.base is None or (style.labels_url is not None and loc.labels is None)
-        return (missing or self._basemap_expired(loc)) and now >= loc.basemap_retry_at
+    def _basemap_due(self, loc: _Location, now: float) -> bool:
+        return (loc.base is None or self._basemap_expired(loc)) and now >= loc.basemap_retry_at
 
     def _refresh_due(self, key: _LocationKey, loc: _Location, now: float) -> bool:
         return (
             self._index_due(key[0], now)
             or bool(self._missing_tiles(key, loc.max_count, now))
-            or self._basemap_due(key, loc, now)
+            or self._basemap_due(loc, now)
         )
 
     # --- fetching -----------------------------------------------------------
@@ -363,7 +348,7 @@ class RadarCache:
                 # A path rotated out under us: the index is newer than ours
                 await self._async_refresh_index(source, loc, force=True)
                 await self._async_fetch_tiles(key, loc)
-            if self._basemap_due(key, loc, _monotonic()):
+            if self._basemap_due(loc, _monotonic()):
                 await self._async_fetch_basemap(key, loc)
         except Exception as err:
             self._log_failure("radar", loc.quiet, "Rain radar refresh failed: %s", err)
@@ -509,79 +494,40 @@ class RadarCache:
         await hass.async_add_executor_job(map_tile_cache.write, self.tile_dir, key, tile)
         return tile.data, tile.fresh_until
 
-    async def _async_fetch_layer(
-        self,
-        url: str,
-        zoom: int,
-        cover: list,
-        style: MapStyle | None = None,
-        persist_as: str | None = None,
-    ) -> tuple[Image.Image, float | None]:
-        """A stitched layer, and until when its tiles are fresh (persisted layers only).
+    async def _async_fetch_basemap(self, key: _LocationKey, loc: _Location) -> None:
+        """Stitch the basemap from its tiles, through the disk cache.
 
-        ``persist_as``: the disk cache's name for the layer, or None to
-        download every tile.
+        A rebuilt basemap that looks the same keeps the old image, so the
+        snapshot (and everything drawn from it) stays as it is.
         """
-        fresh_until: float | None = None
-        if persist_as is None:
-            bodies = await asyncio.gather(
-                *(self._async_download(url.format(z=zoom, x=x, y=y)) for x, y, _, _ in cover)
-            )
-        else:
+        _, style_name, lat, lon, radar_zoom = key
+        style = MAP_STYLES[style_name]
+        zoom = radar_zoom + 1  # the radar tiles' pixel grid (radar_tiles)
+        cover = basemap_cover(lat, lon, zoom, REGION_PX, REGION_PX)
+        try:
             results = await asyncio.gather(
                 *(
                     self._async_persisted_tile(
-                        (persist_as, zoom, x, y), url.format(z=zoom, x=x, y=y)
+                        (style_name, zoom, x, y), style.base_url.format(z=zoom, x=x, y=y)
                     )
                     for x, y, _, _ in cover
                 )
             )
-            bodies = [body for body, _ in results]
-            fresh_until = min((until for _, until in results), default=None)
             await self._hass.async_add_executor_job(map_tile_cache.evict, self.tile_dir)
-        tiles = [(left, top, body) for (_, _, left, top), body in zip(cover, bodies, strict=True)]
-        image = await self._hass.async_add_executor_job(_stitch, tiles, style)
-        return image, fresh_until
-
-    async def _async_fetch_basemap(self, key: _LocationKey, loc: _Location) -> None:
-        """Fetch whichever basemap layer is missing or expired; each one is kept as it arrives.
-
-        A rebuilt layer that looks the same keeps the old image, so the
-        snapshot (and everything drawn from it) stays as it is.
-        """
-        _, style_name, lat, lon, zoom = key
-        style = MAP_STYLES[style_name]
-        cover = basemap_cover(lat, lon, zoom + 1, REGION_PX, REGION_PX)
-        failure: BaseException | None = None
-        expired = self._basemap_expired(loc)
-        expiries: list[float] = []
-        layers = [("base", style.base_url, style)]
-        if style.labels_url is not None:
-            layers.append(("labels", style.labels_url, None))
-        for attr, url, effect in layers:
-            current: Image.Image | None = getattr(loc, attr)
-            if current is not None and not expired:
-                continue
-            persist_as = f"{style_name}-{attr}" if style.persist else None
-            try:
-                image, fresh_until = await self._async_fetch_layer(
-                    url, zoom + 1, cover, effect, persist_as
-                )
-            except Exception as err:
-                failure = err
-                continue
-            if current is None or image.tobytes() != current.tobytes():
-                setattr(loc, attr, image)
-            if fresh_until is not None:
-                expiries.append(fresh_until)
-        if expiries:
-            loc.basemap_expires_at = min(expiries)
-        if failure is not None:
+            tiles = [
+                (left, top, body)
+                for (_, _, left, top), (body, _) in zip(cover, results, strict=True)
+            ]
+            image = await self._hass.async_add_executor_job(_stitch, tiles, style)
+        except Exception as err:
             loc.basemap_retry_at = _monotonic() + BASEMAP_RETRY
             self._log_failure(
-                "basemap", loc.quiet, "Failed to fetch the radar basemap: %s", _reason(failure)
+                "basemap", loc.quiet, "Failed to fetch the radar basemap: %s", _reason(err)
             )
             return
+        if loc.base is None or image.tobytes() != loc.base.tobytes():
+            loc.base = image
+        loc.basemap_expires_at = min((until for _, until in results), default=None)
         self._warned.discard("basemap")
         _LOGGER.debug("Stitched the %s radar basemap from %d tiles", style_name, len(cover))
 
@@ -608,18 +554,13 @@ class RadarCache:
         ]
         if not frames or (previous is not None and frames[-1][0] != selected[-1][0]):
             return previous[1] if previous else None
-        built_from = (
-            tuple((stamp, path) for stamp, path, _ in frames),
-            id(loc.base),
-            id(loc.labels),
-        )
+        built_from = (tuple((stamp, path) for stamp, path, _ in frames), id(loc.base))
         if previous is not None and previous[0] == built_from:
             return previous[1]
         snapshot = RadarSnapshot(
             [(stamp, data) for stamp, _, data in frames],
             home_offset(lat, lon, zoom),
             loc.base,
-            loc.labels,
             SOURCES[source].scheme,
         )
         loc.snapshots[count] = (built_from, snapshot)
@@ -660,11 +601,9 @@ class RadarCache:
         _LOGGER.warning(msg + " (further failures are logged at DEBUG)", *args)
 
 
-def _stitch(tiles: list[tuple[int, int, bytes]], style: MapStyle | None) -> Image.Image:
+def _stitch(tiles: list[tuple[int, int, bytes]], style: MapStyle) -> Image.Image:
     """Stitch basemap tiles, dimmed and desaturated as the style asks (blocking)."""
     image = stitch_basemap(tiles)
-    if style is None or (style.brightness == 1.0 and style.saturation == 1.0):
-        return image
     alpha = image.getchannel("A")
     rgb = ImageEnhance.Color(image.convert("RGB")).enhance(style.saturation)
     rgb = ImageEnhance.Brightness(rgb).enhance(style.brightness)

@@ -1,7 +1,7 @@
 """Rain radar geometry, frame selection and per-cell images (HA-free).
 
 The Rain Radar widget shows radar frames (LibreWXR or RainViewer) over a
-basemap (Esri or OpenStreetMap).
+basemap (OpenStreetMap).
 ``radar_source`` fetches the bytes in Home Assistant; everything that
 works on them lives here, so tools and tests run it without Home
 Assistant (no ``homeassistant`` or ``aiohttp`` import):
@@ -385,8 +385,8 @@ class RadarCell:
     """One snapshot cropped to one cell size, ready for the widget's HTML.
 
     ``frames`` are ``(epoch seconds, data URI)`` in the order asked for
-    (oldest first by default); every image (frames, ``base_uri``,
-    ``labels_uri``) is ``src_size`` source pixels with home at its centre.
+    (oldest first by default); every image (frames, ``base_uri``) is
+    ``src_size`` source pixels with home at its centre.
     ``smooth``: the frames are a smooth animation's moments (one tick
     each). ``fallback``: the same cell in stepped frames, for when the
     smooth loop's GIF is over the upload budget (``view.render_animated``).
@@ -394,7 +394,6 @@ class RadarCell:
 
     frames: tuple[tuple[int, str], ...]
     base_uri: str | None
-    labels_uri: str | None
     src_size: tuple[int, int]
     smooth: bool = False
     fallback: RadarCell | None = None
@@ -414,20 +413,18 @@ class RadarSnapshot:
         frames: Sequence[tuple[int, bytes]],
         offset: tuple[float, float],
         base: Image.Image | None = None,
-        labels: Image.Image | None = None,
         scheme: str = SCHEME_UNIVERSAL_BLUE,
     ) -> None:
         """``frames``: (time, radar tile PNG) oldest first.
 
         ``offset``: home relative to the tiles' centre (``home_offset``).
-        ``base`` / ``labels``: basemap layers, ``REGION_PX`` square and
-        centred on home (``basemap_cover``), or None when not loaded.
+        ``base``: the basemap, ``REGION_PX`` square and centred on home
+        (``basemap_cover``), or None when not loaded.
         ``scheme``: how the tiles encode intensity (``SCHEME_IDS``).
         """
         self.frames: tuple[tuple[int, bytes], ...] = tuple(sorted(frames))
         self.offset = offset
         self.base = base
-        self.labels = labels
         self.scheme = scheme
         self._lock = threading.RLock()
         self._fields: list[tuple[int, Image.Image]] | None = None
@@ -515,18 +512,12 @@ class RadarSnapshot:
                 continue
             crop = _crop_centered(field, FIELD_PX / 2, FIELD_PX / 2, src_w, src_h)
             frames.append((stamp, _png_uri(colorize(crop))))
-        base_uri = labels_uri = None
+        base_uri = None
         if self.base is not None:
             base_uri = _png_uri(
                 _crop_centered(self.base.convert("RGB"), center, center, src_w, src_h)
             )
-        if self.labels is not None:
-            labels_uri = _png_uri(
-                _crop_centered(self.labels.convert("RGBA"), center, center, src_w, src_h)
-            )
-        return RadarCell(
-            frames=tuple(frames), base_uri=base_uri, labels_uri=labels_uri, src_size=(src_w, src_h)
-        )
+        return RadarCell(frames=tuple(frames), base_uri=base_uri, src_size=(src_w, src_h))
 
 
 def stitch_basemap(

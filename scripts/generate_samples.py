@@ -421,7 +421,7 @@ def create_fake_radar(
         field = field.filter(ImageFilter.GaussianBlur(radius=6 if heavy else 9))
         tiles.append((stamp - (frames - 1 - k) * FRAME_STEP_SECONDS, _fake_radar_tile(field)))
 
-    # Dark-gray basemap: sea, coastline, roads, towns (+ labels layer dots)
+    # Dark-gray basemap: sea, coastline, roads, towns
     base = Image.new("RGBA", (REGION_PX, REGION_PX), (40, 42, 46, 255))
     draw = ImageDraw.Draw(base)
     draw.polygon(
@@ -432,12 +432,9 @@ def create_fake_radar(
     draw.line([(0, 210), (90, 170), (180, 150), (272, 100)], fill=road, width=2)
     draw.line([(60, 272), (110, 160), (140, 60), (170, 0)], fill=road, width=2)
     draw.line([(272, 240), (180, 150)], fill=road, width=1)
-    labels = Image.new("RGBA", (REGION_PX, REGION_PX), (0, 0, 0, 0))
-    marks = ImageDraw.Draw(labels)
     for x, y in [(110, 160), (180, 150), (215, 205), (70, 230), (200, 60)]:
         draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=(56, 58, 64, 255))
-        marks.rectangle((x - 1, y - 1, x + 1, y + 1), fill=(190, 190, 190, 255))
-    return RadarSnapshot(tiles, (0.0, 0.0), base, labels)
+    return RadarSnapshot(tiles, (0.0, 0.0), base)
 
 
 def generate_radar_animation(renderer: Renderer, output_dir: Path) -> None:

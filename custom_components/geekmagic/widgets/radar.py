@@ -6,9 +6,9 @@ centred on the location); this module only lays them out. Pure HTML,
 no fetching.
 
 Layers, bottom to top: the basemap, one image per radar frame (only one
-visible at a time), the basemap's place names, a home marker, the frame's
-time in a capsule, a timeline bar (past frames, the "now" line and an
-optional next-hour forecast) and the attribution.
+visible at a time), a home marker, the frame's time in a capsule, a
+timeline bar (past frames, the "now" line and an optional next-hour
+forecast) and the attribution.
 
 Animation: the GIF loop is ``LOOP_SECONDS`` sampled at the shared frame
 grid (``animation.frame_timing``: 28 ticks at 7 fps). The NEWEST frame
@@ -55,19 +55,13 @@ DEFAULT_ZOOM = "Close"
 # History choice -> seconds of radar replayed before the newest frame
 HISTORIES: dict[str, int] = {"30 min": 1800, "1 hour": 3600, "2 hours": 7200}
 DEFAULT_HISTORY = "2 hours"
-# Keys of radar_source.SOURCES / MAP_STYLES (not imported: this module is HA-free)
+# Keys of radar_source.SOURCES (not imported: this module is HA-free)
 SOURCES: dict[str, str] = {"librewxr": "librewxr", "rainviewer": "rainviewer"}
 DEFAULT_SOURCE = "LibreWXR"
 SOURCE_LABELS = {"librewxr": "LibreWXR", "rainviewer": "RainViewer"}
-MAP_STYLES: dict[str, str] = {"dark": "dark", "satellite": "satellite", "streets": "streets"}
-DEFAULT_STYLE = "Dark"
 # OpenStreetMap's tile policy asks for "© OpenStreetMap contributors"; the
 # no-break space keeps "©" with the name when the credit wraps
-MAP_CREDITS = {
-    "dark": "Esri",
-    "satellite": "Esri",
-    "streets": "©\u00a0OpenStreetMap contributors",
-}
+MAP_CREDIT = "©\u00a0OpenStreetMap contributors"
 # Ticks the newest frame holds at the start of a smooth loop
 _SMOOTH_HOLD_TICKS = 10
 DEFAULT_FORECAST_ATTRIBUTE = "1_hour_forecast"
@@ -199,13 +193,6 @@ class RadarWidget(Widget):
                 "default": DEFAULT_SOURCE,
             },
             {
-                "key": "map_style",
-                "type": "select",
-                "label": "Map",
-                "options": ["Dark", "Satellite", "Streets"],
-                "default": DEFAULT_STYLE,
-            },
-            {
                 "key": "zoom",
                 "type": "select",
                 "label": "Zoom",
@@ -266,7 +253,6 @@ class RadarWidget(Widget):
         super().__init__(config)
         options = config.options
         self.source = _choice(options.get("source"), SOURCES, DEFAULT_SOURCE)
-        self.map_style = _choice(options.get("map_style"), MAP_STYLES, DEFAULT_STYLE)
         self.zoom = _choice(options.get("zoom"), ZOOMS, DEFAULT_ZOOM)
         self.history_seconds = _choice(options.get("history"), HISTORIES, DEFAULT_HISTORY)
         self.frame_count = self.history_seconds // FRAME_STEP_SECONDS + 1
@@ -406,8 +392,6 @@ class RadarWidget(Widget):
             f'<img src="{uri}" style="{fill}{anim}">'
             for (_, uri), anim in zip(frames, anims, strict=True)
         )
-        if cell.labels_uri and short >= 130:
-            parts.append(f'<img src="{cell.labels_uri}" style="{fill}">')
 
         marker = max(7.0, round(MARKER_PX * s))
         ring = max(1.5, round(2 * s, 1))
@@ -439,7 +423,7 @@ class RadarWidget(Widget):
         if short >= 100:
             names = [SOURCE_LABELS[self.source]]
             if cell.base_uri:
-                names.append(MAP_CREDITS[self.map_style])
+                names.append(MAP_CREDIT)
             bottom = bar_bottom + bar_h + 3 * s if timeline else inset
             font = max(7.0, round(7.5 * s, 1))
             lines = credit_lines(names, width - 2 * inset - 2 * 0.35 * font, font, ctx.theme)

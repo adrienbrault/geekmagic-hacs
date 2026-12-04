@@ -22,7 +22,7 @@ from custom_components.geekmagic.map_tile_cache import (
 
 NOW = 1_800_000_000.0
 URL = "https://tile.openstreetmap.org/8/133/86.png"
-KEY = ("streets-base", 8, 133, 86)
+KEY = ("streets", 8, 133, 86)
 
 
 def _tile(data: bytes = b"png", url: str = URL, **kwargs) -> CachedTile:
@@ -91,7 +91,7 @@ def test_round_trip(tmp_path):
     tile = _tile(b"\x89PNG-bytes")
     write(tmp_path, KEY, tile)
     assert read(tmp_path, KEY, URL) == tile
-    assert (tmp_path / "streets-base" / "8" / "133" / "86.png").read_bytes() == b"\x89PNG-bytes"
+    assert (tmp_path / "streets" / "8" / "133" / "86.png").read_bytes() == b"\x89PNG-bytes"
 
 
 def test_a_tile_of_another_url_is_a_miss(tmp_path):
@@ -102,7 +102,7 @@ def test_a_tile_of_another_url_is_a_miss(tmp_path):
 @pytest.mark.parametrize("sidecar", ["", "{", "[]", f'{{"url": "{URL}"}}'])
 def test_a_damaged_entry_is_a_miss(tmp_path, sidecar):
     write(tmp_path, KEY, _tile())
-    (tmp_path / "streets-base" / "8" / "133" / "86.json").write_text(sidecar)
+    (tmp_path / "streets" / "8" / "133" / "86.json").write_text(sidecar)
     assert read(tmp_path, KEY, URL) is None
 
 
@@ -126,10 +126,10 @@ def test_fresh_and_stale():
 
 
 def test_evicts_the_least_recently_used(tmp_path):
-    keys = [("streets-base", 8, x, 86) for x in range(4)]
+    keys = [("streets", 8, x, 86) for x in range(4)]
     for age, key in enumerate(keys):
         write(tmp_path, key, _tile(bytes(1000), url=f"u{key[2]}"))
-        image = tmp_path / "streets-base" / "8" / str(key[2]) / "86.png"
+        image = tmp_path / "streets" / "8" / str(key[2]) / "86.png"
         # Used a while ago, oldest first (reading marks a tile used now)
         stamp = time.time() - 1000 + age
         os.utime(image, (stamp, stamp))

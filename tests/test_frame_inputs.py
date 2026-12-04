@@ -229,7 +229,7 @@ def _serve_radar(aioclient_mock) -> None:
     aioclient_mock.get(RADAR_INDEX_URL, json=index)
     aioclient_mock.get(RADAR_TILE_RE, content=buf.getvalue())
     aioclient_mock.get(
-        re.compile(r"^https://server\.arcgisonline\.com/"), content=basemap.getvalue()
+        re.compile(r"^https://tile\.openstreetmap\.org/"), content=basemap.getvalue()
     )
 
 

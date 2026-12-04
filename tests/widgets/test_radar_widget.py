@@ -59,7 +59,6 @@ def test_defaults():
     widget = _widget()
     assert widget.zoom == 7
     assert widget.source == "librewxr"
-    assert widget.map_style == "dark"
     assert widget.history_seconds == 7200
     assert widget.frame_count == 13
     assert widget.smooth
@@ -111,7 +110,6 @@ def test_garbage_options_build():
     assert isinstance(widget, RadarWidget)
     assert widget.zoom == 7
     assert widget.source == "librewxr"
-    assert widget.map_style == "dark"
     assert widget.history_seconds == 7200
     assert widget.frame_count == 13
     assert widget.smooth
@@ -221,9 +219,7 @@ def test_exactly_one_frame_visible_on_every_tick(snapshot, smooth, newest):
 def test_still_shows_only_the_newest_frame(snapshot):
     html = _render(_widget(animate=False), snapshot)
     assert "@keyframes" not in html
-    assert (
-        html.count('style="position:absolute;left:0;top:0;width:100%') == 3
-    )  # base, frame, labels
+    assert html.count('style="position:absolute;left:0;top:0;width:100%') == 2  # base, frame
     assert "08:20" in html
 
 
@@ -248,39 +244,42 @@ def test_stale_label_turns_warning(snapshot):
 @pytest.mark.parametrize(
     ("size", "shown"),
     [
-        # (time capsule, timeline, credit, place names)
-        ((240, 240), (True, True, True, True)),
-        ((228, 150), (True, True, True, True)),
-        ((111, 111), (True, True, True, False)),
-        ((228, 76), (True, False, False, False)),
-        ((72, 72), (False, False, False, False)),
+        # (time capsule, timeline, credit)
+        ((240, 240), (True, True, True)),
+        ((228, 150), (True, True, True)),
+        ((111, 111), (True, True, True)),
+        ((228, 76), (True, False, False)),
+        ((72, 72), (False, False, False)),
     ],
 )
 def test_cell_size_rules(snapshot, size, shown):
-    capsule, timeline, credit, labels = shown
+    capsule, timeline, credit = shown
     html = _render(_widget(), snapshot, *size)
     assert "background:var(--error)" in html  # home marker, always
     assert ("08:20" in html) is capsule
     assert ('background:rgba(0,0,0,0.55)">' in html) is timeline
-    assert ("LibreWXR · Esri" in html) is credit
-    images = html.count("<img")
-    assert images == 1 + 19 + (1 if labels else 0)
+    assert ("OpenStreetMap" in html) is credit
+    # The map, then every frame
+    assert html.count("<img") == 1 + 19
 
 
 @pytest.mark.parametrize(
     ("options", "credit"),
     [
-        ({}, "LibreWXR · Esri"),
-        ({"source": "RainViewer"}, "RainViewer · Esri"),
-        ({"map_style": "Satellite"}, "LibreWXR · Esri"),
-        ({"map_style": "Streets"}, "LibreWXR · ©\u00a0OpenStreetMap contributors"),
+        ({}, "LibreWXR · ©\u00a0OpenStreetMap contributors"),
+        ({"source": "RainViewer"}, "RainViewer · ©\u00a0OpenStreetMap contributors"),
     ],
 )
 def test_attribution_names_the_source_and_map(snapshot, options, credit):
     widget = _widget(**options)
     assert f">{credit}</div>" in _render(widget, snapshot)
     assert widget.source in {"librewxr", "rainviewer"}
-    assert widget.map_style in {"dark", "satellite", "streets"}
+
+
+@pytest.mark.parametrize("map_style", ["Dark", "Satellite", "Streets", "nope"])
+def test_a_leftover_map_style_is_ignored(snapshot, map_style):
+    """The map is OpenStreetMap's, whatever an earlier build of the widget saved."""
+    assert _render(_widget(map_style=map_style), snapshot) == _render(_widget(), snapshot)
 
 
 @pytest.mark.parametrize("theme", ["watchos", "retro"])
@@ -288,7 +287,7 @@ def test_attribution_names_the_source_and_map(snapshot, options, credit):
 def test_the_full_openstreetmap_credit_wraps_into_the_cell(snapshot, theme, size):
     """OpenStreetMap's tile policy: "© OpenStreetMap contributors", on the map."""
     width, height = size
-    widget = _widget(map_style="Streets")
+    widget = _widget()
     cell = _radar_cell(snapshot, (0, 0, width, height), widget)
     ctx = CellContext(width=width, height=height, slot_index=0, theme=get_theme(theme))
     html = widget.render_html(ctx, WidgetState(radar=cell, now=NOW))
@@ -438,7 +437,7 @@ def _light_rain_snapshot(snapshot):
         buf = BytesIO()
         tile.save(buf, format="PNG")
         tiles.append((stamp, buf.getvalue()))
-    return RadarSnapshot(tiles, (0, 0), snapshot.base, snapshot.labels)
+    return RadarSnapshot(tiles, (0, 0), snapshot.base)
 
 
 @pytest.mark.parametrize("theme", ["watchos", "classic"])

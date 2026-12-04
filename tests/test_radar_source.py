@@ -29,6 +29,7 @@ from custom_components.geekmagic.radar_source import (
     RadarCache,
     get_radar_cache,
 )
+from custom_components.geekmagic.radar_tiles import REGION_PX, basemap_cover
 
 INDEX_URL = SOURCES["librewxr"].index_url
 RAINVIEWER_INDEX_URL = SOURCES["rainviewer"].index_url
@@ -37,7 +38,6 @@ LAT, LON = 50.0, 8.0
 HOST = "https://tilecache.example"
 NEWEST = 1_736_937_000
 TILE_RE = re.compile(r"^https://tilecache\.example/")
-ESRI_RE = re.compile(r"^https://server\.arcgisonline\.com/")
 
 
 def _png(size: tuple[int, int], color=(0, 98, 149, 255)) -> bytes:
@@ -98,12 +98,12 @@ def clock():
 
 
 def _serve(
-    aioclient_mock, *, index=None, index_status=200, tile=TILE, tile_status=200, esri_status=200
+    aioclient_mock, *, index=None, index_status=200, tile=TILE, tile_status=200, map_status=200
 ) -> None:
     aioclient_mock.clear_requests()
     aioclient_mock.get(INDEX_URL, json=index or _index(), status=index_status)
     aioclient_mock.get(TILE_RE, content=tile, status=tile_status)
-    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE, status=esri_status)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE, status=map_status)
 
 
 def _calls(aioclient_mock, kind: str) -> list[str]:
@@ -112,7 +112,7 @@ def _calls(aioclient_mock, kind: str) -> list[str]:
         return [u for u in urls if u == INDEX_URL]
     if kind == "tiles":
         return [u for u in urls if TILE_RE.match(u)]
-    return [u for u in urls if ESRI_RE.match(u)]
+    return [u for u in urls if OSM_RE.match(u)]
 
 
 async def _get(hass, count: int = 7, **kwargs):
@@ -128,16 +128,21 @@ async def test_fetches_index_tiles_and_basemap_once(hass, aioclient_mock, clock)
     # Every frame of the last hour (10 minutes apart)
     assert snapshot.times == tuple(NEWEST - 600 * k for k in range(6, -1, -1))
     assert snapshot.base is not None
-    assert snapshot.labels is not None
     assert len(_calls(aioclient_mock, "index")) == 1
     assert len(_calls(aioclient_mock, "tiles")) == 7
-    assert 8 <= len(_calls(aioclient_mock, "esri")) <= 18
+    # The map one level deeper than the radar
+    assert len(_calls(aioclient_mock, "map")) == len(
+        basemap_cover(LAT, LON, 8, REGION_PX, REGION_PX)
+    )
+    assert all(
+        url.startswith("https://tile.openstreetmap.org/8/") for url in _calls(aioclient_mock, "map")
+    )
 
     # A second display (or the preview) of the same place shares everything
     clock.advance(30)
     again = await _get(hass)
     assert again is snapshot
-    assert len(aioclient_mock.mock_calls) == 7 + 1 + len(_calls(aioclient_mock, "esri"))
+    assert len(aioclient_mock.mock_calls) == 7 + 1 + len(_calls(aioclient_mock, "map"))
 
     # A shorter history needs no new tile: it is a subset
     one_hour = await _get(hass, count=4)
@@ -246,7 +251,7 @@ async def test_gone_tile_refetches_the_index_once(hass, aioclient_mock, clock):
     aioclient_mock.get(INDEX_URL, side_effect=index)
     aioclient_mock.get(re.compile(r"^https://tilecache\.example/v2/radar/p\d+/"), status=410)
     aioclient_mock.get(TILE_RE, content=TILE)
-    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
     snapshot = await _get(hass)
     assert snapshot is not None
     assert len(snapshot.frames) == 7
@@ -276,22 +281,22 @@ async def test_oversized_bodies_are_rejected(hass, aioclient_mock, clock):
 
 
 async def test_basemap_failure_still_yields_a_snapshot(hass, aioclient_mock, clock):
-    _serve(aioclient_mock, esri_status=503)
+    _serve(aioclient_mock, map_status=503)
     snapshot = await _get(hass)
     assert snapshot is not None
     assert snapshot.base is None
     assert len(snapshot.frames) == 7
-    esri_calls = len(_calls(aioclient_mock, "esri"))
+    map_calls = len(_calls(aioclient_mock, "map"))
     # Retried after five minutes, not on every frame
     clock.advance(60)
     _serve(aioclient_mock)
     await _get(hass)
-    assert _calls(aioclient_mock, "esri") == []
+    assert _calls(aioclient_mock, "map") == []
     clock.advance(5 * 60)
     with_map = await _get(hass)
     assert with_map is not None
     assert with_map.base is not None
-    assert esri_calls
+    assert map_calls
 
 
 async def test_slow_server_neither_raises_nor_holds_the_frame(hass, aioclient_mock, clock):
@@ -323,13 +328,13 @@ async def test_idle_locations_are_evicted_beyond_the_cap(hass, aioclient_mock, c
     await _get(hass, lat=60.0, lon=2.0)
     assert len(cache._locations) == MAX_LOCATIONS
     # The least recently used idle ones went, with their tiles
-    assert ("librewxr", "dark", 40.0, 2.0, 7) not in cache._locations
-    assert ("librewxr", "dark", 41.0, 2.0, 7) not in cache._locations
+    assert ("librewxr", "streets", 40.0, 2.0, 7) not in cache._locations
+    assert ("librewxr", "streets", 41.0, 2.0, 7) not in cache._locations
     assert all(key[1] not in (40.0, 41.0) for key in cache._tiles)
 
     clock.advance(UNUSED_EVICT_SECONDS + 1)
     await _get(hass, lat=61.0, lon=2.0)
-    assert list(cache._locations) == [("librewxr", "dark", 61.0, 2.0, 7)]
+    assert list(cache._locations) == [("librewxr", "streets", 61.0, 2.0, 7)]
 
 
 async def test_more_live_locations_than_the_cap_do_not_refetch(hass, aioclient_mock, clock):
@@ -367,13 +372,13 @@ async def test_one_refresh_task_per_location(hass, aioclient_mock, clock):
     aioclient_mock.get(INDEX_URL, json=_index())
     aioclient_mock.get(re.compile(r"/512/7/70\.0/2\.0/"), side_effect=hang)
     aioclient_mock.get(TILE_RE, content=TILE)
-    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
     cache = get_radar_cache(hass)
     await cache.async_get(70.0, 2.0, 7, 7, wait=0.05)
     clock.advance(UNUSED_EVICT_SECONDS + 1)
     for i in range(MAX_LOCATIONS + 2):
         await _get(hass, lat=40.0 + i, lon=2.0)
-    assert ("librewxr", "dark", 70.0, 2.0, 7) in cache._locations
+    assert ("librewxr", "streets", 70.0, 2.0, 7) in cache._locations
     await cache.async_get(70.0, 2.0, 7, 7, wait=0.05)
     hung = [u for u in _calls(aioclient_mock, "tiles") if "/70.0/2.0/" in u]
     assert len(hung) == 7
@@ -395,26 +400,6 @@ async def test_a_hung_refresh_does_not_stall_a_cached_location(hass, aioclient_m
     assert await get_radar_cache(hass).async_get(LAT, LON, 7, 7, wait=10) is snapshot
     assert time.monotonic() - start < CACHED_WAIT + 0.5
     assert len(_calls(aioclient_mock, "index")) == 1
-
-
-async def test_failed_labels_keep_the_base_layer(hass, aioclient_mock, clock):
-    aioclient_mock.get(INDEX_URL, json=_index())
-    aioclient_mock.get(TILE_RE, content=TILE)
-    aioclient_mock.get(re.compile(r"World_Dark_Gray_Reference"), status=503)
-    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE)
-    snapshot = await _get(hass)
-    assert snapshot is not None
-    assert snapshot.base is not None
-    assert snapshot.labels is None
-
-    clock.advance(5 * 60 + 1)
-    _serve(aioclient_mock)
-    with_labels = await _get(hass)
-    assert with_labels is not None
-    assert with_labels.labels is not None
-    esri = _calls(aioclient_mock, "esri")
-    assert esri
-    assert all("World_Dark_Gray_Reference" in url for url in esri)
 
 
 async def test_newest_frame_never_steps_back(hass, aioclient_mock, clock):
@@ -470,7 +455,7 @@ def test_one_cache_per_hass(hass):
 async def test_rainviewer_has_its_own_index_and_colour_tiles(hass, aioclient_mock, clock):
     aioclient_mock.get(RAINVIEWER_INDEX_URL, json=_index())
     aioclient_mock.get(TILE_RE, content=TILE)
-    aioclient_mock.get(ESRI_RE, content=BASEMAP_TILE)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
     snapshot = await _get(hass, source="rainviewer")
     assert snapshot is not None
     assert snapshot.scheme == "universal_blue"
@@ -487,14 +472,13 @@ async def test_rainviewer_has_its_own_index_and_colour_tiles(hass, aioclient_moc
     assert other.scheme == "grey"
 
 
-async def test_streets_is_one_layer_and_does_not_refetch(hass, aioclient_mock, clock):
+async def test_the_map_is_dimmed_and_not_refetched(hass, aioclient_mock, clock):
     aioclient_mock.get(INDEX_URL, json=_index())
     aioclient_mock.get(TILE_RE, content=TILE)
     aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
-    snapshot = await _get(hass, style="streets")
+    snapshot = await _get(hass)
     assert snapshot is not None
     assert snapshot.base is not None
-    assert snapshot.labels is None
     # OSM tiles are dimmed for the radar to read on top
     assert snapshot.base.getpixel((10, 10))[0] < 40
     osm = [u for u in aioclient_mock_urls(aioclient_mock) if OSM_RE.match(u)]
@@ -504,7 +488,7 @@ async def test_streets_is_one_layer_and_does_not_refetch(hass, aioclient_mock, c
     aioclient_mock.get(TILE_RE, content=TILE)
     aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
     clock.advance(10)
-    assert await _get(hass, style="streets") is snapshot
+    assert await _get(hass) is snapshot
     assert not aioclient_mock_urls(aioclient_mock)
 
 
@@ -525,19 +509,12 @@ USER_AGENT_RE = re.compile(
 async def test_every_request_names_the_integration(hass, aioclient_mock, clock):
     """OpenStreetMap blocks generic User-Agents; every host gets ours."""
     _serve(aioclient_mock)
-    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
     await _get(hass)
-    await _get(hass, style="streets")
     hosts = set()
     for _, url, _, headers in aioclient_mock.mock_calls:
         assert USER_AGENT_RE.match(headers["User-Agent"]), headers
         hosts.add(url.host)
-    assert hosts == {
-        "api.librewxr.net",
-        "tilecache.example",
-        "server.arcgisonline.com",
-        "tile.openstreetmap.org",
-    }
+    assert hosts == {"api.librewxr.net", "tilecache.example", "tile.openstreetmap.org"}
 
 
 # --- OpenStreetMap tiles on disk ----------------------------------------------------
@@ -571,39 +548,42 @@ def _osm_calls(aioclient_mock) -> list[tuple[str, dict]]:
     ]
 
 
-async def test_streets_tiles_survive_a_restart(hass, aioclient_mock, clock, tile_dir):
+async def test_map_tiles_survive_a_restart(hass, aioclient_mock, clock, tile_dir):
     _serve_osm(aioclient_mock)
-    before = await _get(hass, style="streets")
+    before = await _get(hass)
     assert before is not None and before.base is not None
     fetched = _osm_calls(aioclient_mock)
     assert fetched
-    assert list(tile_dir.rglob("*.png"))
+    # Only map tiles: radar tiles change every frame and stay in memory
+    on_disk = list(tile_dir.rglob("*.png"))
+    assert len(on_disk) == len(fetched)
+    assert {path.relative_to(tile_dir).parts[0] for path in on_disk} == {"streets"}
 
     # A restart: a new cache, the same disk
     _serve_osm(aioclient_mock)
     restarted = RadarCache(hass)
-    after = await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    after = await restarted.async_get(LAT, LON, 7, 7, wait=5)
 
     assert after is not None and after.base is not None
     assert not _osm_calls(aioclient_mock)
     assert after.base.tobytes() == before.base.tobytes()
 
 
-async def test_expired_streets_tiles_are_revalidated(hass, aioclient_mock, clock):
+async def test_expired_map_tiles_are_revalidated(hass, aioclient_mock, clock):
     """Past their max-age: conditional requests, and a 304 changes nothing."""
     _serve_osm(aioclient_mock)
-    snapshot = await _get(hass, style="streets")
+    snapshot = await _get(hass)
     count = len(_osm_calls(aioclient_mock))
 
     # Still fresh: nothing asked
     clock.advance(OSM_FRESH - 60)
     _serve_osm(aioclient_mock)
-    assert await _get(hass, style="streets") is snapshot
+    assert await _get(hass) is snapshot
     assert not _osm_calls(aioclient_mock)
 
     clock.advance(120)
     _serve_osm(aioclient_mock, content=b"", status=304)
-    again = await _get(hass, style="streets")
+    again = await _get(hass)
 
     calls = _osm_calls(aioclient_mock)
     assert len(calls) == count
@@ -616,18 +596,18 @@ async def test_expired_streets_tiles_are_revalidated(hass, aioclient_mock, clock
     # The 304 renewed them: nothing is asked for another max-age
     clock.advance(OSM_FRESH - 60)
     _serve_osm(aioclient_mock)
-    assert await _get(hass, style="streets") is snapshot
+    assert await _get(hass) is snapshot
     assert not _osm_calls(aioclient_mock)
 
 
-async def test_changed_streets_tiles_rebuild_the_basemap(hass, aioclient_mock, clock):
+async def test_changed_map_tiles_rebuild_the_basemap(hass, aioclient_mock, clock):
     _serve_osm(aioclient_mock)
-    snapshot = await _get(hass, style="streets")
+    snapshot = await _get(hass)
     assert snapshot is not None and snapshot.base is not None
 
     clock.advance(OSM_FRESH + 60)
     _serve_osm(aioclient_mock, content=OSM_CHANGED)
-    changed = await _get(hass, style="streets")
+    changed = await _get(hass)
 
     assert changed is not None and changed is not snapshot
     assert changed.base is not None
@@ -636,7 +616,7 @@ async def test_changed_streets_tiles_rebuild_the_basemap(hass, aioclient_mock, c
 
 async def test_an_expired_tile_stands_in_when_the_server_fails(hass, aioclient_mock, clock):
     _serve_osm(aioclient_mock)
-    snapshot = await _get(hass, style="streets")
+    snapshot = await _get(hass)
     assert snapshot is not None and snapshot.base is not None
 
     # After a restart, expired and the server down: the disk copy is used
@@ -644,32 +624,25 @@ async def test_an_expired_tile_stands_in_when_the_server_fails(hass, aioclient_m
     clock.advance(OSM_FRESH + 3600)
     _serve_osm(aioclient_mock, content=b"", status=503)
     restarted = RadarCache(hass)
-    after = await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    after = await restarted.async_get(LAT, LON, 7, 7, wait=5)
     assert after is not None and after.base is not None
     assert after.base.tobytes() == snapshot.base.tobytes()
     assert _osm_calls(aioclient_mock)
 
     _serve_osm(aioclient_mock, content=b"", status=503)
     clock.advance(60)
-    await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    await restarted.async_get(LAT, LON, 7, 7, wait=5)
     assert not _osm_calls(aioclient_mock)
     clock.advance(radar_source.BASEMAP_RETRY)
-    await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    await restarted.async_get(LAT, LON, 7, 7, wait=5)
     assert _osm_calls(aioclient_mock)
 
 
 async def test_without_caching_headers_tiles_keep_seven_days(hass, aioclient_mock, clock):
     _serve_osm(aioclient_mock, headers={})
-    snapshot = await _get(hass, style="streets")
+    snapshot = await _get(hass)
 
     clock.advance(7 * 24 * 3600 - 60)
     _serve_osm(aioclient_mock)
-    assert await _get(hass, style="streets") is snapshot
+    assert await _get(hass) is snapshot
     assert not _osm_calls(aioclient_mock)
-
-
-async def test_esri_tiles_are_not_written_to_disk(hass, aioclient_mock, clock, tile_dir):
-    _serve(aioclient_mock)
-    snapshot = await _get(hass)
-    assert snapshot is not None and snapshot.base is not None
-    assert not tile_dir.exists() or not list(tile_dir.rglob("*"))

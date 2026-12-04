@@ -321,7 +321,6 @@ def test_cells_are_cropped_around_home(width, height):
     assert abs(x - src_w / 2) <= 1
     assert abs(y - src_h / 2) <= 1
     assert cell.base_uri is None
-    assert cell.labels_uri is None
 
 
 def test_cell_sizes():
@@ -330,15 +329,12 @@ def test_cell_sizes():
     assert cell_source_size(72, 72) == (267, 267)
 
 
-def test_basemap_layers_are_cropped_too():
+def test_the_basemap_is_cropped_too():
     base = Image.new("RGBA", (REGION_PX, REGION_PX), (40, 40, 40, 255))
-    labels = Image.new("RGBA", (REGION_PX, REGION_PX), (0, 0, 0, 0))
-    snapshot = RadarSnapshot([(NEWEST, _tile_with_dot(0, 0))], (0, 0), base, labels)
+    snapshot = RadarSnapshot([(NEWEST, _tile_with_dot(0, 0))], (0, 0), base)
     cell = snapshot.for_cell(228, 150)
     assert cell.base_uri is not None
-    assert cell.labels_uri is not None
     assert _decode(cell.base_uri).size == (267, 176)
-    assert _decode(cell.labels_uri).size == (267, 176)
 
 
 def test_for_cell_is_memoized_per_size():
