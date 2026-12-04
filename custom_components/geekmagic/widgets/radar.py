@@ -39,6 +39,7 @@ from ..radar_tiles import (
     RAIN_MODERATE,
     parse_next_hour,
 )
+from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
 from .camera import placeholder_html
 
@@ -60,7 +61,13 @@ DEFAULT_SOURCE = "LibreWXR"
 SOURCE_LABELS = {"librewxr": "LibreWXR", "rainviewer": "RainViewer"}
 MAP_STYLES: dict[str, str] = {"dark": "dark", "satellite": "satellite", "streets": "streets"}
 DEFAULT_STYLE = "Dark"
-MAP_CREDITS = {"dark": "Esri", "satellite": "Esri", "streets": "© OpenStreetMap"}
+# OpenStreetMap's tile policy asks for "© OpenStreetMap contributors"; the
+# no-break space keeps "©" with the name when the credit wraps
+MAP_CREDITS = {
+    "dark": "Esri",
+    "satellite": "Esri",
+    "streets": "©\u00a0OpenStreetMap contributors",
+}
 # Ticks the newest frame holds at the start of a smooth loop
 _SMOOTH_HOLD_TICKS = 10
 DEFAULT_FORECAST_ATTRIBUTE = "1_hour_forecast"
@@ -113,6 +120,37 @@ def tick_windows(
         hold = ticks - step * older
     windows = [(hold + j * step - 0.5, hold + (j + 1) * step - 0.5) for j in range(older)]
     return windows, hold
+
+
+def credit_lines(names: list[str], max_width: float, px: float, theme: Any) -> list[str]:
+    """The ``names`` credited, as lines of at most ``max_width`` px.
+
+    Names share a line, joined by " · ", where they fit; a name too wide
+    for a line of its own wraps between its words (measured in the
+    theme's face, semibold). One block per line: the engine's own
+    wrapping isn't clipped by the cell.
+    """
+    metrics = replace(metrics_for(theme), uppercase=False)
+
+    def fits(text: str) -> bool:
+        return metrics.width(text, px, "semibold") <= max_width
+
+    lines: list[str] = []
+    for name in names:
+        if lines and fits(joined := f"{lines[-1]} · {name}"):
+            lines[-1] = joined
+            continue
+        line: str | None = None
+        for word in name.split(" "):
+            if line is not None and fits(longer := f"{line} {word}"):
+                line = longer
+                continue
+            if line is not None:
+                lines.append(line)
+            line = word
+        if line is not None:
+            lines.append(line)
+    return lines
 
 
 def _pct(value: float) -> str:
@@ -398,18 +436,20 @@ class RadarWidget(Widget):
         timeline = bool(timeline_html)
         parts.append(timeline_html)
 
-        if short >= 130:
-            radar_credit = SOURCE_LABELS[self.source]
-            attribution = (
-                f"{radar_credit} · {MAP_CREDITS[self.map_style]}" if cell.base_uri else radar_credit
-            )
+        if short >= 100:
+            names = [SOURCE_LABELS[self.source]]
+            if cell.base_uri:
+                names.append(MAP_CREDITS[self.map_style])
             bottom = bar_bottom + bar_h + 3 * s if timeline else inset
             font = max(7.0, round(7.5 * s, 1))
+            lines = credit_lines(names, width - 2 * inset - 2 * 0.35 * font, font, ctx.theme)
             parts.append(
                 f'<div style="position:absolute;right:{inset:g}px;bottom:{bottom:.1f}px;'
                 f"font-size:{font:g}px;line-height:1.2;font-weight:600;"
                 "color:rgba(255,255,255,0.7);background:rgba(0,0,0,0.45);"
-                f'border-radius:3px;padding:0 0.35em;white-space:nowrap">{attribution}</div>'
+                'border-radius:3px;padding:0 0.35em;text-align:right">'
+                + "".join(f'<div style="white-space:nowrap">{escape(line)}</div>' for line in lines)
+                + "</div>"
             )
 
         style = f"<style>{''.join(css)}</style>" if css else ""

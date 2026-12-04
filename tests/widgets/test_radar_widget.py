@@ -18,7 +18,7 @@ from custom_components.geekmagic.layouts.hero_simple import HeroSimpleLayout
 from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.view import _radar_cell, render_animated, render_still
 from custom_components.geekmagic.widgets import RadarWidget, WidgetConfig, build_widget
-from custom_components.geekmagic.widgets.radar import LOOP_SECONDS, tick_windows
+from custom_components.geekmagic.widgets.radar import LOOP_SECONDS, credit_lines, tick_windows
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.theme import get_theme
 from scripts.generate_samples import create_fake_radar
@@ -246,21 +246,23 @@ def test_stale_label_turns_warning(snapshot):
 
 
 @pytest.mark.parametrize(
-    ("size", "capsule", "timeline", "labels"),
+    ("size", "shown"),
     [
-        ((240, 240), True, True, True),
-        ((228, 150), True, True, True),
-        ((111, 111), True, True, False),
-        ((228, 76), True, False, False),
-        ((72, 72), False, False, False),
+        # (time capsule, timeline, credit, place names)
+        ((240, 240), (True, True, True, True)),
+        ((228, 150), (True, True, True, True)),
+        ((111, 111), (True, True, True, False)),
+        ((228, 76), (True, False, False, False)),
+        ((72, 72), (False, False, False, False)),
     ],
 )
-def test_cell_size_rules(snapshot, size, capsule, timeline, labels):
+def test_cell_size_rules(snapshot, size, shown):
+    capsule, timeline, credit, labels = shown
     html = _render(_widget(), snapshot, *size)
     assert "background:var(--error)" in html  # home marker, always
     assert ("08:20" in html) is capsule
     assert ('background:rgba(0,0,0,0.55)">' in html) is timeline
-    assert ("LibreWXR · Esri" in html) is labels
+    assert ("LibreWXR · Esri" in html) is credit
     images = html.count("<img")
     assert images == 1 + 19 + (1 if labels else 0)
 
@@ -271,14 +273,42 @@ def test_cell_size_rules(snapshot, size, capsule, timeline, labels):
         ({}, "LibreWXR · Esri"),
         ({"source": "RainViewer"}, "RainViewer · Esri"),
         ({"map_style": "Satellite"}, "LibreWXR · Esri"),
-        ({"map_style": "Streets"}, "LibreWXR · © OpenStreetMap"),
+        ({"map_style": "Streets"}, "LibreWXR · ©\u00a0OpenStreetMap contributors"),
     ],
 )
 def test_attribution_names_the_source_and_map(snapshot, options, credit):
     widget = _widget(**options)
-    assert credit in _render(widget, snapshot)
+    assert f">{credit}</div>" in _render(widget, snapshot)
     assert widget.source in {"librewxr", "rainviewer"}
     assert widget.map_style in {"dark", "satellite", "streets"}
+
+
+@pytest.mark.parametrize("theme", ["watchos", "retro"])
+@pytest.mark.parametrize("size", [(100, 100), (114, 114), (130, 130), (240, 114)])
+def test_the_full_openstreetmap_credit_wraps_into_the_cell(snapshot, theme, size):
+    """OpenStreetMap's tile policy: "© OpenStreetMap contributors", on the map."""
+    width, height = size
+    widget = _widget(map_style="Streets")
+    cell = _radar_cell(snapshot, (0, 0, width, height), widget)
+    ctx = CellContext(width=width, height=height, slot_index=0, theme=get_theme(theme))
+    html = widget.render_html(ctx, WidgetState(radar=cell, now=NOW))
+
+    lines = re.findall(r'<div style="white-space:nowrap">([^<]*)</div>', html)
+    assert " ".join(lines).replace(" · ", " ") == "LibreWXR ©\u00a0OpenStreetMap contributors"
+    inset = max(4.0, 6 * max(width, height) / 240)
+    font = max(7.0, round(7.5 * max(width, height) / 240, 1))
+    for line in lines:
+        assert credit_lines([line], width - 2 * inset - 0.7 * font, font, ctx.theme) == [line]
+
+
+def test_credit_lines_join_names_then_wrap_words():
+    theme = get_theme("watchos")
+    names = ["LibreWXR", "©\u00a0OpenStreetMap contributors"]
+    assert credit_lines(names, 1000, 7, theme) == ["LibreWXR · ©\u00a0OpenStreetMap contributors"]
+    assert credit_lines(names, 105, 7, theme) == ["LibreWXR", "©\u00a0OpenStreetMap contributors"]
+    assert credit_lines(names, 80, 7, theme) == ["LibreWXR", "©\u00a0OpenStreetMap", "contributors"]
+    # A word wider than the line keeps a line of its own
+    assert credit_lines(names, 10, 7, theme) == ["LibreWXR", "©\u00a0OpenStreetMap", "contributors"]
 
 
 def test_next_hour_segments(snapshot):
