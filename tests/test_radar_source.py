@@ -763,7 +763,8 @@ def test_the_dark_map_lifts_its_land_off_the_sea():
     # Measured on real Black Marble tiles off Brest: sea, unlit land, a city
     sea, land, city = _stitched("dark", (4, 5, 15), (16, 18, 27), (255, 240, 200))
     assert land[0] - sea[0] >= 10
-    assert city[0] <= 130  # no brighter than the Streets map
+    # Half white at most (the Streets map peaks at 113 of 255): a backdrop
+    assert city[0] <= 130
     # Grey: the lights' yellow would read as rain on the radar's ramp
     assert all(px[0] == px[1] == px[2] for px in (sea, land, city))
     linear = replace(MAP_STYLES["dark"], gamma=1.0)
