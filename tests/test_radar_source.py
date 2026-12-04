@@ -10,10 +10,12 @@ from io import BytesIO
 from unittest.mock import patch
 
 import pytest
+from homeassistant.loader import async_get_integration
 from PIL import Image
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
 from custom_components.geekmagic import radar_source
+from custom_components.geekmagic.const import DOMAIN
 from custom_components.geekmagic.radar_source import (
     CACHED_WAIT,
     IN_USE_SECONDS,
@@ -72,6 +74,17 @@ class FakeClock:
     def advance(self, seconds: float) -> None:
         self.mono += seconds
         self.wall += seconds
+
+
+@pytest.fixture(autouse=True)
+async def loaded_integration(hass):
+    """The integration as Home Assistant has loaded it before any fetch.
+
+    Requests name its version, read through the loader, whose first load
+    of a custom integration warns; in Home Assistant that happened at
+    setup, long before a radar fetch.
+    """
+    await async_get_integration(hass, DOMAIN)
 
 
 @pytest.fixture
@@ -500,3 +513,28 @@ async def test_unknown_source_and_style_fall_back(hass, aioclient_mock, clock):
     snapshot = await _get(hass, source="nope", style="nope")
     assert snapshot is not None
     assert snapshot is await _get(hass)
+
+
+# --- User-Agent ---------------------------------------------------------------------
+
+USER_AGENT_RE = re.compile(
+    r"^GeekMagic-HACS/\d+\.\d+\.\d+\S* \(\+https://github\.com/adrienbrault/geekmagic-hacs\)$"
+)
+
+
+async def test_every_request_names_the_integration(hass, aioclient_mock, clock):
+    """OpenStreetMap blocks generic User-Agents; every host gets ours."""
+    _serve(aioclient_mock)
+    aioclient_mock.get(OSM_RE, content=BASEMAP_TILE)
+    await _get(hass)
+    await _get(hass, style="streets")
+    hosts = set()
+    for _, url, _, headers in aioclient_mock.mock_calls:
+        assert USER_AGENT_RE.match(headers["User-Agent"]), headers
+        hosts.add(url.host)
+    assert hosts == {
+        "api.librewxr.net",
+        "tilecache.example",
+        "server.arcgisonline.com",
+        "tile.openstreetmap.org",
+    }

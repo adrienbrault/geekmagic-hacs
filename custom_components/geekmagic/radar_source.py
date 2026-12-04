@@ -21,6 +21,10 @@ preview) showing one location fetch it once.
   place names over it) is stitched once per location, zoom and style, in
   the executor, and kept in memory; a failure is retried after
   ``BASEMAP_RETRY``. Map servers only ever see tile indices.
+- Every request carries the integration's own User-Agent
+  (``USER_AGENT``): OpenStreetMap blocks generic library ones, Home
+  Assistant's included, and every operator can tell this app's traffic
+  apart and reach the project.
 
 Nothing is written to disk. Nothing here raises: a failure keeps serving
 what was fetched before (or nothing), and is logged at WARNING once, then
@@ -40,9 +44,11 @@ from typing import TYPE_CHECKING
 
 from aiohttp import ClientTimeout
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
 from PIL import Image, ImageEnhance
 
+from .const import DOMAIN
 from .radar_tiles import (
     REGION_PX,
     SCHEME_GREY,
@@ -135,6 +141,8 @@ DEFAULT_WAIT = 10.0
 CACHED_WAIT = 1.0
 
 DATA_RADAR: HassKey[RadarCache] = HassKey("geekmagic_radar")
+# A stable User-Agent naming the app, with a contact URL
+USER_AGENT = "GeekMagic-HACS/{version} (+https://github.com/adrienbrault/geekmagic-hacs)"
 
 
 def _monotonic() -> float:
@@ -200,6 +208,7 @@ class RadarCache:
         self._tile_retry_at: dict[_TileKey, float] = {}
         self._locations: dict[_LocationKey, _Location] = {}
         self._warned: set[str] = set()
+        self._headers: dict[str, str] | None = None
 
     # --- public -------------------------------------------------------------
 
@@ -332,9 +341,24 @@ class RadarCache:
         except Exception as err:
             self._log_failure("radar", loc.quiet, "Rain radar refresh failed: %s", err)
 
+    async def _async_user_agent(self) -> dict[str, str]:
+        """The User-Agent header, with this integration's version."""
+        if self._headers is None:
+            try:
+                integration = await async_get_integration(self._hass, DOMAIN)
+                version = str(integration.version or "") or "unknown"
+            except Exception:  # never cost a fetch
+                version = "unknown"
+            self._headers = {"User-Agent": USER_AGENT.format(version=version)}
+        return self._headers
+
     async def _async_download(self, url: str) -> bytes:
         session = async_get_clientsession(self._hass)
-        async with session.get(url, timeout=ClientTimeout(total=FETCH_TIMEOUT)) as response:
+        async with session.get(
+            url,
+            headers=await self._async_user_agent(),
+            timeout=ClientTimeout(total=FETCH_TIMEOUT),
+        ) as response:
             if response.status == 410:
                 raise RadarGoneError("HTTP 410")
             if response.status != 200:
