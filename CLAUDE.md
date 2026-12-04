@@ -242,7 +242,7 @@ with each cell (`problems.py`, below); only the editor's own still asks
 (thumbnails, theme tiles and animations don't), and the parity test
 checks that asking leaves the PNG byte-identical.
 
-`manifest.json` pins blitz-py **exactly** (`==0.8.0`). 0.6.0 fixed a
+`manifest.json` pins blitz-py **exactly** (`==0.8.1`). 0.6.0 fixed a
 native leak of ~16 KB per render call (a new render thread per call;
 ~5.8 MB/hour per display at the 10 s refresh, issue #209). 0.7.0 builds
 Blitz from the `blitz-py` branch of adrienbrault/blitz (upstream main
@@ -252,7 +252,11 @@ text moves by about 1px, and the engine now paints `text-shadow`,
 and CSS `filter: blur()`/`drop-shadow()`; no Python API change. 0.8.0
 adds the `--text-shrink` custom property (adrienbrault/blitz#3, below)
 and renders every document that doesn't set it pixel-identically to
-0.7.0 (all samples unchanged). Keep it an
+0.7.0 (all samples unchanged). 0.8.1 cascades a reused `Template`'s
+`<style>` blocks in document order (blitz-py#8: they followed the
+engine's recycled node ids, so equal-specificity rules in two blocks
+swapped from one `set_html` to the next); fresh renders are unchanged.
+Keep it an
 exact pin, and keep `pyproject.toml` on the same `==` so CI tests what
 users run: with `>=`, HA installs the newest blitz-py on every fresh
 install, so an engine release would reach users under integration
@@ -411,11 +415,6 @@ not re-verified):
 - Text measured for fitting must use the theme's real face and case —
   `widgets/_textfit.py` (`metrics_for(theme)`) is the canonical
   measurer; `_cardfit.py` builds card geometry on top of it.
-- A reused `Template` (`set_html` again) cascades its `<style>`
-  elements in the order of the engine's recycled node ids, not document
-  order: equal-specificity rules in two blocks swap from one call to the
-  next. `cellcheck._one_stylesheet` merges a document's blocks into one
-  first; any other reuse of a `Template` needs the same.
 - No container queries. `filter` does `blur()` and `drop-shadow()`
   only: the colour filters (`grayscale()`, `brightness()`...) are
   ignored, and only the first function of a list applies. `text-shadow`

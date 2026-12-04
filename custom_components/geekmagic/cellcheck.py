@@ -246,30 +246,6 @@ _TEMPLATES_LOCK = threading.Lock()
 _MAX_TEMPLATES = 32
 
 
-def _one_stylesheet(document: str) -> str:
-    """``document`` with the CSS of all its ``<style>`` blocks in the first, in order.
-
-    ``Template.set_html`` cascades the ``<style>`` elements it inserts in
-    the order of the engine's (recycled) node ids, not in document order,
-    so two rules of equal specificity in different blocks (a template
-    overriding the kit's ``.cell``, or ``--text-shrink`` at ``:root``)
-    could swap and the cell lay out unlike the display. One sheet keeps
-    document order; the other blocks stay, emptied, so ``:nth-child`` and
-    the like match the same elements.
-    """
-    blocks = list(_STYLE_BLOCK_RE.finditer(document))
-    if len(blocks) < 2:
-        return document
-    css = "\n".join(block.group(1) for block in blocks)
-    parts: list[str] = []
-    end = 0
-    for index, block in enumerate(blocks):
-        start, stop = block.span(1)
-        parts += [document[end:start], css if index == 0 else ""]
-        end = stop
-    return "".join(parts) + document[end:]
-
-
 def _layout_boxes(document: str, width: int, height: int) -> dict[str, tuple]:
     """``Template.boxes()`` for ``document`` laid out in a ``width`` x ``height`` cell."""
     engine = get_engine()
@@ -287,7 +263,7 @@ def _layout_boxes(document: str, width: int, height: int) -> dict[str, tuple]:
                 fonts=font_param(),
             )
             _TEMPLATES[(width, height)] = template
-        template.set_html(_HOST_ID, _one_stylesheet(document))
+        template.set_html(_HOST_ID, document)
         return template.boxes()
 
 
