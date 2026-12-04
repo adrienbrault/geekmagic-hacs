@@ -157,10 +157,19 @@ async def async_render(
 def _drop_unavailable_pictures(
     inputs: FrameInputs, get_state: Callable[[str], State | None] | None
 ) -> None:
-    """A camera or player stood in as unavailable shows no picture, as a real one."""
+    """A picture whose entity is stood in as unavailable isn't shown, as with a real one.
+
+    Cameras, players, ``image.*`` entities, and Image widget sources that
+    name an entity (a URL source has no state, so it stays).
+    """
     if get_state is None:
         return
-    for images in (inputs.camera_images, inputs.media_images):
+    for images in (
+        inputs.camera_images,
+        inputs.media_images,
+        inputs.entity_images,
+        inputs.source_images,
+    ):
         for entity_id in list(images):
             if (state := get_state(entity_id)) is not None and state.state == STATE_UNAVAILABLE:
                 del images[entity_id]

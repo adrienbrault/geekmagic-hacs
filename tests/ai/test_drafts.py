@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -139,3 +140,25 @@ async def test_drafts_show_entities_that_only_stand_in(api: Agent, store: GeekMa
             entity_id="sensor.not_yet",
         )  # fmt: skip
 
+
+def test_unavailable_stand_ins_hide_every_kind_of_picture() -> None:
+    """Cameras, players, image entities and Image widget sources naming an entity."""
+    from homeassistant.core import State
+
+    from custom_components.geekmagic.ai.render import _drop_unavailable_pictures
+
+    inputs = SimpleNamespace(
+        camera_images={"camera.door": b"jpg"},
+        media_images={"media_player.tv": b"art"},
+        entity_images={"image.doorbell": object(), "image.garden": object()},
+        source_images={"camera.door": object(), "https://example.com/a.png": object()},
+    )
+    stand_ins = {
+        eid: State(eid, "unavailable")
+        for eid in ("camera.door", "media_player.tv", "image.doorbell")
+    }
+    _drop_unavailable_pictures(inputs, stand_ins.get)  # ty: ignore[invalid-argument-type]
+    assert inputs.camera_images == {}
+    assert inputs.media_images == {}
+    assert list(inputs.entity_images) == ["image.garden"]
+    assert list(inputs.source_images) == ["https://example.com/a.png"]
