@@ -11,8 +11,8 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from ...problems import NUMERIC_WIDGETS, is_numeric
 from ...widgets import WIDGET_TYPE_SCHEMAS
-from ..report import NUMERIC_WIDGETS, is_numeric
 from .base import ReadOnlyTool
 
 if TYPE_CHECKING:

@@ -26,18 +26,16 @@ from homeassistant.util.hass_dict import HassKey
 from PIL import Image as PILImage
 
 from ..animation import frame_timing
-from ..cellcheck import cell_warnings
 from ..const import DOMAIN
 from ..engine_probe import async_engine_ready
 from ..frame import FrameInputs
-from ..htmldoc import TEXT_FIT_MIN_PX
+from ..problems import Problem, render_checked
 from ..renderer import Renderer
 from ..view import (
     assemble_widget_states,
     build_layout,
     layout_widgets,
     render_animated,
-    render_still,
 )
 from ..websocket import PREVIEW_IMAGE_TIMEOUT
 from .drafts import Draft, apply_histories
@@ -61,20 +59,12 @@ _SHEET_COLUMNS = 4  # 5 past 8 frames
 _SHEET_GAP_PX = 4
 
 
-# What each cellcheck warning means on the display
-_WHERE = {
-    "overflow": "runs past the side of the cell",
-    "cut": "is cut off by the top or bottom of the cell",
-    "ellipsis": f'doesn\'t fit even at {TEXT_FIT_MIN_PX}px and is cut with "…"',
-}
-
-
 @dataclass
 class Rendered:
     """A view's still, what its widgets could not draw, and its loop if it animates."""
 
     png: bytes
-    problems: dict[int, list[str]]
+    problems: dict[int, list[Problem]]
     animated: bool = False
     loop_seconds: float = 0.0
     fps: int = 0
@@ -116,7 +106,6 @@ async def async_render(
         _drop_unavailable_pictures(inputs, draft.get_state)
     get_state = draft.get_state if draft is not None else None
     now = dt_util.now()
-    problems: dict[int, list[str]] = {}
 
     def _render() -> Rendered:
         renderer = Renderer()
@@ -124,19 +113,9 @@ async def async_render(
             states = inputs.widget_states(layout)
         else:
             states = assemble_widget_states(layout, get_state, inputs, now)
-        png = renderer.to_png(render_still(renderer, layout, states, problems))
-        # What the image shows but nothing raised: text the cell cuts
-        for warning in cell_warnings(layout, states):
-            texts = ", ".join(
-                f'"{text}" by {px}px' if px else f'"{text}"'
-                for text, px in zip(
-                    warning.items,
-                    warning.past_px or (0,) * len(warning.items),
-                    strict=True,
-                )
-            )
-            problems.setdefault(warning.slot, []).append(f"text {_WHERE[warning.kind]}: {texts}")
-        rendered = Rendered(png, problems)
+        # With what the image shows but nothing raised: text the cell cuts
+        image, problems = render_checked(renderer, layout, states)
+        rendered = Rendered(renderer.to_png(image), problems)
         if layout.has_animated_widgets():
             loops = [
                 seconds

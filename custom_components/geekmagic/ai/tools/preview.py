@@ -13,6 +13,7 @@ from ...const import LAYOUT_FULLSCREEN, LAYOUT_SLOT_COUNTS, THEME_WATCHOS
 from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
+from ...problems import widget_problems
 from ...view import assemble_widget_states, build_layout
 from ...websocket import PREVIEW_IMAGE_TIMEOUT
 from ...widgets.html import HtmlWidget, template_error, template_syntax_error
@@ -27,7 +28,7 @@ from ..drafts import (
 )
 from ..lookup import find_view
 from ..render import SHEET_FRAMES
-from ..report import async_report, widget_problems
+from ..report import async_report
 from ..validation import check_entity, raise_errors, slot_widget, widget_entity
 from .base import ReadOnlyTool
 from .widgets import WIDGET_ARGS
@@ -185,7 +186,7 @@ class EvalTemplateTool(ReadOnlyTool):
         widget = layout.slots[slot].widget
         assert isinstance(widget, HtmlWidget)
         get_state = state_getter(hass, stand_ins) or hass.states.get
-        problems = widget_problems(config, widget, get_state)
+        problems = [problem.message for problem in widget_problems(config, widget, get_state)]
 
         await async_engine_ready(hass)
         inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)

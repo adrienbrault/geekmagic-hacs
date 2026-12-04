@@ -12,7 +12,6 @@ import logging
 import math
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
@@ -24,112 +23,21 @@ from ..const import (
     DOMAIN,
     MAX_IMAGE_SIZE,
 )
+from ..problems import view_problems
 from ..view import build_layout
-from ..widgets import WIDGET_TYPE_SCHEMAS, build_widget, stored_slot
-from ..widgets.base import BrokenWidget
-from ..widgets.html import template_problems
+from ..widgets import stored_slot
 from .drafts import Draft
 from .lookup import display_name
 from .render import SHEET_FRAMES, Rendered, async_publish_render, async_render
-from .validation import is_number, widget_entity
+from .validation import widget_entity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from homeassistant.config_entries import ConfigEntry
 
-    from ..widgets.base import Widget
-
 
 _LOGGER = logging.getLogger(__name__)
-
-
-# Widgets that draw their entity's state as a number: on "off" they show no value
-NUMERIC_WIDGETS = frozenset({"gauge", "candlestick", "progress"})
-
-
-def _as_number(value: Any) -> float | None:
-    if is_number(value):
-        return float(value)
-    if isinstance(value, str):
-        try:
-            return float(value)
-        except ValueError:
-            return None
-    return None
-
-
-def is_numeric(state: State) -> bool:
-    """Whether an entity reads as a number (or is one that does, unavailable now)."""
-    if _as_number(state.state) is not None:
-        return True
-    return state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN) and bool(
-        state.attributes.get("unit_of_measurement") or state.attributes.get("state_class")
-    )
-
-
-def _stored_option_problems(widget_type: str, options: Any) -> list[str]:
-    """Stored options a widget can't use: unknown ones, values it doesn't take.
-
-    As lenient as the widgets themselves: a blank value is unset, and rows
-    (status lists, progress items, thresholds) may keep their older shapes.
-    A number must be one (a gauge fails on ``"40"``).
-    """
-    if not isinstance(options, dict):
-        return []
-    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
-    specs = {spec["key"]: spec for spec in schema.get("options", [])}
-    problems = []
-    for key, value in options.items():
-        spec = specs.get(key)
-        if spec is None:
-            problems.append(f"options.{key}: not an option of {widget_type}")
-        elif value is None or value == "":
-            continue
-        elif spec["type"] == "select" and value not in spec.get("options", []):
-            problems.append(f"options.{key}: {value!r} is not one of {spec.get('options')}")
-        elif spec["type"] == "number":
-            if not is_number(value):
-                problems.append(f"options.{key}: {value!r} is not a number")
-            elif not spec.get("min", value) <= value <= spec.get("max", value):
-                problems.append(
-                    f"options.{key}: {value!r} is outside {spec.get('min')} to {spec.get('max')}"
-                )
-    return problems
-
-
-def widget_problems(
-    config: dict[str, Any], widget: Widget, get_state: Callable[[str], State | None]
-) -> list[str]:
-    """What is wrong with a placed widget, short of rendering it."""
-    widget_type = config.get("type")
-    options = config.get("options") or {}
-    problems = _stored_option_problems(str(widget_type), options)
-    if widget_type == "html":
-        source = options.get("html") if isinstance(options, dict) else None
-        if not isinstance(source, str) or not source.strip():
-            problems.append("options.html is empty: the cell says No HTML configured")
-        else:
-            problems.extend(template_problems(source))
-            if "@keyframes" in source and not options.get("animate"):
-                problems.append(
-                    "the template has @keyframes but options.animate is off: it shows a still"
-                )
-    for entity_id in widget.get_entities():
-        state = get_state(entity_id)
-        if state is None:
-            problems.append(f"{entity_id} does not exist")
-        elif state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            problems.append(f"{entity_id} is {state.state}")
-        elif (
-            widget_type in NUMERIC_WIDGETS
-            and entity_id == config.get("entity_id")
-            and not is_numeric(state)
-        ):
-            problems.append(
-                f"{entity_id} is {state.state!r}, not a number: a {widget_type} shows no value"
-            )
-    return problems
 
 
 def _slot_summary(config: dict[str, Any]) -> dict[str, Any]:
@@ -168,25 +76,15 @@ def describe_view(
         else:
             by_slot[slot] = config
 
+    problems = view_problems(view, len(layout.slots), get_state)
     slots = []
     for index, slot in enumerate(layout.slots):
         x1, y1, x2, y2 = slot.rect
         entry: dict[str, Any] = {"slot": index, "size": f"{x2 - x1}x{y2 - y1}"}
-        problems: list[str] = []
-        config = by_slot.get(index)
-        if config is None:
-            problems.append("empty")
-        else:
+        if (config := by_slot.get(index)) is not None:
             entry.update(_slot_summary(config))
-            widget = build_widget(config)
-            if widget is None:
-                problems.append(f"unknown widget type {config.get('type')!r}: not shown")
-            elif isinstance(widget, BrokenWidget):
-                problems.append("the widget's options are invalid: the cell shows an error")
-            else:
-                problems.extend(widget_problems(config, widget, get_state))
-        if problems:
-            entry["problems"] = problems
+        if index in problems:
+            entry["problems"] = [problem.message for problem in problems[index]]
         slots.append(entry)
 
     description: dict[str, Any] = {
@@ -230,7 +128,8 @@ async def async_report(
         return description
     for entry in description["slots"]:
         known = entry.get("problems", [])
-        if new := [p for p in rendered.problems.get(entry["slot"], []) if p not in known]:
+        found = [p.message for p in rendered.problems.get(entry["slot"], [])]
+        if new := [message for message in found if message not in known]:
             entry["problems"] = [*known, *new]
     if (url := async_publish_render(hass, rendered.png)) is not None:
         description["image_url"] = url
