@@ -1,18 +1,25 @@
 """Tests for GeekMagic preview rendering."""
 
+import pytest
+
 from custom_components.geekmagic.const import (
     CONF_LAYOUT,
     CONF_WIDGETS,
     LAYOUT_GRID_2X2,
     LAYOUT_SPLIT_H,
 )
+from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.preview import (
     MockHass,
     MockState,
     MockStates,
+    _build_widget_state_for_preview,
+    _set_mock_state_for_widget,
     render_preview,
     render_screen_preview,
 )
+from custom_components.geekmagic.widgets import build_widget
+from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
 
 
 class TestMockState:
@@ -170,3 +177,35 @@ class TestRenderScreenPreview:
         result = render_screen_preview(screen_config)
 
         assert isinstance(result, bytes)
+
+
+@pytest.mark.parametrize(("widget_type", "state"), [("status_list", "on"), ("multi_entity", "42")])
+def test_list_widget_rows_get_their_own_mock_state(widget_type: str, state: str):
+    """Status List rows preview as switched on, Multi Entity rows as a reading."""
+    config = {
+        "type": widget_type,
+        "slot": 0,
+        "options": {"entities": [{"entity_id": "sensor.power", "label": "Power"}]},
+    }
+    mock = MockHass()
+    _set_mock_state_for_widget(mock, config)
+
+    row = mock.states.get("sensor.power")
+    assert row is not None
+    assert row.state == state
+
+
+def test_multi_entity_preview_shows_the_mock_reading():
+    config = {
+        "type": "multi_entity",
+        "slot": 0,
+        "options": {"entities": [{"entity_id": "sensor.power", "label": "Power"}]},
+    }
+    mock = MockHass()
+    _set_mock_state_for_widget(mock, config)
+    widget = build_widget(config)
+    assert widget is not None
+
+    ctx = CellContext(width=240, height=240, slot_index=0, theme=DEFAULT_THEME)
+    html = widget.render_html(ctx, _build_widget_state_for_preview(config, mock))
+    assert ">42</span>" in html

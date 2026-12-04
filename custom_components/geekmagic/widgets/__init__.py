@@ -19,6 +19,7 @@ from .html import HtmlWidget
 from .icon import IconWidget
 from .image import ImageWidget
 from .media import MediaWidget
+from .multi_entity import MultiEntityWidget
 from .progress import MultiProgressWidget, ProgressWidget
 from .status import StatusListWidget, StatusWidget
 from .text import TextWidget
@@ -45,6 +46,7 @@ __all__ = [
     "IconWidget",
     "ImageWidget",
     "MediaWidget",
+    "MultiEntityWidget",
     "MultiProgressWidget",
     "ProgressWidget",
     "StatusListWidget",
@@ -71,6 +73,7 @@ _ALL_WIDGETS: list[type[Widget]] = [
     IconWidget,
     ImageWidget,
     MediaWidget,
+    MultiEntityWidget,
     MultiProgressWidget,
     ProgressWidget,
     StatusListWidget,

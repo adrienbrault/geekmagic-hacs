@@ -173,6 +173,7 @@ WIDGET_TEXT = "text"
 WIDGET_GAUGE = "gauge"
 WIDGET_PROGRESS = "progress"
 WIDGET_MULTI_PROGRESS = "multi_progress"
+WIDGET_MULTI_ENTITY = "multi_entity"
 WIDGET_STATUS = "status"
 WIDGET_STATUS_LIST = "status_list"
 WIDGET_WEATHER = "weather"
@@ -235,6 +236,7 @@ WIDGET_TYPE_NAMES = {
     WIDGET_GAUGE: "Gauge",
     WIDGET_PROGRESS: "Progress",
     WIDGET_MULTI_PROGRESS: "Multi Progress",
+    WIDGET_MULTI_ENTITY: "Multi Entity",
     WIDGET_STATUS: "Status",
     WIDGET_STATUS_LIST: "Status List",
     WIDGET_WEATHER: "Weather",

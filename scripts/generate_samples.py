@@ -52,6 +52,7 @@ from custom_components.geekmagic.widgets import (
     EntityWidget,
     GaugeWidget,
     MediaWidget,
+    MultiEntityWidget,
     MultiProgressWidget,
     ProgressWidget,
     StatusListWidget,
@@ -996,6 +997,19 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
             )
         )
 
+    def make_multi_entity(slot: int) -> MultiEntityWidget:
+        rows = [pick(sensor_states, slot + i) for i in range(4)]
+        return MultiEntityWidget(
+            WidgetConfig(
+                widget_type="multi_entity",
+                slot=slot,
+                options={
+                    "title": "Climate",
+                    "entities": [{"entity_id": eid} for eid, *_rest in rows],
+                },
+            )
+        )
+
     def make_status_list(slot: int) -> StatusListWidget:
         rows = [pick(status_variants, slot + i) for i in range(4)]
         return StatusListWidget(
@@ -1255,6 +1269,7 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
         ("text_multiline", make_text_multiline),
         ("progress", make_progress),
         ("multi_progress", make_multi_progress),
+        ("multi_entity", make_multi_entity),
         ("weather", make_weather),
         ("status", make_status),
         ("status_list", make_status_list),
