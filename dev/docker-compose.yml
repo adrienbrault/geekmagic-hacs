@@ -64,13 +64,15 @@ services:
       - ./bootstrap.py:/dev-tools/bootstrap.py:ro
       - ./.state:/state
 
-  # One-shot dev tools (scripts/dev-ha mcp-check, agent-eval): python3 <script>
+  # One-shot dev tools (scripts/dev-ha mcp-check, agent-eval): python3 -m <package>
+  # (dev/mcp_check/, dev/agent_eval/) or python3 <script> (screen_mcp.py)
   devtools:
     image: *ha-image
     profiles: [tools]
     entrypoint: ["python3", "-u"]
     environment:
       HA_URL: http://homeassistant:8123
+      PYTHONPATH: /dev-tools
     volumes:
       - ./:/dev-tools:ro
       - ./.state:/state

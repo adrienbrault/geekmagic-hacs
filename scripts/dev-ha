@@ -103,7 +103,7 @@ cmd_restart() {
 }
 
 # A Claude Code agent does each scenario's task (dev/agent_evals/<name>.md)
-# over MCP; dev/agent_eval.py judges what it left. See that file's docstring.
+# over MCP; dev/agent_eval/ judges what it left. See its docstring (__init__.py).
 cmd_agent_eval() {
   command -v claude >/dev/null || { echo "agent-eval needs Claude Code (claude) on PATH" >&2; exit 1; }
   local model="${AGENT_MODEL:-sonnet}" failed=0 scenario
@@ -116,7 +116,7 @@ cmd_agent_eval() {
     name="$(date +%Y%m%d-%H%M%S)-$scenario-$model"
     run="$STATE_DIR/agent-runs/$name"
     log "agent-eval: $scenario with $model -> dev/.state/agent-runs/$name"
-    compose run --rm -T devtools /dev-tools/agent_eval.py prepare "$scenario" "$name"
+    compose run --rm -T devtools -m agent_eval prepare "$scenario" "$name"
 
     # Its MCP servers: the dev HA's, and the render viewer (in the HA image).
     config="$run/mcp.json"
@@ -150,7 +150,7 @@ EOF
     rmdir "$work" 2>/dev/null || true
     [ "$status" = 0 ] || log "claude exited with $status"
 
-    compose run --rm -T devtools /dev-tools/agent_eval.py check "$scenario" "$name" \
+    compose run --rm -T devtools -m agent_eval check "$scenario" "$name" \
       ${KEEP:+--keep} || failed=1
   done
   return "$failed"
@@ -183,7 +183,7 @@ case "${1:-up}" in
     # Host-side Playwright (uv fetches it; Chromium installs once).
     uv run "$REPO_ROOT/scripts/screenshot_panel.py" --url "http://127.0.0.1:$HA_PORT" "$@"
     ;;
-  mcp-check) compose run --rm -T devtools /dev-tools/mcp_check.py ;;
+  mcp-check) compose run --rm -T devtools -m mcp_check ;;
   agent-eval)
     shift
     cmd_agent_eval "$@"

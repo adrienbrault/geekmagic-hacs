@@ -1,6 +1,6 @@
 """Home Assistant's MCP Server as an MCP client sees it, for the dev tools.
 
-Shared by ``mcp_check.py`` (deterministic checks) and ``agent_eval.py``
+Shared by ``mcp_check/`` (deterministic checks) and ``agent_eval/``
 (an AI agent's run, judged by what it leaves behind). Both run in the HA
 image, which ships aiohttp, against the dev HA (``scripts/dev-ha``).
 

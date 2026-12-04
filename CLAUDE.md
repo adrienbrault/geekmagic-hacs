@@ -717,12 +717,15 @@ a keyboard Enter (its virtualized list never settles for a click).
 Two checks run against `scripts/dev-ha` as an MCP client would (HA
 2026.11+); both put the views, displays and MCP Server options back.
 
-- `scripts/dev-ha mcp-check` (`dev/mcp_check.py`): deterministic. It checks
-  the listing and each tool's MCP hints, read-only mode, an editing session
-  with good and bad calls, the signed render link, and the log. The `e2e`
-  job runs it on the current stable HA. Run it after changing `ai/`,
-  and add a check for any new tool or error message.
-- `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval.py`; `desk`,
+- `scripts/dev-ha mcp-check` (`dev/mcp_check/`, `python -m mcp_check` in
+  the devtools container): deterministic. It checks the listing and each
+  tool's MCP hints, read-only mode, an editing session with good and bad
+  calls, the signed render link, and the log. The `e2e` job runs it on the
+  current stable HA. Run it after changing `ai/`, and add a check for any
+  new tool or error message. One ordered run: `__main__.py` lists the
+  stages (one module each, a `run(ctx)` over the shared `Context`), and a
+  later stage may use what an earlier one built.
+- `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval/`; `desk`,
   `html`, `home`, `animated`; default `desk html`): a headless
   Claude Code agent (Sonnet; `AGENT_MODEL=opus`) does a user's task with
   only two MCP servers, the dev HA's and `dev/screen_mcp.py` (shows it a
@@ -738,7 +741,8 @@ Two checks run against `scripts/dev-ha` as an MCP client would (HA
   shows every run, newest first (open it from disk). It is not in CI: it
   costs money and needs a Claude login. `KEEP=1` leaves the agent's views
   in place. A scenario is a prompt in `dev/agent_evals/<name>.md` plus its
-  entry in `agent_eval.SCENARIOS` (its views and checks). The bootstrap
+  entry in `agent_eval/scenarios.py` (its views and checks, which live in
+  `agent_eval/checks/per_scenario.py`). The bootstrap
   removes the met.no weather onboarding adds, so runs don't depend on the
   real sky.
 
