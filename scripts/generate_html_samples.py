@@ -278,7 +278,7 @@ def widget_state(primary: str) -> WidgetState:
     )
 
 
-# Modern fullscreen: radial backdrop, glowing hero card, translucent chips.
+# Modern fullscreen: radial backdrop, glowing hero card, translucent stat tiles.
 FULLSCREEN_HTML = """
 <style>
 body { background: radial-gradient(circle at 50% -20%, #1d2836, #0a0c10 65%); }
@@ -297,24 +297,23 @@ body { background: radial-gradient(circle at 50% -20%, #1d2836, #0a0c10 65%); }
 .hero-card .v { font-size: 68px; font-weight: 700; line-height: 1;
                 letter-spacing: -0.03em; color: var(--warning); }
 .hero-card .u { font-size: 26px; font-weight: 600; color: var(--text-secondary); }
-.chips { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
-.chip { border-radius: 14px; padding: 8px 2px 9px; text-align: center;
+.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+.stat { border-radius: 14px; padding: 8px 2px 9px; text-align: center;
         line-height: 1; background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.10); }
-.chip .l { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+.stat .l { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
            color: var(--text-tertiary); }
-/* 20px keeps "HEAT" inside a ~72px grid column — Blitz doesn't clip,
-   so an oversized value bleeds off the panel edge. */
-.chip .n { display: block; font-size: 20px; font-weight: 700; margin-top: 6px; }
+/* 20px fits "HEAT" in a ~72px grid column; a longer mode shrinks to fit */
+.stat .n { display: block; font-size: 20px; font-weight: 700; margin-top: 6px; }
 .ok { color: var(--success); } .warn { color: var(--warning); } .info { color: var(--info); }
 </style>
 <div class="wrap">
   <div class="top"><span class="name">{{ name | upper }}</span><span class="time">{{ now.strftime('%H:%M') }}</span></div>
   <div class="hero-card"><span class="v">{{ state }}&deg;</span><span class="u">C</span></div>
-  <div class="chips">
-    <div class="chip"><div class="l">HUM</div><div class="n info">{{ states('sensor.humidity') }}%</div></div>
-    <div class="chip"><div class="l">CO2</div><div class="n warn">{{ states('sensor.co2') }}</div></div>
-    <div class="chip"><div class="l">HVAC</div><div class="n ok">{{ states('climate.living_room') | upper }}</div></div>
+  <div class="stats">
+    <div class="stat"><div class="l">HUM</div><div class="n info">{{ states('sensor.humidity') }}%</div></div>
+    <div class="stat"><div class="l">CO2</div><div class="n warn">{{ states('sensor.co2') }}</div></div>
+    <div class="stat"><div class="l">HVAC</div><div class="n ok">{{ states('climate.living_room') | upper }}</div></div>
   </div>
 </div>
 """

@@ -60,14 +60,20 @@ async def run(ctx: Context) -> None:
         "exactly once",
     )
 
+    # HTML text shrinks to fit down to 10px: only a reading too long even
+    # there is cut with "…", and reported
     stress = await mcp.call(
         "geekmagic__render_view",
         view=view_id,
-        states={"sensor.outside_temperature": "-12.5 (estimated)"},
+        states={
+            "sensor.outside_temperature": (
+                "-12.5 °C, estimated from the weather station two valleys away"
+            )
+        },
     )
     check(
-        any("past the side" in p for p in stress["slots"][1].get("problems", [])),
-        "render_view: stand-in states, and text past the cell is reported",
+        any('cut with "…"' in p for p in stress["slots"][1].get("problems", [])),
+        "render_view: stand-in states, and text cut even at 10px is reported",
         stress["slots"][1],
     )
     output = await mcp.call(

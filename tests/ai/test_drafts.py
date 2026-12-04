@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from types import SimpleNamespace
 
 import pytest
@@ -68,11 +67,17 @@ async def test_stand_in_states_reach_the_render(api: Agent, store: GeekMagicStor
     view_id = await html_view(store, hero)
     fits = await call(api, "geekmagic__render_view", view=view_id)
     assert "problems" not in fits["slots"][0]
+    # "-12.5 °C" only shrinks to fit; this doesn't fit even at the minimum
     long = await call(
-        api, "geekmagic__render_view", view=view_id, states={"sensor.temp": "-12.5 °C"}
+        api,
+        "geekmagic__render_view",
+        view=view_id,
+        states={"sensor.temp": "-12.5 °C, feels like -19 °C"},
     )
-    (overflow,) = long["slots"][0]["problems"]
-    assert re.fullmatch(r'text runs past the side of the cell: "-12\.5 °C" by \d+px', overflow)
+    (cut,) = long["slots"][0]["problems"]
+    assert (
+        cut == 'text doesn\'t fit even at 10px and is cut with "…": "-12.5 °C, feels like -19 °C"'
+    )
 
 
 async def test_unavailable_stand_ins_drop_readings(hass: HomeAssistant, api: Agent) -> None:

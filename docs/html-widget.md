@@ -103,8 +103,23 @@ The built-in widgets' markup, so a custom cell sits next to them without looking
 - **Icons:** `{{ icon('mdi:thermometer', 'warning', 24) }}` draws any [Material Design Icons](https://pictogrammers.com/library/mdi/) glyph from the embedded font. By hand, the kit's `icon` class takes the codepoint: `<span class="icon">&#xF050F;</span>`.
 - **Fonts:** text inherits the theme's font stack, which includes embedded fonts for Chinese, Japanese, Korean, Thai, Arabic and Devanagari. A `font-family` of your own replaces that stack, so end it with `var(--script-fonts)` to keep those scripts from drawing as boxes: `font-family: "DejaVu Sans", var(--script-fonts);`.
 - **Numbers:** states are strings. Convert with `| float(0)` before doing math or comparisons; the `0` is the fallback for `unavailable`.
-- **Truncating:** `truncate` has a 5-character leeway by default, so pass all four arguments to cut exactly: `{{ name | truncate(12, true, '…', 0) }}`.
+- **Truncating:** long text already shrinks to fit (see [Text fits by default](#text-fits-by-default)). To cut it instead, note that `truncate` has a 5-character leeway by default, so pass all four arguments to cut exactly: `{{ name | truncate(12, true, '…', 0) }}`.
 - **SVG colours:** `var(--x)` doesn't resolve inside SVG `fill`/`stroke` attributes. Use the helpers, or `{{ color('warning') }}` for a concrete theme colour (or pick one in Jinja, as the [power dial](#power-dial-svg) does).
+
+### Text fits by default
+
+Text too wide for its cell doesn't run past the edge: `unavailable` in a 3×3 cell, a long friendly name or a long destination shrinks to fit, and is cut with "…" if it still doesn't fit at 10px. Every HTML widget cell starts with this rule, read by the rendering engine (blitz-py 0.8.0 and later):
+
+```css
+:root { --text-shrink: 10px ellipsis; }
+```
+
+- **What shrinks:** a block whose text can't wrap and is wider than the block: a `white-space: nowrap` line (the kit's `.t-hero`, `.t-value`, `.t-unit` and `.t-label` are nowrap) or a single word longer than the line. The block's whole text is laid out smaller by one factor, so a value and its unit keep their proportions, and the block gets shorter with its text. Text that fits is drawn exactly as written.
+- **The minimum** is 10px of the block's own font size: a 60px hero can go down to 10px, and a unit span inside it at `0.4em` keeps its proportion, so it can end below 10px. At the minimum, what still doesn't fit is cut with "…" at the block's edge.
+- **Flex and grid items shrink with their container**, without `min-width: 0`: in the [departure board](#departure-board), the `flex: 1` destination gets the room the line badge and the minutes leave, and its text fits that.
+- **Wrapping paragraphs are not shrunk.** Text that can wrap wraps as usual; only a word wider than the line shrinks its paragraph. Height never triggers anything: a block too tall for its cell is not fitted, so cut long multi-line text in the template.
+- **Opting out:** `--text-shrink: none` on an element turns it off for that element and everything inside (the property inherits), e.g. `<div class="cell" style="--text-shrink: none">`, or `:root { --text-shrink: none; }` in your `<style>` for the whole cell. Your CSS comes after the default, so it wins.
+- **Changing the minimum:** set your own value, a size or a percentage of the block's font size: `:root { --text-shrink: 14px ellipsis; }`, or `.t-hero { --text-shrink: 50% ellipsis; }`. Without `ellipsis`, text at the minimum overflows as it used to (or is cut by `text-overflow: ellipsis` in an `overflow: hidden` box).
 
 ## Examples
 
@@ -691,7 +706,7 @@ An SVG half-circle drawn with `stroke-dasharray`. SVG paint attributes can't rea
 
 #### Departure board
 
-A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delayed trains in red and long names truncated in the template.
+A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delayed trains in red. A destination too long for its row shrinks to fit (see [Text fits by default](#text-fits-by-default)), so the template doesn't truncate it.
 
 <img src="../samples/html/departures.png" alt="Departure board" width="200">
 
@@ -717,7 +732,7 @@ A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delay
   {% for d in state_attr('sensor.next_trains', 'departures')[:4] %}
   <div class="row">
     <span class="line">{{ d.line }}</span>
-    <span class="dest">{{ d.destination | truncate(12, true, '…', 0) }}</span>
+    <span class="dest">{{ d.destination }}</span>
     <span class="min {{ 'late' if d.delay }}">{{ d.minutes }}<small> min</small></span>
   </div>
   {% endfor %}
@@ -977,7 +992,7 @@ A record built from `repeating-radial-gradient` grooves spins only while `media_
 <div class="pivot"></div><div class="arm"></div>
 <div class="meta">
   <div>
-    <div class="title">{{ state_attr('media_player.living_room', 'media_title') | truncate(16, true, '…', 0) }}</div>
+    <div class="title">{{ state_attr('media_player.living_room', 'media_title') }}</div>
     <div class="artist">{{ state_attr('media_player.living_room', 'media_artist') }}</div>
   </div>
   <div class="bars">
@@ -1209,4 +1224,4 @@ Three soft radial-gradient blobs wander on ping-pong paths and scale as they cro
 
 ## Limitations
 
-No JavaScript, no network fetches (use `picture()` for an entity's picture, `data:` URIs for others), and nothing animates inside an `<svg>` (animate its wrapper). `filter` does `blur()` and `drop-shadow()` only: colour filters such as `grayscale()` are ignored, and only the first function of a list applies. `text-shadow` and `background-clip: text` work. `text-overflow: ellipsis` draws the "…" on a single `white-space: nowrap` line in an `overflow: hidden` box; for anything else, truncate long strings in the template (e.g. `{{ name | truncate(12, true, '…', 0) }}`).
+No JavaScript, no network fetches (use `picture()` for an entity's picture, `data:` URIs for others), and nothing animates inside an `<svg>` (animate its wrapper). `filter` does `blur()` and `drop-shadow()` only: colour filters such as `grayscale()` are ignored, and only the first function of a list applies. `text-shadow` and `background-clip: text` work. Long text shrinks to fit its block's width (see [Text fits by default](#text-fits-by-default)), never its height: truncate text that wraps into too many lines in the template (e.g. `{{ name | truncate(12, true, '…', 0) }}`). `text-overflow: ellipsis` draws the "…" on a single `white-space: nowrap` line in an `overflow: hidden` box.

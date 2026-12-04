@@ -9,7 +9,7 @@ authors = [{ name = "Adrien Brault" }]
 dependencies = [
     "pillow>=10.0.0",
     "aiohttp>=3.8.0",
-    "blitz-py==0.7.0",
+    "blitz-py==0.8.0",
 ]
 
 [project.optional-dependencies]
@@ -50,7 +50,7 @@ dev = [
     # resolves one of them.
     "hassil>=2.0.5,<3; python_version < '3.13'",
     "home-assistant-intents>=2024.12.9,<2025.2; python_version < '3.13'",
-    "blitz-py==0.7.0",
+    "blitz-py==0.8.0",
 ]
 
 [tool.pytest.ini_options]

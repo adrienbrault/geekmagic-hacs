@@ -1,7 +1,9 @@
 """HTML widget — user-authored HTML/CSS with Jinja templating.
 
 The whole rendering pipeline is Blitz-based; this widget simply passes
-the user's (Jinja-rendered) markup through as the cell fragment. The
+the user's (Jinja-rendered) markup through as the cell fragment, behind
+one default: text too wide for its box shrinks to fit
+(``TEXT_FIT_STYLE``), which the template's own CSS can override. The
 pipeline wraps it with the theme's CSS variables, the fluid kit, and
 theme chrome, so user templates can use ``var(--text-primary)``,
 ``.cell`` / ``.t-hero`` / ``.hide-short`` etc. directly.
@@ -25,7 +27,7 @@ from jinja2 import TemplateSyntaxError, meta, nodes
 from jinja2.sandbox import SandboxedEnvironment
 
 from ..history import CHART_RESAMPLE_BUCKETS, Series, series_range
-from ..htmldoc import CellContext, mdi_span
+from ..htmldoc import TEXT_FIT_CSS, TEXT_FIT_MIN_PX, CellContext, mdi_span
 from ._htmlkit import template_helpers
 from .base import Widget, WidgetConfig
 from .state import WidgetState
@@ -74,6 +76,11 @@ def history_hours(value: Any) -> float | None:
     if not 0 < hours <= HISTORY_MAX_HOURS:
         return None
     return hours
+
+
+# Prefixed to every fragment: text fits by default (``TEXT_FIT_CSS``), and
+# the template's own CSS comes later in the cell document, so it wins.
+TEXT_FIT_STYLE = f"<style>{TEXT_FIT_CSS}</style>"
 
 
 def _unique(items: Iterable[Any]) -> list[Any]:
@@ -311,7 +318,10 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             "Blitz, not a browser: flexbox, grid, gradients, transforms, border-radius, "
             "box-shadow, clip-path, inline SVG, media queries. Each cell is its own "
             "viewport, so vmin/vw scale with the cell. No JavaScript, no network: "
-            "picture() for images. Text is not clipped: keep it short. Absolutely "
+            "picture() for images. Text that can't wrap to fit its box (a nowrap line, "
+            f"a word longer than the box) shrinks, down to {TEXT_FIT_MIN_PX}px, then ends "
+            'in "…"; --text-shrink: none on an element (or :root, the whole cell) turns '
+            "that off, and its text runs past the cell's edge. Absolutely "
             "positioned elements paint over in-flow ones whatever their order: give text "
             "that must stay on top position: relative and a z-index."
         ),
@@ -333,7 +343,10 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
             ".t-label": (
                 "a small bold caption in the secondary colour (not uppercased: use | upper)"
             ),
-            "note": "the .t-* classes keep their text on one line: it never wraps",
+            "note": (
+                "the .t-* classes keep their text on one line: it never wraps, it shrinks "
+                'to fit, then ends in "…"'
+            ),
             ".hide-short / .hide-narrow / .hide-small": (
                 "hidden when the cell is under 100px tall / 100px wide / 130px either way"
             ),
@@ -367,10 +380,11 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
 def _placeholder(message: str, icon: str = "code-tags") -> str:
     """Placeholder fragment for empty or broken templates.
 
-    ``.t-label`` is nowrap and Blitz neither clips nor ellipsizes, so an
-    unmeasured caption bleeds past the panel edges — keep the words
-    short and let them wrap per-word instead (one nowrap span per word;
-    the flex column stacks what doesn't fit on one line).
+    ``.t-label`` is nowrap, so the whole caption on one line would shrink
+    to fit a small cell — keep the words at the label size and let them
+    wrap per-word instead (one nowrap span per word; the flex column
+    stacks what doesn't fit on one line). A single word too wide for the
+    cell still shrinks (``TEXT_FIT_CSS``).
     """
     words = "".join(
         f'<span style="white-space: nowrap">{escape(word)}</span>'
@@ -477,17 +491,18 @@ class HtmlWidget(Widget):
         return _render_template(self.html, state, self.dynamic_entity_id, ctx)
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
-        """Render the HTML widget fragment."""
+        """Render the HTML widget fragment, behind ``TEXT_FIT_STYLE``."""
         if not self.html.strip():
-            return _placeholder("No HTML configured")
-
-        try:
-            return self.render_source(ctx, state)
-        except Exception as err:
-            _LOGGER.exception("Invalid Jinja template in HTML widget")
-            # For whoever renders to check (geekmagic__render_view)
-            ctx.extra.setdefault("problems", []).append(template_error(err))
-            return _placeholder("Template error", icon="alert-circle-outline")
+            fragment = _placeholder("No HTML configured")
+        else:
+            try:
+                fragment = self.render_source(ctx, state)
+            except Exception as err:
+                _LOGGER.exception("Invalid Jinja template in HTML widget")
+                # For whoever renders to check (geekmagic__render_view)
+                ctx.extra.setdefault("problems", []).append(template_error(err))
+                fragment = _placeholder("Template error", icon="alert-circle-outline")
+        return TEXT_FIT_STYLE + fragment
 
     def get_entities(self) -> list[str]:
         """Return entity IDs this widget depends on.

@@ -19,7 +19,7 @@
   {% for d in state_attr('sensor.next_trains', 'departures')[:4] %}
   <div class="row">
     <span class="line">{{ d.line }}</span>
-    <span class="dest">{{ d.destination | truncate(12, true, '…', 0) }}</span>
+    <span class="dest">{{ d.destination }}</span>
     <span class="min {{ 'late' if d.delay }}">{{ d.minutes }}<small> min</small></span>
   </div>
   {% endfor %}

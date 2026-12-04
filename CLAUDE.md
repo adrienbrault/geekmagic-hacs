@@ -238,14 +238,17 @@ preview is an unrotated device's GIF byte for byte: both go through
 ``view.render_animated`` (frames on ``animation.frame_timing``, then the
 encoding).
 
-`manifest.json` pins blitz-py **exactly** (`==0.7.0`). 0.6.0 fixed a
+`manifest.json` pins blitz-py **exactly** (`==0.8.0`). 0.6.0 fixed a
 native leak of ~16 KB per render call (a new render thread per call;
 ~5.8 MB/hour per display at the 10 s refresh, issue #209). 0.7.0 builds
 Blitz from the `blitz-py` branch of adrienbrault/blitz (upstream main
 plus the fork's fix branches; Stylo 0.24, Parley 0.13, vello_cpu 0.4):
 text moves by about 1px, and the engine now paints `text-shadow`,
 `text-overflow: ellipsis`, `outline-offset`, `background-clip: text`
-and CSS `filter: blur()`/`drop-shadow()`; no Python API change. Keep it an
+and CSS `filter: blur()`/`drop-shadow()`; no Python API change. 0.8.0
+adds the `--text-shrink` custom property (adrienbrault/blitz#3, below)
+and renders every document that doesn't set it pixel-identically to
+0.7.0 (all samples unchanged). Keep it an
 exact pin, and keep `pyproject.toml` on the same `==` so CI tests what
 users run: with `>=`, HA installs the newest blitz-py on every fresh
 install, so an engine release would reach users under integration
@@ -280,7 +283,16 @@ blitz-py capabilities adopted so far: ``measure_text`` (0.3.0) and
 ``ellipsize`` (0.4.0) drive ``widgets/_textfit.py`` — engine-native
 shaping over the embedded fonts (the same stacks the documents
 draw with, `_textfit._FAMILY_CSS`); ``register_fonts`` (0.4.0) makes fonts process-wide;
-``render_layers`` (0.4.0) composites the screen engine-side. Still
+``render_layers`` (0.4.0) composites the screen engine-side;
+``--text-shrink`` (0.8.0) fits HTML widget text: ``htmldoc.TEXT_FIT_CSS``
+(``:root { --text-shrink: 10px ellipsis; }``) is prefixed to every HTML
+widget fragment (``widgets/html.TEXT_FIT_STYLE``), so the template's own
+CSS overrides it. The built-ins don't set it yet: they fit in Python with
+semantics the property lacks (suffix reserve, identity rules, and
+``fit_hero`` GROWS text to the cell height). Moving them means putting
+``TEXT_FIT_CSS`` in ``build_cell_document`` and dropping a Python fitter
+one widget at a time with a sample diff each (``_cardfit.fit_caption_sized``
+first); ``fit_hero`` stays until there is a grow counterpart. Still
 available but not yet adopted: ``fit_font_size`` / ``line_clamp`` /
 ``wrap_balanced`` (the Python fitters in ``_cardfit``/``media`` carry
 extra semantics — suffix reserve, identity rules — that need mapping
@@ -319,9 +331,11 @@ boot, with no traceback, until the integration was deleted). Rules:
 - The child (`engine_selftest.main`, started with `-s -P -X faulthandler`, Core's environment
   and Core's `sys.path`) imports the package's submodules WITHOUT its
   `__init__`, so everything it reaches must stay HA-free: `htmldoc`,
-  `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`. It
-  renders one neon 2x2 frame through `Layout.render`; a new engine
-  capability adopted in production belongs in that frame too.
+  `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`,
+  `cellcheck`. It renders one neon 2x3 frame through `Layout.render`
+  (its HTML cell runs `--text-shrink` down to the "…"), then lays its
+  cells out as `cellcheck` does; a new engine capability adopted in
+  production belongs in that frame too.
 - A pass is cached in `Store` under blitz-py version + Python + machine
   + CPU flags hash + integration version; failures are never cached.
   A failure blocks the engine for the process, logs one error (signal,
@@ -334,7 +348,24 @@ boot, with no traceback, until the integration was deleted). Rules:
 Blitz engine gotchas (verified on 0.4.2, re-verified on 0.5.0 — the
 engine bump fixed none of these, keep every workaround; 0.7.0 added the
 "…" for `text-overflow: ellipsis`, `text-shadow`, `background-clip:
-text` and blur/drop-shadow `filter`, the rest is not re-verified):
+text` and blur/drop-shadow `filter`, 0.8.0 `--text-shrink`, the rest is
+not re-verified):
+- `--text-shrink: none | [<px> | <percentage>] ellipsis?` (0.8.0) is
+  an inherited custom property the engine reads: a block whose
+  UNBREAKABLE text (a `nowrap` line, a word longer than the line) is
+  wider than its content box lays its text out smaller by one factor
+  (font size, letter/word spacing, absolute line-height), down to the
+  minimum, then `ellipsis` cuts it with "…" whatever the box's
+  `overflow`. The minimum applies to the BLOCK's own font size, so a
+  smaller span (a `0.4em` unit) ends below it. The block's height
+  follows the smaller text (the box gets shorter; a `space-evenly`
+  column re-spreads). Height never triggers it, and text that can wrap
+  is not fitted (only a too-long word shrinks its paragraph). A fitted
+  flex/grid item's min-content drops (zero with `ellipsis`), so it
+  shrinks with its container without `min-width: 0`. Unset or `none`
+  renders byte-identically. Only HTML widget cells set it
+  (`TEXT_FIT_CSS`); built-ins still fit and truncate in Python, so the
+  rules below about truncating still hold for them.
 - `var(--x)` does NOT resolve inside SVG paint attributes — pass
   concrete colors (`css_rgb(theme.x)`) to the SVG helpers.
 - `text-overflow: ellipsis` paints "…" only since blitz-py 0.7.0, and
@@ -376,6 +407,11 @@ text` and blur/drop-shadow `filter`, the rest is not re-verified):
 - Text measured for fitting must use the theme's real face and case —
   `widgets/_textfit.py` (`metrics_for(theme)`) is the canonical
   measurer; `_cardfit.py` builds card geometry on top of it.
+- A reused `Template` (`set_html` again) cascades its `<style>`
+  elements in the order of the engine's recycled node ids, not document
+  order: equal-specificity rules in two blocks swap from one call to the
+  next. `cellcheck._one_stylesheet` merges a document's blocks into one
+  first; any other reuse of a `Template` needs the same.
 - No container queries. `filter` does `blur()` and `drop-shadow()`
   only: the colour filters (`grayscale()`, `brightness()`...) are
   ignored, and only the first function of a list applies. `text-shadow`
@@ -451,8 +487,10 @@ whose order is the order agents get them in. Rules:
   `ctx.extra["problems"]` (the HTML widget's template errors), and
   `cellcheck`'s text an HTML cell cuts off (past a side, the top or the
   bottom; only the part an `overflow: hidden` / `text-overflow` element
-  leaves visible counts). A widget that falls back
-  to a placeholder should report why there.
+  leaves visible counts) and text the default fitting cuts with "…"
+  even at 10px (`text_cut_at_minimum`: a second layout at the minimum
+  without the "…"; text that only shrank is no problem). A widget that
+  falls back to a placeholder should report why there.
 - Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails
   when a template name is missing from it.

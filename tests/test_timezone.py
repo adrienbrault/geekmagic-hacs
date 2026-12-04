@@ -13,7 +13,7 @@ from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.clock import ClockWidget
 from custom_components.geekmagic.widgets.datetime import DateTimeWidget
 from custom_components.geekmagic.widgets.helpers import resolve_timezone
-from custom_components.geekmagic.widgets.html import HtmlWidget
+from custom_components.geekmagic.widgets.html import TEXT_FIT_STYLE, HtmlWidget
 from custom_components.geekmagic.widgets.state import WidgetState
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
 
@@ -100,7 +100,7 @@ async def test_html_uses_ha_timezone(
     state = await build_widget_state(widget)
     ctx = CellContext(width=240, height=240, slot_index=0, theme=DEFAULT_THEME)
     assert str(state.now.tzinfo) == timezone
-    assert widget.render_html(ctx, state) == expected
+    assert widget.render_html(ctx, state) == TEXT_FIT_STYLE + expected
 
 
 @pytest.mark.parametrize(

@@ -49,11 +49,11 @@ class RenderViewTool(ReadOnlyTool):
         "and clear_slots. Test values: states, forecasts and histories stand in for the real "
         "ones, to see long, negative, unavailable or missing values. Returns each slot's size, "
         "widget and problems, listed only when there are some (missing, unavailable or "
-        "non-numeric entities, invalid options, template errors, text running past the cell, "
-        "empty slots), and image_url: a link to the 240x240 PNG, valid for 10 minutes, for "
-        "clients that can fetch URLs. A view with animated widgets also gets animation: its "
-        "loop, frames_url (frames across the loop in one image), gif_url, and whether the GIF "
-        "fits the display's upload."
+        "non-numeric entities, invalid options, template errors, text running past the cell "
+        'or cut with "…", empty slots), and image_url: a link to the 240x240 PNG, valid for '
+        "10 minutes, for clients that can fetch URLs. A view with animated widgets also gets "
+        "animation: its loop, frames_url (frames across the loop in one image), gif_url, and "
+        "whether the GIF fits the display's upload."
     )
     parameters = vol.Schema(
         {
