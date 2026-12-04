@@ -21,12 +21,17 @@ preview) showing one location fetch it once.
   place names over it) is stitched once per location, zoom and style, in
   the executor, and kept in memory; a failure is retried after
   ``BASEMAP_RETRY``. Map servers only ever see tile indices.
+- OpenStreetMap tiles (``MapStyle.persist``) are also kept on disk, under
+  ``.storage/geekmagic.map_tiles`` (``map_tile_cache``), for as long as
+  their caching headers allow, and revalidated with conditional requests
+  once expired: a restart does not download them again, and the basemap
+  is rebuilt when its tiles expire, as OpenStreetMap's tile policy asks.
 - Every request carries the integration's own User-Agent
   (``USER_AGENT``): OpenStreetMap blocks generic library ones, Home
   Assistant's included, and every operator can tell this app's traffic
   apart and reach the project.
 
-Nothing is written to disk. Nothing here raises: a failure keeps serving
+Only map tiles are written to disk. Nothing here raises: a failure keeps serving
 what was fetched before (or nothing), and is logged at WARNING once, then
 at DEBUG until a fetch succeeds again (always DEBUG for the preview).
 Each location refreshes in a background task, and callers wait for it at
@@ -39,15 +44,19 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from aiohttp import ClientTimeout
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import STORAGE_DIR
 from homeassistant.loader import async_get_integration
 from homeassistant.util.hass_dict import HassKey
+from multidict import CIMultiDict
 from PIL import Image, ImageEnhance
 
+from . import map_tile_cache
 from .const import DOMAIN
 from .radar_tiles import (
     REGION_PX,
@@ -103,6 +112,8 @@ class MapStyle:
     # The base is dimmed and desaturated so the radar stays readable
     brightness: float = 1.0
     saturation: float = 1.0
+    # Keep the tiles on disk per their caching headers (map_tile_cache)
+    persist: bool = False
 
 
 MAP_STYLES: dict[str, MapStyle] = {
@@ -110,8 +121,12 @@ MAP_STYLES: dict[str, MapStyle] = {
     "satellite": MapStyle(
         _ESRI.format(service="World_Imagery"), _DARK_LABELS, brightness=0.55, saturation=0.6
     ),
+    # OpenStreetMap's tile policy: https://operations.osmfoundation.org/policies/tiles/
     "streets": MapStyle(
-        "https://tile.openstreetmap.org/{z}/{x}/{y}.png", brightness=0.45, saturation=0.25
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        brightness=0.45,
+        saturation=0.25,
+        persist=True,
     ),
 }
 DEFAULT_STYLE = "dark"
@@ -143,6 +158,11 @@ CACHED_WAIT = 1.0
 DATA_RADAR: HassKey[RadarCache] = HassKey("geekmagic_radar")
 # A stable User-Agent naming the app, with a contact URL
 USER_AGENT = "GeekMagic-HACS/{version} (+https://github.com/adrienbrault/geekmagic-hacs)"
+
+
+def tile_cache_dir(hass: HomeAssistant) -> Path:
+    """Where persisted map tiles live, beside the integration's stores."""
+    return Path(hass.config.path(STORAGE_DIR, f"{DOMAIN}.map_tiles"))
 
 
 def _monotonic() -> float:
@@ -185,6 +205,9 @@ class _Location:
     base: Image.Image | None = None
     labels: Image.Image | None = None
     basemap_retry_at: float = 0.0
+    # Wall clock: a persisted layer's tiles expire then (rebuilt from the
+    # disk cache, revalidating what expired); None when nothing expires
+    basemap_expires_at: float | None = None
     task: asyncio.Task[None] | None = None
     # Failures of the running refresh log at DEBUG only while every caller
     # waiting on it is quiet (the panel preview)
@@ -209,6 +232,7 @@ class RadarCache:
         self._locations: dict[_LocationKey, _Location] = {}
         self._warned: set[str] = set()
         self._headers: dict[str, str] | None = None
+        self.tile_dir = tile_cache_dir(hass)
 
     # --- public -------------------------------------------------------------
 
@@ -313,10 +337,13 @@ class RadarCache:
         return missing
 
     @staticmethod
-    def _basemap_due(key: _LocationKey, loc: _Location, now: float) -> bool:
+    def _basemap_expired(loc: _Location) -> bool:
+        return loc.basemap_expires_at is not None and _wall() >= loc.basemap_expires_at
+
+    def _basemap_due(self, key: _LocationKey, loc: _Location, now: float) -> bool:
         style = MAP_STYLES[key[1]]
         missing = loc.base is None or (style.labels_url is not None and loc.labels is None)
-        return missing and now >= loc.basemap_retry_at
+        return (missing or self._basemap_expired(loc)) and now >= loc.basemap_retry_at
 
     def _refresh_due(self, key: _LocationKey, loc: _Location, now: float) -> bool:
         return (
@@ -352,15 +379,19 @@ class RadarCache:
             self._headers = {"User-Agent": USER_AGENT.format(version=version)}
         return self._headers
 
-    async def _async_download(self, url: str) -> bytes:
+    async def _async_request(
+        self, url: str, headers: dict[str, str] | None = None
+    ) -> tuple[int, bytes, CIMultiDict[str]]:
+        """``(status, body, headers)`` of a 200, or of a 304 to a conditional request."""
         session = async_get_clientsession(self._hass)
+        request_headers = {**await self._async_user_agent(), **(headers or {})}
         async with session.get(
-            url,
-            headers=await self._async_user_agent(),
-            timeout=ClientTimeout(total=FETCH_TIMEOUT),
+            url, headers=request_headers, timeout=ClientTimeout(total=FETCH_TIMEOUT)
         ) as response:
             if response.status == 410:
                 raise RadarGoneError("HTTP 410")
+            if response.status == 304 and headers:
+                return 304, b"", CIMultiDict(response.headers)
             if response.status != 200:
                 raise RadarFetchError(f"HTTP {response.status}")
             # The cap holds on the bytes received, whatever Content-Length says
@@ -369,7 +400,10 @@ class RadarCache:
                 data += chunk
                 if len(data) > MAX_BODY_BYTES:
                     raise RadarFetchError(f"larger than {MAX_BODY_BYTES} bytes")
-            return bytes(data)
+            return 200, bytes(data), CIMultiDict(response.headers)
+
+    async def _async_download(self, url: str) -> bytes:
+        return (await self._async_request(url))[1]
 
     async def _async_refresh_index(
         self, source: str, loc: _Location, *, force: bool = False
@@ -432,31 +466,116 @@ class RadarCache:
             )
         return gone
 
+    async def _async_persisted_tile(
+        self, key: map_tile_cache.TileKey, url: str
+    ) -> tuple[bytes, float]:
+        """A tile through the disk cache, and until when it may be used as is.
+
+        Fresh on disk: no request. Expired: a conditional request (304
+        keeps the bytes). A failed request falls back to the cached tile
+        while its server allows (stale-if-error), to be tried again after
+        ``BASEMAP_RETRY``.
+        """
+        hass = self._hass
+        cached = await hass.async_add_executor_job(map_tile_cache.read, self.tile_dir, key, url)
+        if cached is not None and cached.is_fresh(_wall()):
+            return cached.data, cached.fresh_until
+        try:
+            status, body, headers = await self._async_request(
+                url, cached.conditional_headers() if cached is not None else None
+            )
+        except Exception:
+            if cached is not None and cached.usable_on_error(_wall()):
+                return cached.data, _wall() + BASEMAP_RETRY
+            raise
+        fresh_until, stale_until = map_tile_cache.freshness(headers, _wall())
+        if status == 304 and cached is not None:
+            tile = replace(
+                cached,
+                etag=headers.get("ETag") or cached.etag,
+                last_modified=headers.get("Last-Modified") or cached.last_modified,
+                fresh_until=fresh_until,
+                stale_until=stale_until,
+            )
+        else:
+            tile = map_tile_cache.CachedTile(
+                url=url,
+                data=body,
+                etag=headers.get("ETag"),
+                last_modified=headers.get("Last-Modified"),
+                fresh_until=fresh_until,
+                stale_until=stale_until,
+            )
+        await hass.async_add_executor_job(map_tile_cache.write, self.tile_dir, key, tile)
+        return tile.data, tile.fresh_until
+
     async def _async_fetch_layer(
-        self, url: str, zoom: int, cover: list, style: MapStyle | None = None
-    ) -> Image.Image:
-        bodies = await asyncio.gather(
-            *(self._async_download(url.format(z=zoom, x=x, y=y)) for x, y, _, _ in cover)
-        )
+        self,
+        url: str,
+        zoom: int,
+        cover: list,
+        style: MapStyle | None = None,
+        persist_as: str | None = None,
+    ) -> tuple[Image.Image, float | None]:
+        """A stitched layer, and until when its tiles are fresh (persisted layers only).
+
+        ``persist_as``: the disk cache's name for the layer, or None to
+        download every tile.
+        """
+        fresh_until: float | None = None
+        if persist_as is None:
+            bodies = await asyncio.gather(
+                *(self._async_download(url.format(z=zoom, x=x, y=y)) for x, y, _, _ in cover)
+            )
+        else:
+            results = await asyncio.gather(
+                *(
+                    self._async_persisted_tile(
+                        (persist_as, zoom, x, y), url.format(z=zoom, x=x, y=y)
+                    )
+                    for x, y, _, _ in cover
+                )
+            )
+            bodies = [body for body, _ in results]
+            fresh_until = min((until for _, until in results), default=None)
+            await self._hass.async_add_executor_job(map_tile_cache.evict, self.tile_dir)
         tiles = [(left, top, body) for (_, _, left, top), body in zip(cover, bodies, strict=True)]
-        return await self._hass.async_add_executor_job(_stitch, tiles, style)
+        image = await self._hass.async_add_executor_job(_stitch, tiles, style)
+        return image, fresh_until
 
     async def _async_fetch_basemap(self, key: _LocationKey, loc: _Location) -> None:
-        """Fetch whichever basemap layer is missing; each one is kept as it arrives."""
+        """Fetch whichever basemap layer is missing or expired; each one is kept as it arrives.
+
+        A rebuilt layer that looks the same keeps the old image, so the
+        snapshot (and everything drawn from it) stays as it is.
+        """
         _, style_name, lat, lon, zoom = key
         style = MAP_STYLES[style_name]
         cover = basemap_cover(lat, lon, zoom + 1, REGION_PX, REGION_PX)
         failure: BaseException | None = None
+        expired = self._basemap_expired(loc)
+        expiries: list[float] = []
         layers = [("base", style.base_url, style)]
         if style.labels_url is not None:
             layers.append(("labels", style.labels_url, None))
         for attr, url, effect in layers:
-            if getattr(loc, attr) is not None:
+            current: Image.Image | None = getattr(loc, attr)
+            if current is not None and not expired:
                 continue
+            persist_as = f"{style_name}-{attr}" if style.persist else None
             try:
-                setattr(loc, attr, await self._async_fetch_layer(url, zoom + 1, cover, effect))
+                image, fresh_until = await self._async_fetch_layer(
+                    url, zoom + 1, cover, effect, persist_as
+                )
             except Exception as err:
                 failure = err
+                continue
+            if current is None or image.tobytes() != current.tobytes():
+                setattr(loc, attr, image)
+            if fresh_until is not None:
+                expiries.append(fresh_until)
+        if expiries:
+            loc.basemap_expires_at = min(expiries)
         if failure is not None:
             loc.basemap_retry_at = _monotonic() + BASEMAP_RETRY
             self._log_failure(

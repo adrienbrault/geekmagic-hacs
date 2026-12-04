@@ -87,6 +87,14 @@ async def loaded_integration(hass):
     await async_get_integration(hass, DOMAIN)
 
 
+@pytest.fixture(autouse=True)
+def tile_dir(tmp_path):
+    """Persisted map tiles go to a temporary folder, not the test config dir."""
+    folder = tmp_path / "map_tiles"
+    with patch.object(radar_source, "tile_cache_dir", lambda hass: folder):
+        yield folder
+
+
 @pytest.fixture
 def clock():
     fake = FakeClock()
@@ -538,3 +546,138 @@ async def test_every_request_names_the_integration(hass, aioclient_mock, clock):
         "server.arcgisonline.com",
         "tile.openstreetmap.org",
     }
+
+
+# --- OpenStreetMap tiles on disk ----------------------------------------------------
+
+OSM_TILE = _png((256, 256), (90, 120, 160, 255))
+OSM_CHANGED = _png((256, 256), (160, 90, 60, 255))
+OSM_HEADERS = {
+    "Cache-Control": "max-age=90574, stale-while-revalidate=604800, stale-if-error=604800",
+    "Age": "17061",
+    "ETag": '"ac8f1703e9"',
+    "Last-Modified": "Tue, 01 Dec 2026 10:00:00 GMT",
+}
+# max-age less Age
+OSM_FRESH = 90574 - 17061
+
+
+def _serve_osm(aioclient_mock, *, content=OSM_TILE, status=200, headers=None) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(INDEX_URL, json=_index())
+    aioclient_mock.get(TILE_RE, content=TILE)
+    aioclient_mock.get(
+        OSM_RE, content=content, status=status, headers=OSM_HEADERS if headers is None else headers
+    )
+
+
+def _osm_calls(aioclient_mock) -> list[tuple[str, dict]]:
+    return [
+        (str(url), headers or {})
+        for _, url, _, headers in aioclient_mock.mock_calls
+        if OSM_RE.match(str(url))
+    ]
+
+
+async def test_streets_tiles_survive_a_restart(hass, aioclient_mock, clock, tile_dir):
+    _serve_osm(aioclient_mock)
+    before = await _get(hass, style="streets")
+    assert before is not None and before.base is not None
+    fetched = _osm_calls(aioclient_mock)
+    assert fetched
+    assert list(tile_dir.rglob("*.png"))
+
+    # A restart: a new cache, the same disk
+    _serve_osm(aioclient_mock)
+    restarted = RadarCache(hass)
+    after = await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+
+    assert after is not None and after.base is not None
+    assert not _osm_calls(aioclient_mock)
+    assert after.base.tobytes() == before.base.tobytes()
+
+
+async def test_expired_streets_tiles_are_revalidated(hass, aioclient_mock, clock):
+    """Past their max-age: conditional requests, and a 304 changes nothing."""
+    _serve_osm(aioclient_mock)
+    snapshot = await _get(hass, style="streets")
+    count = len(_osm_calls(aioclient_mock))
+
+    # Still fresh: nothing asked
+    clock.advance(OSM_FRESH - 60)
+    _serve_osm(aioclient_mock)
+    assert await _get(hass, style="streets") is snapshot
+    assert not _osm_calls(aioclient_mock)
+
+    clock.advance(120)
+    _serve_osm(aioclient_mock, content=b"", status=304)
+    again = await _get(hass, style="streets")
+
+    calls = _osm_calls(aioclient_mock)
+    assert len(calls) == count
+    for _, headers in calls:
+        assert headers["If-None-Match"] == OSM_HEADERS["ETag"]
+        assert headers["If-Modified-Since"] == OSM_HEADERS["Last-Modified"]
+    # Unchanged tiles: the same basemap, the same snapshot
+    assert again is snapshot
+
+    # The 304 renewed them: nothing is asked for another max-age
+    clock.advance(OSM_FRESH - 60)
+    _serve_osm(aioclient_mock)
+    assert await _get(hass, style="streets") is snapshot
+    assert not _osm_calls(aioclient_mock)
+
+
+async def test_changed_streets_tiles_rebuild_the_basemap(hass, aioclient_mock, clock):
+    _serve_osm(aioclient_mock)
+    snapshot = await _get(hass, style="streets")
+    assert snapshot is not None and snapshot.base is not None
+
+    clock.advance(OSM_FRESH + 60)
+    _serve_osm(aioclient_mock, content=OSM_CHANGED)
+    changed = await _get(hass, style="streets")
+
+    assert changed is not None and changed is not snapshot
+    assert changed.base is not None
+    assert changed.base.tobytes() != snapshot.base.tobytes()
+
+
+async def test_an_expired_tile_stands_in_when_the_server_fails(hass, aioclient_mock, clock):
+    _serve_osm(aioclient_mock)
+    snapshot = await _get(hass, style="streets")
+    assert snapshot is not None and snapshot.base is not None
+
+    # After a restart, expired and the server down: the disk copy is used
+    # (stale-if-error), and asked for again after BASEMAP_RETRY
+    clock.advance(OSM_FRESH + 3600)
+    _serve_osm(aioclient_mock, content=b"", status=503)
+    restarted = RadarCache(hass)
+    after = await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    assert after is not None and after.base is not None
+    assert after.base.tobytes() == snapshot.base.tobytes()
+    assert _osm_calls(aioclient_mock)
+
+    _serve_osm(aioclient_mock, content=b"", status=503)
+    clock.advance(60)
+    await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    assert not _osm_calls(aioclient_mock)
+    clock.advance(radar_source.BASEMAP_RETRY)
+    await restarted.async_get(LAT, LON, 7, 7, style="streets", wait=5)
+    assert _osm_calls(aioclient_mock)
+
+
+async def test_without_caching_headers_tiles_keep_seven_days(hass, aioclient_mock, clock):
+    _serve_osm(aioclient_mock, headers={})
+    snapshot = await _get(hass, style="streets")
+
+    clock.advance(7 * 24 * 3600 - 60)
+    _serve_osm(aioclient_mock)
+    assert await _get(hass, style="streets") is snapshot
+    assert not _osm_calls(aioclient_mock)
+
+
+async def test_esri_tiles_are_not_written_to_disk(hass, aioclient_mock, clock, tile_dir):
+    _serve(aioclient_mock)
+    snapshot = await _get(hass)
+    assert snapshot is not None and snapshot.base is not None
+    assert not tile_dir.exists() or not list(tile_dir.rglob("*"))
