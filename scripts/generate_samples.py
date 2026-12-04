@@ -422,19 +422,41 @@ def create_fake_radar(
         field = field.filter(ImageFilter.GaussianBlur(radius=6 if heavy else 9))
         tiles.append((stamp - (frames - 1 - k) * FRAME_STEP_SECONDS, _fake_radar_tile(field)))
 
-    # Dark-gray basemap: sea, coastline, roads, towns
-    base = Image.new("RGBA", (REGION_PX, REGION_PX), (40, 42, 46, 255))
+    # A drawn map in the tones of OpenStreetMap's as the radar dims it
+    # (radar_source.MAP_STYLES["streets"]): open land, darker woods and
+    # sea, towns, and roads as dark lines (at the radar's zoom no road is
+    # drawn lighter than the land)
+    base = Image.new("RGBA", (REGION_PX, REGION_PX), (104, 104, 102, 255))
     draw = ImageDraw.Draw(base)
     draw.polygon(
         [(0, 0), (150, 0), (120, 50), (80, 70), (60, 120), (20, 150), (0, 160)],
-        fill=(26, 28, 32, 255),
+        fill=(87, 91, 93, 255),
     )
-    road = (66, 68, 74, 255)
+    woods = [
+        [(165, 0), (240, 0), (272, 25), (272, 85), (225, 95), (180, 60)],
+        [(0, 175), (65, 170), (95, 215), (60, 255), (0, 245)],
+        [(150, 185), (205, 175), (245, 210), (230, 262), (170, 258), (138, 222)],
+        [(92, 92), (132, 80), (155, 108), (128, 138), (88, 126)],
+        [(235, 120), (272, 112), (272, 175), (240, 168)],
+    ]
+    for outline in woods:
+        draw.polygon(outline, fill=(85, 88, 83, 255))
+    for x, y in [(110, 160), (180, 150), (215, 205), (70, 230), (200, 60)]:
+        draw.ellipse((x - 6, y - 6, x + 6, y + 6), fill=(95, 95, 93, 255))
+    road = (68, 66, 65, 255)
     draw.line([(0, 210), (90, 170), (180, 150), (272, 100)], fill=road, width=2)
     draw.line([(60, 272), (110, 160), (140, 60), (170, 0)], fill=road, width=2)
     draw.line([(272, 240), (180, 150)], fill=road, width=1)
-    for x, y in [(110, 160), (180, 150), (215, 205), (70, 230), (200, 60)]:
-        draw.ellipse((x - 5, y - 5, x + 5, y + 5), fill=(56, 58, 64, 255))
+    draw.line([(110, 160), (215, 205), (250, 272)], fill=road, width=1)
+    draw.line([(180, 150), (200, 60), (272, 40)], fill=road, width=1)
+    draw.line([(0, 120), (70, 230), (120, 272)], fill=road, width=1)
+    draw.line([(140, 60), (200, 60)], fill=road, width=1)
+    # A river, between the sea and the land's dark lines
+    draw.line(
+        [(80, 70), (105, 100), (150, 110), (175, 140), (215, 150), (250, 190), (272, 200)],
+        fill=(78, 80, 82, 255),
+        width=3,
+    )
     return RadarSnapshot(tiles, (0.0, 0.0), base)
 
 
