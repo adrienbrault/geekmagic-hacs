@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import replace
+from html import unescape
 from typing import Any
 
 import pytest
 
 from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.icons import get_mdi_char
+from custom_components.geekmagic.layouts.base import Layout
+from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
+from custom_components.geekmagic.layouts.grid import Grid2x2, Grid3x3
 from custom_components.geekmagic.widgets import WIDGET_CLASSES, build_widget
+from custom_components.geekmagic.widgets._cellkit import cell_box_px, cell_padding
+from custom_components.geekmagic.widgets._textfit import metrics_for
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.multi_entity import MultiEntityWidget
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
@@ -132,3 +140,185 @@ def test_empty_list_renders_a_placeholder_row():
     widget = MultiEntityWidget(WidgetConfig(widget_type="multi_entity", slot=0, options={}))
     html = widget.render_html(_ctx(), WidgetState(entity=None, entities={}))
     assert "--" in html
+
+
+# One reading far too long for any cell, beside two ordinary ones.
+LONG_TEXT = ("Finished, door locked for 2 more minutes", "")
+LONG_NUMBER = ("123456789.123", "kWh")
+
+
+def _long_reading_widget(show_name: bool = True) -> MultiEntityWidget:
+    return MultiEntityWidget(
+        WidgetConfig(
+            widget_type="multi_entity",
+            slot=0,
+            options={
+                "title": "Home",
+                "show_name": show_name,
+                "entities": [
+                    {"entity_id": "sensor.long"},
+                    {"entity_id": "sensor.temp"},
+                    {"entity_id": "sensor.humidity"},
+                ],
+            },
+        )
+    )
+
+
+def _long_reading_state(reading: tuple[str, str]) -> WidgetState:
+    rows = {
+        "sensor.long": (*reading, "Washer"),
+        "sensor.temp": ("21.5", "°C", "Temp"),
+        "sensor.humidity": ("48", "%", "Humidity"),
+    }
+    return WidgetState(
+        entity=None,
+        entities={
+            entity_id: EntityState(
+                entity_id=entity_id,
+                state=value,
+                attributes={"unit_of_measurement": unit, "friendly_name": name},
+            )
+            for entity_id, (value, unit, name) in rows.items()
+        },
+    )
+
+
+def _cell(layout: type[Layout]) -> CellContext:
+    x1, y1, x2, y2 = layout().slots[0].rect
+    return CellContext(width=x2 - x1, height=y2 - y1, slot_index=0, theme=DEFAULT_THEME)
+
+
+_ROW = re.compile(r'<div style="[^"]*gap: ([\d.]+)px">(.*?)</div>')
+_ITEM = re.compile(r'<span[^>]*style="([^"]*)"[^>]*>([^<]*)</span>')
+_PX = re.compile(r"font-size: ([\d.]+)px")
+
+
+def _px(style: str) -> float:
+    match = _PX.search(style)
+    assert match is not None, style
+    return float(match[1])
+
+
+def _rows(html: str) -> list[tuple[float, list[tuple[str, str]]]]:
+    """Each row's flex gap and its items as (style, text)."""
+    return [
+        (float(gap), [(style, unescape(text)) for style, text in _ITEM.findall(inner)])
+        for gap, inner in _ROW.findall(html)
+    ]
+
+
+def _readings(html: str) -> list[tuple[str, float]]:
+    """Every reading the rows show, with its font size."""
+    return [
+        (text, _px(style))
+        for _gap, items in _rows(html)
+        for style, text in items
+        if "font-weight: 700" in style
+    ]
+
+
+def _names(html: str) -> list[str]:
+    return [
+        text for _gap, items in _rows(html) for style, text in items if "font-weight: 600" in style
+    ]
+
+
+def _row_widths(ctx: CellContext, html: str) -> list[float]:
+    """How wide each row's content sets, measured the way the engine shapes it."""
+    tm = replace(metrics_for(ctx.theme), uppercase=False)
+    widths = []
+    for gap, items in _rows(html):
+        total = gap * (len(items) - 1)
+        for style, text in items:
+            if "font-weight: 700" in style:
+                total += tm.width(text, _px(style), "bold")
+            elif "font-weight: 600" in style:
+                total += tm.width(text, _px(style), "semibold")
+            elif match := re.search(r"(?:^|; )width: ([\d.]+)px", style):
+                total += float(match[1])  # the icon (or dot) column
+        widths.append(total)
+    return widths
+
+
+@pytest.mark.parametrize("show_name", [True, False], ids=["names", "no-names"])
+@pytest.mark.parametrize("layout", [Grid2x2, Grid3x3], ids=["2x2", "3x3"])
+@pytest.mark.parametrize("reading", [LONG_TEXT, LONG_NUMBER], ids=["text", "number"])
+def test_long_reading_truncates_inside_the_cell(
+    reading: tuple[str, str], layout: type[Layout], show_name: bool
+):
+    """A reading too long for the cell ends in "…" instead of running off it."""
+    ctx = _cell(layout)
+    html = _long_reading_widget(show_name).render_html(ctx, _long_reading_state(reading))
+    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+
+    assert all(width <= avail for width in _row_widths(ctx, html))
+    (long, long_px), (temp, _), (humidity, _) = _readings(html)
+    full = f"{reading[0]} {reading[1]}".strip()
+    assert long.endswith("…")
+    assert full.startswith(long[:-1])
+    assert long_px >= MultiEntityWidget._VALUE_MIN_PX
+    # The others are not cut down for it.
+    assert (temp, humidity) == ("21.5°C", "48%")
+
+
+@pytest.mark.parametrize("layout", [Grid2x2, FullscreenLayout], ids=["2x2", "1x1"])
+@pytest.mark.parametrize("reading", [LONG_TEXT, LONG_NUMBER], ids=["text", "number"])
+def test_one_long_reading_keeps_every_rows_name(reading: tuple[str, str], layout: type[Layout]):
+    """The long reading is cut beside its name instead of dropping every name."""
+    ctx = _cell(layout)
+    html = _long_reading_widget().render_html(ctx, _long_reading_state(reading))
+    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+
+    names = _names(html)
+    assert len(names) == 3
+    assert names[:2] == ["Washer", "Temp"]
+    assert all(width <= avail for width in _row_widths(ctx, html))
+
+
+@pytest.mark.parametrize("show_name", [True, False], ids=["names", "no-names"])
+@pytest.mark.parametrize("layout", [Grid2x2, Grid3x3], ids=["2x2", "3x3"])
+def test_one_long_reading_does_not_shrink_the_others(layout: type[Layout], show_name: bool):
+    """A reading that cannot fit even at the floor size truncates on its own.
+
+    The others keep the size a short reading in its place leaves them,
+    instead of all shrinking to the floor for it.
+    """
+    ctx = _cell(layout)
+    widget = _long_reading_widget(show_name)
+    short = widget.render_html(ctx, _long_reading_state(("Off", "")))
+    long = widget.render_html(ctx, _long_reading_state(LONG_TEXT))
+    assert _readings(long)[1:] == _readings(short)[1:]
+
+
+def test_a_reading_that_fits_only_without_names_still_drops_them():
+    """Dropping the names saves a reading that fits its row alone, as before.
+
+    Only a reading too long for its row either way is cut instead.
+    """
+    ctx = _cell(Grid2x2)
+    widget = _long_reading_widget()
+    state = _long_reading_state(LONG_TEXT)
+    state.entities["sensor.temp"] = EntityState(
+        entity_id="sensor.temp", state=LONG_NUMBER[0], attributes={"friendly_name": "Temp"}
+    )
+    html = widget.render_html(ctx, state)
+    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+
+    assert _names(html) == []
+    assert all(width <= avail for width in _row_widths(ctx, html))
+
+
+def test_names_go_before_a_long_reading_is_cut_to_a_stub():
+    """In a narrow cell the names would leave the long reading only "F…"."""
+    state = _long_reading_state(LONG_TEXT)
+    for entity_id, value in (("sensor.temp", "1"), ("sensor.humidity", "2")):
+        state.entities[entity_id] = EntityState(
+            entity_id=entity_id, state=value, attributes={"friendly_name": "Temp"}
+        )
+    html = _long_reading_widget().render_html(_cell(Grid3x3), state)
+
+    assert _names(html) == []
+    long, _size = _readings(html)[0]
+    assert long.endswith("…")
+    assert len(long) > 4

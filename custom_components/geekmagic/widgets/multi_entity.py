@@ -9,6 +9,7 @@ icons can each be switched off.
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -16,7 +17,7 @@ from ..const import ABSENT_STATES, PLACEHOLDER_NAME, PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, mdi_span
 from ._cardfit import fit_caption_sized
 from ._cellkit import cell_box_px, cell_padding, hairline_css, tint_css
-from ._textfit import metrics_for
+from ._textfit import TextMetrics, metrics_for
 from .base import WidgetConfig
 from .status import (
     _PILL_FILL_ALPHA,
@@ -65,6 +66,10 @@ class MultiEntityWidget(StatusListWidget):
 
     # Larger ceiling than Status List: the value is the point of the row.
     _ROW_MAX = 64.0
+    # Readings shrink together to this size before any of them truncates.
+    _VALUE_MIN_PX = 9.0
+    # The narrowest name budget worth showing beside a reading.
+    _NAME_MIN_W = 28.0
 
     def __init__(self, config: WidgetConfig) -> None:
         """Initialize the multi-entity widget."""
@@ -116,7 +121,8 @@ class MultiEntityWidget(StatusListWidget):
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Rows of [icon] [name] value; icon and name can each be switched off."""
-        tm = metrics_for(ctx.theme)
+        # Names and readings are plain spans, never the kit's caps label.
+        tm = replace(metrics_for(ctx.theme), uppercase=False)
         rows = self._resolve_rows(ctx, state)
         pad_x, pad_y = cell_padding(ctx)
         avail, usable_h = cell_box_px(ctx, pad_x, pad_y)
@@ -138,28 +144,15 @@ class MultiEntityWidget(StatusListWidget):
         icon_col = icon_px
         gap = max(4.0, min(row_h * 0.14, 8.0))
 
-        show_name = self.show_name
-        # Without names the value owns the row, so it may grow.
-        if show_name:
-            value_px = max(10.0, min(row_h * 0.50, 20.0))
-        else:
-            value_px = max(12.0, min(row_h * 0.66, 32.0))
         lead_w = icon_col + gap if self.show_icon else 0.0
-        keep = max(0.38 * avail, 32.0) if show_name else 0.0
-        while True:
-            value_w = max(tm.width(r.state_text, value_px, "bold") for r in rows)
-            name_budget = avail - lead_w - value_w - gap - 2.0
-            if name_budget >= keep or value_px <= 9.0:
-                break
-            value_px = max(9.0, value_px * 0.9)
-        # Too narrow for a readable name: drop it rather than overlap.
-        if show_name and name_budget < 28.0:
-            show_name = False
-            value_px = max(12.0, min(row_h * 0.66, 32.0))
-            while value_px > 9.0 and (
-                max(tm.width(r.state_text, value_px, "bold") for r in rows) + lead_w > avail
-            ):
-                value_px = max(9.0, value_px * 0.9)
+        # Name and value share what the lead leaves, less the gap between them.
+        room = avail - lead_w - gap - 2.0
+        # Without names a reading has the row past its lead to itself.
+        alone = avail - lead_w
+        show_name, value_px, value_w = self._fit_values(
+            tm, [r.state_text for r in rows], row_h=row_h, avail=avail, room=room, alone=alone
+        )
+        name_budget = room - value_w
         name_px = self._name_px(tm, rows, row_h, name_budget) if show_name else 0.0
         hairline = hairline_css(ctx.theme)
 
@@ -178,9 +171,11 @@ class MultiEntityWidget(StatusListWidget):
                     "font-weight: 600; line-height: 1.05; white-space: nowrap; "
                     f'color: var(--text-primary)">{escape(name)}</span>'
                 )
-            elif self.show_icon:
-                parts.append('<span style="flex: 1"></span>')
-            parts.append(self._value_html(row, value_px))
+            value = tm.truncate(row.state_text, value_px, value_w, "bold", min_chars=1)
+            # Without a name the reading is pushed to the right edge by its
+            # own margin: a spacer would add a second gap to the row.
+            push = self.show_icon and not show_name
+            parts.append(self._value_html(value, value_px, push=push))
             justify = "center" if not (self.show_icon or show_name) else "flex-start"
             sep = f"border-top: 1px solid {hairline}; " if index > 0 else ""
             body.append(
@@ -204,12 +199,60 @@ class MultiEntityWidget(StatusListWidget):
             f"{''.join(body)}</div></div>"
         )
 
+    def _fit_values(
+        self,
+        tm: TextMetrics,
+        texts: list[str],
+        *,
+        row_h: float,
+        avail: float,
+        room: float,
+        alone: float,
+    ) -> tuple[bool, float, float]:
+        """Whether names show, the readings' shared size, and their column width.
+
+        Readings shrink together, down to the floor, until they leave the
+        names their share (``keep``); names go when the widest still leaves
+        them less than a readable width. A reading too long for its row even
+        without names, at half the size the row would give it (the floor
+        ``Layout._hero_caps`` puts on sibling harmony), is an outlier: it
+        sizes nothing and is cut to the column the others leave it, so one
+        long reading costs no row its name nor shrinks the others to a
+        whisper. Names still go if that column would leave an outlier
+        fewer than three characters.
+        """
+        alone_px = max(12.0, min(row_h * 0.66, 32.0))
+        outlier_px = max(self._VALUE_MIN_PX, alone_px * 0.5)
+        fitting = [t for t in texts if tm.width(t, outlier_px, "bold") <= alone]
+        outliers = [t for t in texts if t not in fitting]
+        if self.show_name and fitting:
+            keep = max(0.38 * avail, 32.0)
+            px = self._shrink_to(tm, fitting, max(10.0, min(row_h * 0.50, 20.0)), room - keep)
+            value_w = max(tm.width(t, px, "bold") for t in fitting)
+            if outliers:
+                value_w = max(value_w, room - keep)
+            # Beside a name a long reading must still show a few characters;
+            # a column that leaves it "F…" costs more than the names give.
+            if room - value_w >= self._NAME_MIN_W and all(
+                tm.width(f"{t[:3]}…", px, "bold") <= value_w for t in outliers
+            ):
+                return True, px, value_w
+        # Without names the value owns the row, so it may grow.
+        return False, self._shrink_to(tm, fitting or texts, alone_px, alone), alone
+
+    def _shrink_to(self, tm: TextMetrics, texts: list[str], px: float, width: float) -> float:
+        """The largest step down from ``px`` at which every text fits ``width``."""
+        while px > self._VALUE_MIN_PX and max(tm.width(t, px, "bold") for t in texts) > width:
+            px = max(self._VALUE_MIN_PX, px * 0.9)
+        return px
+
     @staticmethod
-    def _value_html(row: _Row, px: float) -> str:
+    def _value_html(value: str, px: float, *, push: bool = False) -> str:
         """The row's reading, set in theme text: the value is not a state tint."""
+        margin = "margin-left: auto; " if push else ""
         return (
-            f'<span style="flex: none; font-size: {px:.1f}px; font-weight: 700; '
-            f'line-height: 1; color: var(--text-primary)">{escape(row.state_text)}</span>'
+            f'<span style="flex: none; {margin}font-size: {px:.1f}px; font-weight: 700; '
+            f'line-height: 1; color: var(--text-primary)">{escape(value)}</span>'
         )
 
     @staticmethod
