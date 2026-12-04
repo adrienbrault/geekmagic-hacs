@@ -180,9 +180,13 @@ def render_still(
 
 @dataclass(frozen=True)
 class Animation:
-    """A view's animation loop: its supersampled frames and their GIF."""
+    """A view's animation loop: its first frame and its GIF.
 
-    frames: list[Image.Image]
+    ``first_frame`` is the supersampled canvas at t=0, the still a device
+    gets when the GIF can't go out. The other frames live only in the GIF.
+    """
+
+    first_frame: Image.Image
     gif: bytes
 
     @property
@@ -204,8 +208,7 @@ def render_animated(
 ) -> Animation | None:
     """Render a view's animation loop (blocking: run in the executor).
 
-    ``frames[0]`` is the animation at t=0. None when the
-    engine failed a frame: callers fall back to the still.
+    None when the engine failed a frame: callers fall back to the still.
     """
     # The loop is the longest any animated widget asks for (ambient
     # animations want 2-4s; a short loop would visibly jump).
@@ -218,7 +221,7 @@ def render_animated(
     frames = layout.render_animation(renderer, widget_states, list(timing.times))
     if not frames:
         return None
-    return Animation(frames, renderer.to_gif(frames, fps=timing.fps, rotation=rotation))
+    return Animation(frames[0], renderer.to_gif(frames, fps=timing.fps, rotation=rotation))
 
 
 class FrameData(Protocol):

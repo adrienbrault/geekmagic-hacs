@@ -800,7 +800,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         ):
             animation = render_animated(self.renderer, layout, widget_states, rotation)
             if animation is not None:
-                png_data = self.renderer.to_png(animation.frames[0], rotation=rotation)
+                png_data = self.renderer.to_png(animation.first_frame, rotation=rotation)
                 if animation.fits_upload:
                     return animation.gif, png_data, "dashboard.gif"
                 # Ship the first frame as a still instead of an upload the
@@ -812,7 +812,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 )
                 jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
                 jpeg_data = self.renderer.to_jpeg(
-                    animation.frames[0], quality=jpeg_quality, rotation=rotation
+                    animation.first_frame, quality=jpeg_quality, rotation=rotation
                 )
                 return jpeg_data, png_data, "dashboard.jpg"
             _LOGGER.warning("Animated render failed; falling back to a still frame")
