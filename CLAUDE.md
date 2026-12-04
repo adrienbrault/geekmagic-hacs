@@ -118,7 +118,7 @@ custom_components/geekmagic/
 ├── config_flow.py    # Device setup + options flow
 ├── coordinator.py    # Data update coordinator
 ├── frame.py          # Frame inputs fetched from HA, shared by device and preview
-├── radar_source.py   # Rain Radar fetch + HA-wide cache (LibreWXR/RainViewer, Esri/OSM maps)
+├── radar_source.py   # Rain Radar fetch + HA-wide cache (LibreWXR/RainViewer, OSM map)
 ├── map_tile_cache.py # HA-free on-disk map tiles per HTTP caching headers (OSM tile policy)
 ├── radar_tiles.py    # HA-free radar geometry, dBZ decoding, colour ramp, per-cell crops
 ├── radar_motion.py   # HA-free motion field + in-between frames (numpy, optional)
