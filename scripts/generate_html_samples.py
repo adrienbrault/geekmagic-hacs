@@ -303,8 +303,7 @@ body { background: radial-gradient(circle at 50% -20%, #1d2836, #0a0c10 65%); }
         border: 1px solid rgba(255, 255, 255, 0.10); }
 .stat .l { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
            color: var(--text-tertiary); }
-/* 20px keeps "HEAT" inside a ~72px grid column — Blitz doesn't clip,
-   so an oversized value bleeds off the panel edge. */
+/* 20px fits "HEAT" in a ~72px grid column; a longer mode shrinks to fit */
 .stat .n { display: block; font-size: 20px; font-weight: 700; margin-top: 6px; }
 .ok { color: var(--success); } .warn { color: var(--warning); } .info { color: var(--info); }
 </style>

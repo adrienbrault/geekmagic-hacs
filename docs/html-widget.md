@@ -691,7 +691,7 @@ An SVG half-circle drawn with `stroke-dasharray`. SVG paint attributes can't rea
 
 #### Departure board
 
-A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delayed trains in red and long names truncated in the template.
+A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delayed trains in red. A destination too long for its row shrinks to fit, so the template doesn't truncate it.
 
 <img src="../samples/html/departures.png" alt="Departure board" width="200">
 
@@ -717,7 +717,7 @@ A Jinja loop over a list attribute (`state_attr(..., 'departures')`), with delay
   {% for d in state_attr('sensor.next_trains', 'departures')[:4] %}
   <div class="row">
     <span class="line">{{ d.line }}</span>
-    <span class="dest">{{ d.destination | truncate(12, true, '…', 0) }}</span>
+    <span class="dest">{{ d.destination }}</span>
     <span class="min {{ 'late' if d.delay }}">{{ d.minutes }}<small> min</small></span>
   </div>
   {% endfor %}
@@ -977,7 +977,7 @@ A record built from `repeating-radial-gradient` grooves spins only while `media_
 <div class="pivot"></div><div class="arm"></div>
 <div class="meta">
   <div>
-    <div class="title">{{ state_attr('media_player.living_room', 'media_title') | truncate(16, true, '…', 0) }}</div>
+    <div class="title">{{ state_attr('media_player.living_room', 'media_title') }}</div>
     <div class="artist">{{ state_attr('media_player.living_room', 'media_artist') }}</div>
   </div>
   <div class="bars">
