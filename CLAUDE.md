@@ -138,6 +138,7 @@ custom_components/geekmagic/
 ├── cellcheck.py      # Text an HTML cell cuts off (AI render reports)
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
+├── services.py       # geekmagic.show_view / set_view_cycling (skipped_views option)
 ├── htmldoc.py        # Blitz document assembly, fluid kit, SVG helpers
 ├── engine.py         # The one door to blitz_py (lazy import + self-test gate)
 ├── engine_probe.py   # Subprocess engine self-test, cache, repair issue
