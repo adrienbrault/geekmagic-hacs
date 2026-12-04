@@ -514,6 +514,7 @@ class FrameInputs:
                             widget.zoom,
                             widget.frames_to_fetch,
                             source=widget.source,
+                            style=widget.map_style,
                             wait=timeout,
                             quiet=self._quiet,
                         )

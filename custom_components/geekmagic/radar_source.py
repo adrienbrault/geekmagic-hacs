@@ -16,15 +16,17 @@ preview) showing one location fetch it once.
   raw bytes, and dropped when its path leaves the index. They are
   requested at the location rounded to 0.1° (the exact home location
   never leaves Home Assistant); the crop is shifted so home stays centred.
-- The basemap (a ``MAP_STYLES`` entry: OpenStreetMap, dimmed under the
-  radar) is stitched once per location, zoom and style, in the executor,
-  and kept in memory; a failure is retried after ``BASEMAP_RETRY``. Map
-  servers only ever see tile indices.
+- The basemap (a ``MAP_STYLES`` entry: OpenStreetMap's streets, or NASA
+  GIBS's Black Marble or Blue Marble, toned down under the radar) is
+  stitched once per location, zoom and style, in the executor, and kept
+  in memory; a failure is retried after ``BASEMAP_RETRY``. Map servers
+  only ever see tile indices.
 - Its tiles are also kept on disk, under ``.storage/geekmagic.map_tiles``
   (``map_tile_cache``), for as long as their caching headers allow, and
   revalidated with conditional requests once expired: a restart does not
   download them again, and the basemap is rebuilt when its tiles expire,
-  as OpenStreetMap's tile policy asks.
+  as OpenStreetMap's tile policy asks. (GIBS answers Black Marble with
+  ``no-store``: revalidated hourly, ``map_tile_cache.MIN_LIFETIME``.)
 - Every request carries the integration's own User-Agent
   (``USER_AGENT``): OpenStreetMap blocks generic library ones, Home
   Assistant's included, and every operator can tell this app's traffic
@@ -103,11 +105,22 @@ DEFAULT_SOURCE = "librewxr"
 class MapStyle:
     """The basemap under the radar: its tiles, kept on disk (``map_tile_cache``)."""
 
+    # 256-px web-mercator tiles; {z}, {x} (column) and {y} (row) in the
+    # order the server wants them
     base_url: str
     # The base is dimmed and desaturated so the radar stays readable
     brightness: float
     saturation: float
+    # Applied first: below 1 lifts the dark tones (a night map's land off
+    # its sea) and compresses the bright ones (its cities)
+    gamma: float = 1.0
 
+
+# NASA's Global Imagery Browse Services: open data, no key
+# (https://nasa-gibs.github.io/gibs-api-docs/). WMTS REST puts the row
+# before the column; GoogleMapsCompatible_Level8 serves zooms 0-8, down to
+# the deepest basemap (radar zoom 7, plus one).
+_GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best"
 
 MAP_STYLES: dict[str, MapStyle] = {
     # OpenStreetMap's tile policy: https://operations.osmfoundation.org/policies/tiles/
@@ -115,6 +128,24 @@ MAP_STYLES: dict[str, MapStyle] = {
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         brightness=0.45,
         saturation=0.25,
+    ),
+    # Black Marble 2016 (city lights at night), the year pinned (the tones
+    # are tuned on it; GIBS's default year may move). Grey: its warm lights
+    # would read as rain on the radar's ramp
+    "dark": MapStyle(
+        f"{_GIBS}/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8"
+        "/{z}/{y}/{x}.png",
+        brightness=0.5,
+        saturation=0.0,
+        gamma=0.5,
+    ),
+    # Blue Marble (August 2004) with shaded relief: its dark seas keep the
+    # radar's blues readable
+    "satellite": MapStyle(
+        f"{_GIBS}/BlueMarble_ShadedRelief/default/GoogleMapsCompatible_Level8"
+        "/{z}/{y}/{x}.jpeg",
+        brightness=0.8,
+        saturation=0.6,
     ),
 }
 DEFAULT_STYLE = "streets"
@@ -602,10 +633,13 @@ class RadarCache:
 
 
 def _stitch(tiles: list[tuple[int, int, bytes]], style: MapStyle) -> Image.Image:
-    """Stitch basemap tiles, dimmed and desaturated as the style asks (blocking)."""
+    """Stitch basemap tiles, toned, desaturated and dimmed as the style asks (blocking)."""
     image = stitch_basemap(tiles)
     alpha = image.getchannel("A")
-    rgb = ImageEnhance.Color(image.convert("RGB")).enhance(style.saturation)
+    rgb = image.convert("RGB")
+    if style.gamma != 1.0:
+        rgb = rgb.point([round(255 * (v / 255) ** style.gamma) for v in range(256)] * 3)
+    rgb = ImageEnhance.Color(rgb).enhance(style.saturation)
     rgb = ImageEnhance.Brightness(rgb).enhance(style.brightness)
     rgb.putalpha(alpha)
     return rgb

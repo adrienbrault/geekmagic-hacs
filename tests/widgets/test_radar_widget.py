@@ -60,6 +60,7 @@ def test_defaults():
     widget = _widget()
     assert widget.zoom == 7
     assert widget.source == "librewxr"
+    assert widget.map_style == "streets"
     assert widget.history_seconds == 7200
     assert widget.frame_count == 13
     assert widget.smooth
@@ -72,6 +73,7 @@ def test_defaults():
 def test_options():
     widget = _widget(
         zoom="Wide",
+        map_style="Satellite",
         history="1 hour",
         animate=False,
         latitude=50,
@@ -79,6 +81,7 @@ def test_options():
         forecast_entity="sensor.next_rain",
     )
     assert widget.zoom == 5
+    assert widget.map_style == "satellite"
     assert widget.history_seconds == 3600
     assert widget.frame_count == 7
     assert not widget.is_animated()
@@ -105,12 +108,19 @@ def test_garbage_options_build():
     widget = build_widget(
         {
             "type": "radar",
-            "options": {"zoom": 3, "history": None, "forecast_entity": 7, "latitude": []},
+            "options": {
+                "zoom": 3,
+                "map_style": ["Dark"],
+                "history": None,
+                "forecast_entity": 7,
+                "latitude": [],
+            },
         }
     )
     assert isinstance(widget, RadarWidget)
     assert widget.zoom == 7
     assert widget.source == "librewxr"
+    assert widget.map_style == "streets"
     assert widget.history_seconds == 7200
     assert widget.frame_count == 13
     assert widget.smooth
@@ -269,6 +279,8 @@ def test_cell_size_rules(snapshot, size, shown):
     [
         ({}, "LibreWXR · ©\u00a0OpenStreetMap contributors"),
         ({"source": "RainViewer"}, "RainViewer · ©\u00a0OpenStreetMap contributors"),
+        ({"map_style": "Dark"}, "LibreWXR · NASA GIBS"),
+        ({"map_style": "Satellite", "source": "RainViewer"}, "RainViewer · NASA GIBS"),
     ],
 )
 def test_attribution_names_the_source_and_map(snapshot, options, credit):
@@ -277,10 +289,20 @@ def test_attribution_names_the_source_and_map(snapshot, options, credit):
     assert widget.source in {"librewxr", "rainviewer"}
 
 
-@pytest.mark.parametrize("map_style", ["Dark", "Satellite", "Streets", "nope"])
-def test_a_leftover_map_style_is_ignored(snapshot, map_style):
-    """The map is OpenStreetMap's, whatever an earlier build of the widget saved."""
-    assert _render(_widget(map_style=map_style), snapshot) == _render(_widget(), snapshot)
+@pytest.mark.parametrize("map_style", ["nope", 7, None, ""])
+def test_an_unknown_map_style_is_streets(snapshot, map_style):
+    widget = _widget(map_style=map_style)
+    assert widget.map_style == "streets"
+    assert _render(widget, snapshot) == _render(_widget(), snapshot)
+
+
+@pytest.mark.parametrize("size", [(100, 100), (114, 114), (240, 114)])
+def test_the_nasa_credit_fits_one_line_with_the_source(snapshot, size):
+    """Short enough to sit beside the source even in the smallest credited cell."""
+    width, height = size
+    html = _render(_widget(map_style="Dark", source="RainViewer"), snapshot, width, height)
+    lines = re.findall(r'<div style="white-space:nowrap">([^<]*)</div>', html)
+    assert lines == ["RainViewer · NASA GIBS"]
 
 
 @pytest.mark.parametrize("theme", ["watchos", "retro"])
