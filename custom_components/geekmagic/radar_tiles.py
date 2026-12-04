@@ -34,6 +34,7 @@ import logging
 import math
 import re
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -122,6 +123,10 @@ RAMP: tuple[tuple[float, tuple[int, int, int, int]], ...] = (
 # The drawn ramp steps every this many dB: a few dozen palette entries keep
 # the GIF small and its colours stable from frame to frame
 RAMP_STEP = 2
+# Cell crops one snapshot keeps (``RadarSnapshot.for_cell``), least
+# recently used dropped first: every display's size and options (a smooth
+# cell and its stepped fallback each), plus the editor's previews
+MAX_CELLS = 16
 
 
 # --- geometry ----------------------------------------------------------------
@@ -427,7 +432,7 @@ class RadarSnapshot:
         self._lock = threading.RLock()
         self._fields: list[tuple[int, Image.Image]] | None = None
         self._motion: dict[int, Any] = {}
-        self._cells: dict[tuple[int, int, tuple[int, ...] | None], RadarCell] = {}
+        self._cells: OrderedDict[tuple[int, int, tuple[int, ...] | None], RadarCell] = OrderedDict()
 
     @property
     def times(self) -> tuple[int, ...]:
@@ -440,11 +445,21 @@ class RadarSnapshot:
         ``times``: the moments to draw, in display order; a moment between
         two frames is interpolated along the rain's motion (``field_at``).
         None draws every frame as fetched.
+
+        The snapshot's frames, basemap and offset never change, so the
+        size and the moments are the whole key: every refresh until the
+        next radar frame gets the same cell (and the same data URIs, so
+        the widget's HTML is unchanged too). At most ``MAX_CELLS`` are
+        kept.
         """
         key = (int(width), int(height), tuple(int(t) for t in times) if times else None)
         with self._lock:
             if (cell := self._cells.get(key)) is None:
                 cell = self._cells[key] = self._build_cell(*key)
+                while len(self._cells) > MAX_CELLS:
+                    self._cells.popitem(last=False)
+            else:
+                self._cells.move_to_end(key)
             return cell
 
     def fields(self) -> list[tuple[int, Image.Image]]:

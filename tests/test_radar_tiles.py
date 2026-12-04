@@ -348,6 +348,20 @@ def test_for_cell_is_memoized_per_size():
     assert snapshot.for_cell(120, 120) is not first
 
 
+def test_for_cell_keeps_the_most_recently_used_crops():
+    snapshot = RadarSnapshot([(NEWEST, _tile_with_dot(0, 0))], (0, 0))
+    first = snapshot.for_cell(240, 240)
+    for size in range(100, 100 + radar_tiles.MAX_CELLS - 1):
+        snapshot.for_cell(size, size)
+    # Asked for again, the oldest crop is the most recently used one
+    assert snapshot.for_cell(240, 240) is first
+    snapshot.for_cell(50, 50)
+    assert snapshot.for_cell(240, 240) is first
+    # The least recently used one went
+    assert len(snapshot._cells) == radar_tiles.MAX_CELLS
+    assert (100, 100, None) not in snapshot._cells
+
+
 def test_corrupt_frame_costs_only_itself():
     snapshot = RadarSnapshot(
         [(NEWEST - 1200, b"not a png"), (NEWEST, _tile_with_dot(0, 0))], (0, 0)
