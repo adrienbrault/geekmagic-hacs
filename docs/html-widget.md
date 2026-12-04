@@ -120,6 +120,7 @@ Text too wide for its cell doesn't run past the edge: `unavailable` in a 3×3 ce
 - **Wrapping paragraphs are not shrunk.** Text that can wrap wraps as usual; only a word wider than the line shrinks its paragraph. Height never triggers anything: a block too tall for its cell is not fitted, so cut long multi-line text in the template.
 - **Opting out:** `--text-shrink: none` on an element turns it off for that element and everything inside (the property inherits), e.g. `<div class="cell" style="--text-shrink: none">`, or `:root { --text-shrink: none; }` in your `<style>` for the whole cell. Your CSS comes after the default, so it wins.
 - **Changing the minimum:** set your own value, a size or a percentage of the block's font size: `:root { --text-shrink: 14px ellipsis; }`, or `.t-hero { --text-shrink: 50% ellipsis; }`. Without `ellipsis`, text at the minimum overflows as it used to (or is cut by `text-overflow: ellipsis` in an `overflow: hidden` box).
+- **The editor tells you** when text is cut: text that doesn't fit even at 10px, runs past a side of the cell or is cut off by its top or bottom puts a marker on the cell in the preview, and the cell's tab quotes the text. What you cut on purpose (`overflow: hidden`, `text-overflow`, your own `--text-shrink` with `ellipsis`) doesn't count, and neither does text that only shrank. Template errors, names a template uses that don't exist here (Home Assistant's own template extensions, such as `is_number`, aren't available) and `@keyframes` with **Animate** off are listed the same way.
 
 ## Examples
 
