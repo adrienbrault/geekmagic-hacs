@@ -128,7 +128,7 @@ Options: Title, Progress Items.
 
 `multi_entity` — several entities' values as a titled list: icon, name and value with its unit per row. Multi Progress without the bars.
 
-Options: Show Title, Title, Entities (entity, label and icon per row), Show Name, Show Icon, Show Unit, Decimal Places. A cell too narrow for a readable name drops the names on its own. A reading too long for its row ends in "…" instead of shrinking the other rows or dropping their names.
+Options: Show Title, Title, Entities (entity, label and icon per row), Show Name, Show Icon, Show Unit, Decimal Places. A cell too narrow for a readable name drops the names on its own. A text reading too long for its row ends in "…" instead of shrinking the other rows or dropping their names; a long number shrinks on its own, then drops its unit, before it loses a digit.
 
 | 1x1 | 1x2 | 2x1 | 2x2 |
 |:-:|:-:|:-:|:-:|

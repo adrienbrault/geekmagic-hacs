@@ -9,7 +9,8 @@ icons can each be switched off.
 from __future__ import annotations
 
 import contextlib
-from dataclasses import replace
+import math
+from dataclasses import dataclass, replace
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -29,6 +30,20 @@ from .status import (
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
     from .state import EntityState, WidgetState
+
+
+@dataclass(frozen=True)
+class _Reading(_Row):
+    """A list row whose reading may be a number (``number``, without its unit)."""
+
+    number: str | None = None
+
+
+def _is_number(text: str) -> bool:
+    try:
+        return math.isfinite(float(text))
+    except ValueError:
+        return False
 
 
 class MultiEntityWidget(StatusListWidget):
@@ -68,6 +83,12 @@ class MultiEntityWidget(StatusListWidget):
     _ROW_MAX = 64.0
     # Readings shrink together to this size before any of them truncates.
     _VALUE_MIN_PX = 9.0
+    # A reading that fits its row (without names) only below this share of
+    # the size the row would give it is an outlier, fitted on its own. Text
+    # gets cut, so it waits until half (the sibling floor Layout._hero_caps
+    # uses); a number only shrinks by itself, so it goes at two thirds.
+    _TEXT_OUTLIER_SHARE = 0.5
+    _NUMBER_OUTLIER_SHARE = 2 / 3
     # The narrowest name budget worth showing beside a reading.
     _NAME_MIN_W = 28.0
 
@@ -85,9 +106,10 @@ class MultiEntityWidget(StatusListWidget):
         except (TypeError, ValueError):
             self.precision = None
 
-    def _value_text(self, entity: EntityState | None) -> str:
+    def _value_text(self, entity: EntityState | None) -> tuple[str, str | None]:
+        """The reading with its unit, and the bare number when the state is one."""
         if entity is None or str(entity.state).lower() in ABSENT_STATES:
-            return PLACEHOLDER_VALUE
+            return PLACEHOLDER_VALUE, None
         value = str(entity.state)
         if self.precision is not None:
             with contextlib.suppress(TypeError, ValueError):
@@ -95,10 +117,12 @@ class MultiEntityWidget(StatusListWidget):
         elif len(value) <= 12 and value.isalpha():
             value = value.title()
         unit = entity.unit if self.show_unit else ""
-        return f"{value} {unit}" if unit and unit not in ("°C", "°F", "%") else f"{value}{unit}"
+        text = f"{value} {unit}" if unit and unit not in ("°C", "°F", "%") else f"{value}{unit}"
+        return text, value if _is_number(value) else None
 
-    def _resolve_rows(self, ctx: CellContext, state: WidgetState) -> list[_Row]:
-        rows: list[_Row] = []
+    def _readings(self, ctx: CellContext, state: WidgetState) -> list[_Reading]:
+        """One row per configured entity (a placeholder row when there are none)."""
+        rows: list[_Reading] = []
         placeholder = [StatusEntry(entity_id="", label=PLACEHOLDER_NAME)]
         for index, entry in enumerate(self.entities or placeholder):
             entity_id, label = entry.entity_id, entry.label
@@ -108,13 +132,15 @@ class MultiEntityWidget(StatusListWidget):
             # Accent-cycled per row, like Multi Progress.
             rgb = ctx.theme.get_accent_color(index) if ctx.theme is not None else None
             color = css_rgb(rgb) if rgb else "var(--primary)"
+            text, number = self._value_text(entity)
             rows.append(
-                _Row(
+                _Reading(
                     label=str(label or entity_id or PLACEHOLDER_NAME),
-                    state_text=self._value_text(entity),
+                    state_text=text,
                     icon=self._row_icon(entry, entity),
                     color=color,
                     fill=tint_css(rgb, ctx.theme, _PILL_FILL_ALPHA) if rgb else color,
+                    number=number,
                 )
             )
         return rows
@@ -123,7 +149,7 @@ class MultiEntityWidget(StatusListWidget):
         """Rows of [icon] [name] value; icon and name can each be switched off."""
         # Names and readings are plain spans, never the kit's caps label.
         tm = replace(metrics_for(ctx.theme), uppercase=False)
-        rows = self._resolve_rows(ctx, state)
+        rows = self._readings(ctx, state)
         pad_x, pad_y = cell_padding(ctx)
         avail, usable_h = cell_box_px(ctx, pad_x, pad_y)
         row_max = min(self._ROW_MAX, ctx.width * 0.30)
@@ -150,10 +176,10 @@ class MultiEntityWidget(StatusListWidget):
         # Without names a reading has the row past its lead to itself.
         alone = avail - lead_w
         show_name, value_px, value_w = self._fit_values(
-            tm, [r.state_text for r in rows], row_h=row_h, avail=avail, room=room, alone=alone
+            tm, rows, row_h=row_h, avail=avail, room=room, alone=alone
         )
         name_budget = room - value_w
-        name_px = self._name_px(tm, rows, row_h, name_budget) if show_name else 0.0
+        name_px = self._name_px(tm, list[_Row](rows), row_h, name_budget) if show_name else 0.0
         hairline = hairline_css(ctx.theme)
 
         body = []
@@ -171,11 +197,11 @@ class MultiEntityWidget(StatusListWidget):
                     "font-weight: 600; line-height: 1.05; white-space: nowrap; "
                     f'color: var(--text-primary)">{escape(name)}</span>'
                 )
-            value = tm.truncate(row.state_text, value_px, value_w, "bold", min_chars=1)
+            value, px = self._place(tm, row, value_px, value_w)
             # Without a name the reading is pushed to the right edge by its
             # own margin: a spacer would add a second gap to the row.
             push = self.show_icon and not show_name
-            parts.append(self._value_html(value, value_px, push=push))
+            parts.append(self._value_html(value, px, push=push))
             justify = "center" if not (self.show_icon or show_name) else "flex-start"
             sep = f"border-top: 1px solid {hairline}; " if index > 0 else ""
             body.append(
@@ -202,7 +228,7 @@ class MultiEntityWidget(StatusListWidget):
     def _fit_values(
         self,
         tm: TextMetrics,
-        texts: list[str],
+        rows: list[_Reading],
         *,
         row_h: float,
         avail: float,
@@ -214,31 +240,63 @@ class MultiEntityWidget(StatusListWidget):
         Readings shrink together, down to the floor, until they leave the
         names their share (``keep``); names go when the widest still leaves
         them less than a readable width. A reading too long for its row even
-        without names, at half the size the row would give it (the floor
-        ``Layout._hero_caps`` puts on sibling harmony), is an outlier: it
-        sizes nothing and is cut to the column the others leave it, so one
-        long reading costs no row its name nor shrinks the others to a
-        whisper. Names still go if that column would leave an outlier
-        fewer than three characters.
+        without names, short of a share of the size the row would give it,
+        is an outlier: it sizes nothing and is fitted on its own to the
+        column the others leave it (``_place``), so one long reading costs
+        no row its name nor shrinks the others to a whisper. Names still go
+        if that column would leave a text outlier fewer than three
+        characters, or force a number below the floor or into a cut.
         """
         alone_px = max(12.0, min(row_h * 0.66, 32.0))
-        outlier_px = max(self._VALUE_MIN_PX, alone_px * 0.5)
-        fitting = [t for t in texts if tm.width(t, outlier_px, "bold") <= alone]
-        outliers = [t for t in texts if t not in fitting]
+
+        def fits_alone(row: _Reading) -> bool:
+            share = self._TEXT_OUTLIER_SHARE if row.number is None else self._NUMBER_OUTLIER_SHARE
+            px = max(self._VALUE_MIN_PX, alone_px * share)
+            return tm.width(row.state_text, px, "bold") <= alone
+
+        texts = [r.state_text for r in rows]
+        fitting = [r.state_text for r in rows if fits_alone(r)]
+        outliers = [r for r in rows if not fits_alone(r)]
         if self.show_name and fitting:
             keep = max(0.38 * avail, 32.0)
             px = self._shrink_to(tm, fitting, max(10.0, min(row_h * 0.50, 20.0)), room - keep)
             value_w = max(tm.width(t, px, "bold") for t in fitting)
             if outliers:
                 value_w = max(value_w, room - keep)
-            # Beside a name a long reading must still show a few characters;
-            # a column that leaves it "F…" costs more than the names give.
             if room - value_w >= self._NAME_MIN_W and all(
-                tm.width(f"{t[:3]}…", px, "bold") <= value_w for t in outliers
+                self._keeps_its_sense(tm, r, px, value_w) for r in outliers
             ):
                 return True, px, value_w
         # Without names the value owns the row, so it may grow.
         return False, self._shrink_to(tm, fitting or texts, alone_px, alone), alone
+
+    def _keeps_its_sense(self, tm: TextMetrics, row: _Reading, px: float, width: float) -> bool:
+        """Whether an outlier still reads right in ``width``: a few letters, every digit."""
+        if row.number is None:
+            return tm.width(f"{row.state_text[:3]}…", px, "bold") <= width
+        return tm.width(row.number, self._VALUE_MIN_PX, "bold") <= width
+
+    def _place(self, tm: TextMetrics, row: _Reading, px: float, width: float) -> tuple[str, float]:
+        """The row's reading and its size in a column ``width`` wide, at most ``px``.
+
+        Text that does not fit is cut at the shared size. A number never
+        loses a digit while anything else can give: it shrinks on its own
+        (the other rows keep their size) down to the floor, there drops its
+        unit, then may go one step below the floor, and is cut only past that.
+        """
+        text = row.state_text
+        if tm.width(text, px, "bold") <= width:
+            return text, px
+        if row.number is None:
+            return tm.truncate(text, px, width, "bold", min_chars=1), px
+        own_px = self._shrink_to(tm, [text], px, width)
+        if tm.width(text, own_px, "bold") <= width:
+            return text, own_px
+        floor = self._VALUE_MIN_PX
+        fitted = tm.fit_font_size(row.number, width, floor, "bold", min_px=floor * 0.9)
+        # Rounded down: the markup's one decimal must not round it past the column.
+        number_px = math.floor(fitted * 10) / 10
+        return tm.truncate(row.number, number_px, width, "bold", min_chars=1), number_px
 
     def _shrink_to(self, tm: TextMetrics, texts: list[str], px: float, width: float) -> float:
         """The largest step down from ``px`` at which every text fits ``width``."""

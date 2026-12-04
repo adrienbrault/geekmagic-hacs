@@ -142,9 +142,10 @@ def test_empty_list_renders_a_placeholder_row():
     assert "--" in html
 
 
-# One reading far too long for any cell, beside two ordinary ones.
+# One reading far too long for a small cell, beside two ordinary ones.
 LONG_TEXT = ("Finished, door locked for 2 more minutes", "")
-LONG_NUMBER = ("123456789.123", "kWh")
+LONG_NUMBER = ("123456.789", "kWh")
+HUGE_NUMBER = ("123456789.123", "kWh")
 
 
 def _long_reading_widget(show_name: bool = True) -> MultiEntityWidget:
@@ -241,39 +242,79 @@ def _row_widths(ctx: CellContext, html: str) -> list[float]:
     return widths
 
 
+def _fits(ctx: CellContext, html: str) -> bool:
+    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+    return all(width <= avail for width in _row_widths(ctx, html))
+
+
 @pytest.mark.parametrize("show_name", [True, False], ids=["names", "no-names"])
 @pytest.mark.parametrize("layout", [Grid2x2, Grid3x3], ids=["2x2", "3x3"])
-@pytest.mark.parametrize("reading", [LONG_TEXT, LONG_NUMBER], ids=["text", "number"])
-def test_long_reading_truncates_inside_the_cell(
-    reading: tuple[str, str], layout: type[Layout], show_name: bool
-):
-    """A reading too long for the cell ends in "…" instead of running off it."""
+def test_long_text_truncates_inside_the_cell(layout: type[Layout], show_name: bool):
+    """A text reading too long for the cell ends in "…" instead of running off it."""
     ctx = _cell(layout)
-    html = _long_reading_widget(show_name).render_html(ctx, _long_reading_state(reading))
-    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+    html = _long_reading_widget(show_name).render_html(ctx, _long_reading_state(LONG_TEXT))
 
-    assert all(width <= avail for width in _row_widths(ctx, html))
+    assert _fits(ctx, html)
     (long, long_px), (temp, _), (humidity, _) = _readings(html)
-    full = f"{reading[0]} {reading[1]}".strip()
     assert long.endswith("…")
-    assert full.startswith(long[:-1])
+    assert LONG_TEXT[0].startswith(long[:-1])
     assert long_px >= MultiEntityWidget._VALUE_MIN_PX
     # The others are not cut down for it.
     assert (temp, humidity) == ("21.5°C", "48%")
 
 
-@pytest.mark.parametrize("layout", [Grid2x2, FullscreenLayout], ids=["2x2", "1x1"])
-@pytest.mark.parametrize("reading", [LONG_TEXT, LONG_NUMBER], ids=["text", "number"])
-def test_one_long_reading_keeps_every_rows_name(reading: tuple[str, str], layout: type[Layout]):
-    """The long reading is cut beside its name instead of dropping every name."""
-    ctx = _cell(layout)
-    html = _long_reading_widget().render_html(ctx, _long_reading_state(reading))
-    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+@pytest.mark.parametrize("show_name", [True, False], ids=["names", "no-names"])
+@pytest.mark.parametrize(
+    ("layout", "shown"),
+    [(Grid2x2, "123456.789 kWh"), (Grid3x3, "123456.789")],
+    ids=["2x2", "3x3"],
+)
+def test_long_number_keeps_every_digit(layout: type[Layout], shown: str, show_name: bool):
+    """A number shrinks on its own, then drops its unit; it never loses a digit.
 
+    Names that would force it into a cut go first, and the other readings
+    keep the size a short reading in its place leaves them.
+    """
+    ctx = _cell(layout)
+    html = _long_reading_widget(show_name).render_html(ctx, _long_reading_state(LONG_NUMBER))
+    short = _long_reading_widget(show_name=False).render_html(ctx, _long_reading_state(("Off", "")))
+
+    assert _fits(ctx, html)
+    assert _names(html) == []
+    (number, _px), *others = _readings(html)
+    assert number == shown
+    assert others == _readings(short)[1:]
+
+
+def test_number_too_long_even_bare_is_cut_last():
+    ctx = _cell(Grid3x3)
+    html = _long_reading_widget().render_html(ctx, _long_reading_state(HUGE_NUMBER))
+
+    assert _fits(ctx, html)
+    (number, px), *_others = _readings(html)
+    assert number.endswith("…")
+    assert HUGE_NUMBER[0].startswith(number[:-1])
+    # One step below the floor before the cut, no further.
+    assert px == pytest.approx(MultiEntityWidget._VALUE_MIN_PX * 0.9)
+
+
+@pytest.mark.parametrize(
+    ("reading", "layout"),
+    [(LONG_TEXT, Grid2x2), (LONG_TEXT, FullscreenLayout), (HUGE_NUMBER, FullscreenLayout)],
+    ids=["text-2x2", "text-1x1", "number-1x1"],
+)
+def test_one_long_reading_keeps_every_rows_name(reading: tuple[str, str], layout: type[Layout]):
+    """The long reading is fitted beside its name instead of dropping every name."""
+    ctx = _cell(layout)
+    widget = _long_reading_widget()
+    html = widget.render_html(ctx, _long_reading_state(reading))
+    short = widget.render_html(ctx, _long_reading_state(("Off", "")))
+
+    assert _fits(ctx, html)
     names = _names(html)
     assert len(names) == 3
     assert names[:2] == ["Washer", "Temp"]
-    assert all(width <= avail for width in _row_widths(ctx, html))
+    assert _readings(html)[1:] == _readings(short)[1:]
 
 
 @pytest.mark.parametrize("show_name", [True, False], ids=["names", "no-names"])
@@ -294,19 +335,16 @@ def test_one_long_reading_does_not_shrink_the_others(layout: type[Layout], show_
 def test_a_reading_that_fits_only_without_names_still_drops_them():
     """Dropping the names saves a reading that fits its row alone, as before.
 
-    Only a reading too long for its row either way is cut instead.
+    Only a reading too long for its row either way is fitted on its own.
     """
     ctx = _cell(Grid2x2)
-    widget = _long_reading_widget()
-    state = _long_reading_state(LONG_TEXT)
-    state.entities["sensor.temp"] = EntityState(
-        entity_id="sensor.temp", state=LONG_NUMBER[0], attributes={"friendly_name": "Temp"}
-    )
-    html = widget.render_html(ctx, state)
-    avail, _usable_h = cell_box_px(ctx, *cell_padding(ctx))
+    html = _long_reading_widget().render_html(ctx, _long_reading_state(("1013.25", "hPa")))
 
     assert _names(html) == []
-    assert all(width <= avail for width in _row_widths(ctx, html))
+    sizes = {px for _text, px in _readings(html)}
+    assert len(sizes) == 1  # one shared size, as before
+    assert [text for text, _px in _readings(html)] == ["1013.25 hPa", "21.5°C", "48%"]
+    assert _fits(ctx, html)
 
 
 def test_names_go_before_a_long_reading_is_cut_to_a_stub():
