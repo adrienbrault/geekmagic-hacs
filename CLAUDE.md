@@ -140,7 +140,8 @@ custom_components/geekmagic/
 │   ├── render.py     # The render, frame sheet, short-lived image links
 │   └── tools/        # The tools: base (admin check, hints), catalog, views,
 │                     # widgets, displays, entities, preview (render/eval)
-├── cellcheck.py      # Text an HTML cell cuts off (AI render reports)
+├── problems.py       # What is wrong with each cell (AI reports + editor warnings)
+├── cellcheck.py      # Text an HTML cell cuts off (problems.render_checked)
 ├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
 ├── services.py       # geekmagic.show_view / set_view_cycling (skipped_views option)
@@ -236,7 +237,10 @@ tick so a clock in a playing GIF stays current), has no notification overlay, an
 stale-on-error snapshot) with shorter fetch timeouts. The animated
 preview is an unrotated device's GIF byte for byte: both go through
 ``view.render_animated`` (frames on ``animation.frame_timing``, then the
-encoding).
+encoding). With ``problems`` the still also comes with what is wrong
+with each cell (`problems.py`, below); only the editor's own still asks
+(thumbnails, theme tiles and animations don't), and the parity test
+checks that asking leaves the PNG byte-identical.
 
 `manifest.json` pins blitz-py **exactly** (`==0.8.0`). 0.6.0 fixed a
 native leak of ~16 KB per render call (a new render thread per call;
@@ -478,11 +482,13 @@ whose order is the order agents get them in. Rules:
   panel's Entity option); the tools expose it as `entity_id` only
   (`widget_entity`).
 - The report is what an agent has instead of eyes, so anything that makes
-  a cell draw wrong belongs in it. `describe_view` covers what is known
+  a cell draw wrong belongs in it. It comes from `problems.py` (HA-free),
+  which the panel editor's warnings share: one collector, never a second
+  checker. `view_problems` covers what is known
   before rendering: entities, stored options a widget can't use (as
   lenient as the widgets, and the panel's own values never count; a test
   checks that), HTML templates, and numeric widgets on non-numeric
-  entities. Then the render adds, by slot, what widgets couldn't draw: a
+  entities. Then `render_checked` adds, by slot, what widgets couldn't draw: a
   `render_html` that raised, or what a widget appended to
   `ctx.extra["problems"]` (the HTML widget's template errors), and
   `cellcheck`'s text an HTML cell cuts off (past a side, the top or the
@@ -490,7 +496,12 @@ whose order is the order agents get them in. Rules:
   leaves visible counts) and text the default fitting cuts with "…"
   even at 10px (`text_cut_at_minimum`: a second layout at the minimum
   without the "…"; text that only shrank is no problem). A widget that
-  falls back to a placeholder should report why there.
+  falls back to a placeholder should report why there. Each `Problem` has
+  a `kind`, that kind's fields and the `message` agents read; the panel
+  phrases each kind for a person (`frontend/src/preview-problems.ts`,
+  which hides the ones a person can't act on) and shows the message for
+  a kind it doesn't know, so a new check reaches both. Give a new kind
+  the fields a person's phrasing needs, and a phrase there.
 - Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails
   when a template name is missing from it.
@@ -1068,7 +1079,9 @@ latest-only renders), `format.ts`, `widget-previews.ts` (which picker
 preview fits a slot), `animation-preview.ts` (autoplay: debounced, single-flight
 animated renders and their cache; which displays would show an animated
 view as a still), `minute-timer.ts` (thumbnails and the editor preview
-re-render each minute while visible). `api.ts` wraps the websocket calls.
+re-render each minute while visible), `preview-problems.ts` (the
+preview's problems phrased for a person, by slot: the cell's marker on
+the screen and the list in its Slot tab). `api.ts` wraps the websocket calls.
 
 Use HA elements whose API is simple and stable (`ha-card`, `ha-button`,
 `ha-icon-button`, `ha-switch`, `ha-slider`, `ha-select` via

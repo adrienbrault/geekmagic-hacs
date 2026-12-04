@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from ..const import LAYOUT_GRID_2X2, LAYOUT_SLOT_COUNTS, THEME_OPTIONS
+from ..problems import is_number
 from ..widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, stored_slot
 from ..widgets.html import template_syntax_error
 
@@ -37,10 +38,6 @@ def _rgb(value: Any, where: str, errors: list[str]) -> list[int] | None:
         return list(value)
     errors.append(f'{where}: a colour is "#rrggbb" or [r, g, b] (0-255), got {value!r}')
     return None
-
-
-def is_number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 # Entity ids a draft stands in for (``drafts.make_draft``): they need not exist,

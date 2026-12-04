@@ -226,27 +226,20 @@ def template_syntax_error(source: str) -> str | None:
     return None
 
 
-def template_problems(source: str) -> list[str]:
-    """What is wrong with a template before it renders.
+def template_unknown_names(source: str) -> list[str]:
+    """Names a template uses that don't exist here, sorted ([] when it doesn't parse).
 
-    A syntax error, or names it uses that don't exist here (Jinja renders
-    an unknown name as nothing, and calling one fails): often Home
-    Assistant template extensions such as ``is_number``. A name the
+    Jinja renders an unknown name as nothing, and calling one fails: often
+    Home Assistant template extensions such as ``is_number``. A name the
     template assigns anywhere counts as known: Jinja calls one set inside
     an ``{% if %}`` undeclared, but it is the author's.
     """
     try:
         parsed = SandboxedEnvironment(autoescape=False).parse(source)
-    except TemplateSyntaxError as err:
-        return [template_error(err)]
-    assigned = {node.name for node in parsed.find_all(nodes.Name) if node.ctx in ("store", "param")}
-    unknown = sorted(meta.find_undeclared_variables(parsed) - assigned - template_names())
-    if not unknown:
+    except TemplateSyntaxError:
         return []
-    return [
-        f"the template uses names that don't exist here: {', '.join(unknown)} "
-        "(see the html widget's template reference in the catalog)"
-    ]
+    assigned = {node.name for node in parsed.find_all(nodes.Name) if node.ctx in ("store", "param")}
+    return sorted(meta.find_undeclared_variables(parsed) - assigned - template_names())
 
 
 # For AI agents writing templates (geekmagic__get_catalog). docs/html-widget.md

@@ -34,6 +34,7 @@ from .const import (
 )
 from .engine_probe import async_engine_ready
 from .frame import FrameInputs
+from .problems import Problem, merge, render_checked, view_problems
 from .renderer import Renderer
 from .services import set_views_cycling, with_skipped_views
 from .view import LAYOUT_CLASSES, build_layout, layout_widgets, render_animated, render_still
@@ -587,6 +588,9 @@ async def ws_devices_settings(
         vol.Required("type"): "geekmagic/preview/render",
         vol.Required("view_config"): dict,
         vol.Optional("animate", default=False): bool,
+        # What is wrong with each cell (``problems``): the editor's preview
+        # asks; thumbnails, theme tiles and animations don't
+        vol.Optional("problems", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -611,6 +615,13 @@ async def ws_preview_render(
     ``max_bytes``) or a failed frame. ``animated`` says which one this
     image is. A rotated device is sent the same frames turned, whose GIF
     can differ in size.
+
+    With ``problems`` set, a still also comes with ``problems``: by slot,
+    what the AI tools report for the view (``problems.py``: before
+    rendering, then what the render found, cellcheck included), each with
+    its ``kind``, that kind's fields and the agents' ``message``. Checking
+    never changes the image; a check that fails costs its problems, never
+    the preview.
     """
     try:
         await async_engine_ready(hass)
@@ -620,41 +631,62 @@ async def ws_preview_render(
         # Templates render last, in the event loop, with no await before
         # the executor job below.
         await inputs.async_gather(layout_widgets(layout))
+        check = msg["problems"]
+        known = _known_problems(hass, msg["view_config"], len(layout.slots)) if check else {}
 
-        def _render() -> tuple[bytes, bool, int | None]:
-            """(image, whether it is the GIF, the GIF's size if one was made)."""
+        def _render() -> tuple[bytes, bool, int | None, dict[int, list[Problem]] | None]:
+            """(image, whether it is the GIF, its size if one was made, what a check found)."""
             renderer = Renderer()
             widget_states = inputs.widget_states(layout)
             if msg["animate"] and animatable:
                 animation = render_animated(renderer, layout, widget_states)
                 if animation is not None:
                     if animation.fits_upload:
-                        return animation.gif, True, len(animation.gif)
-                    return renderer.to_png(animation.first_frame), False, len(animation.gif)
+                        return animation.gif, True, len(animation.gif), None
+                    first = renderer.to_png(animation.first_frame)
+                    return first, False, len(animation.gif), None
+            if check:
+                image, found = render_checked(renderer, layout, widget_states)
+                return renderer.to_png(image), False, None, found
             image = render_still(renderer, layout, widget_states)
-            return renderer.to_png(image), False, None
+            return renderer.to_png(image), False, None, None
 
-        data, animated, gif_bytes = await hass.async_add_executor_job(_render)
-        connection.send_result(
-            msg["id"],
-            {
-                "image": base64.b64encode(data).decode("utf-8"),
-                "content_type": "image/gif" if animated else "image/png",
-                "width": 240,
-                "height": 240,
-                # Pixel rects [x1, y1, x2, y2] of each slot, for the panel's
-                # click-to-select overlay (theme-dependent padding and gap).
-                "slots": [list(slot.rect) for slot in layout.slots],
-                "animatable": animatable,
-                "animated": animated,
-                "too_large": gif_bytes is not None and not animated,
-                "gif_bytes": gif_bytes,
-                "max_bytes": MAX_IMAGE_SIZE,
-            },
-        )
+        data, animated, gif_bytes, found = await hass.async_add_executor_job(_render)
+        result: dict[str, Any] = {
+            "image": base64.b64encode(data).decode("utf-8"),
+            "content_type": "image/gif" if animated else "image/png",
+            "width": 240,
+            "height": 240,
+            # Pixel rects [x1, y1, x2, y2] of each slot, for the panel's
+            # click-to-select overlay (theme-dependent padding and gap).
+            "slots": [list(slot.rect) for slot in layout.slots],
+            "animatable": animatable,
+            "animated": animated,
+            "too_large": gif_bytes is not None and not animated,
+            "gif_bytes": gif_bytes,
+            "max_bytes": MAX_IMAGE_SIZE,
+        }
+        if found is not None:
+            result["problems"] = [
+                problem.as_dict(slot)
+                for slot, problems in merge(known, found).items()
+                for problem in problems
+            ]
+        connection.send_result(msg["id"], result)
     except Exception as err:
         _LOGGER.exception("Error rendering preview")
         connection.send_error(msg["id"], "render_error", str(err))
+
+
+def _known_problems(
+    hass: HomeAssistant, view_config: dict[str, Any], slot_count: int
+) -> dict[int, list[Problem]]:
+    """``problems.view_problems`` against the live states, or nothing if it fails."""
+    try:
+        return view_problems(view_config, slot_count, hass.states.get)
+    except Exception:
+        _LOGGER.debug("Checking the preview's widgets failed", exc_info=True)
+        return {}
 
 
 # =============================================================================

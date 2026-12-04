@@ -7,10 +7,10 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 from ...const import LAYOUT_NAMES, LAYOUT_SLOT_COUNTS, THEME_OPTIONS
+from ...problems import NUMERIC_WIDGETS
 from ...view import build_layout
 from ...widgets import WIDGET_TYPE_SCHEMAS
 from ...widgets.html import TEMPLATE_REFERENCE
-from ..report import NUMERIC_WIDGETS
 from ..validation import ITEM_FIELDS, entity_in_options
 from .base import ReadOnlyTool
 

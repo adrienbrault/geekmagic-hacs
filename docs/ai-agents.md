@@ -105,7 +105,8 @@ two things:
   widget's template error, with the reason; text its cell cuts off (past a
   side, the top or the bottom, and by how much), or that an HTML widget
   cuts with "…" because it doesn't fit even at 10px; a widget that failed to draw; an empty slot. Every agent
-  can read this.
+  can read this. The panel's View Editor runs the same checks and marks
+  the cells they flag, so you see what the agent was told.
 - **`image_url`**: a short link to the rendered 240x240 PNG, valid for
   10 minutes. An agent that can fetch URLs (Claude Code can download it
   and look at it) sees exactly what the display will show. The link
