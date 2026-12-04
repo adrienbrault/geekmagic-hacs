@@ -3,10 +3,12 @@
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
+from PIL import Image
 
 from custom_components.geekmagic.engine import engine_available, get_engine
 from custom_components.geekmagic.htmldoc import (
@@ -14,6 +16,8 @@ from custom_components.geekmagic.htmldoc import (
     build_cell_document,
     render_document,
 )
+from custom_components.geekmagic.layouts.base import Layout
+from custom_components.geekmagic.layouts.grid import Grid2x2, Grid3x3
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.html import (
     TEXT_FIT_STYLE,
@@ -283,6 +287,76 @@ class TestBlitzRender:
             )
 
         assert content_pixels(240) > content_pixels(80) * 2
+
+
+# A template that opts out of text fitting, both ways the doc shows.
+_OPT_OUTS = {
+    "style": lambda template: "<style>:root { --text-shrink: none; }</style>" + template,
+    "inline": lambda template: template.replace(
+        '<div class="cell">', '<div class="cell" style="--text-shrink: none">', 1
+    ),
+}
+
+
+@pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
+class TestTextFits:
+    """HTML widget text shrinks to fit its cell by default (``TEXT_FIT_CSS``)."""
+
+    TEMPLATES: ClassVar[dict[str, str]] = {
+        "hero": '<div class="cell"><div class="t-hero">{{ state }}</div></div>',
+        "card": (
+            '<div class="cell"><div class="t-label">{{ name | upper }}</div>'
+            '<div class="t-hero">{{ state }}</div></div>'
+        ),
+    }
+
+    @staticmethod
+    def render_cell(template: str, layout: type[Layout], state: str) -> Image.Image:
+        """Render ``template`` in ``layout``'s first cell."""
+        x0, y0, x1, y1 = layout().slots[0].rect
+        width, height = x1 - x0, y1 - y0
+        widget_state = WidgetState(
+            entity=EntityState(
+                "sensor.status", state, {"friendly_name": "Living room temperature sensor"}
+            ),
+            now=datetime.now(tz=UTC),
+        )
+        ctx = CellContext(width=width, height=height, theme=DEFAULT_THEME)
+        fragment = make_widget(template, "sensor.status").render_html(ctx, widget_state)
+        img = render_document(build_cell_document(fragment, DEFAULT_THEME), width, height)
+        assert img is not None
+        return img
+
+    @staticmethod
+    def ink_columns(img: Image.Image) -> list[int]:
+        alpha = img.getchannel("A").tobytes()  # one byte per pixel, row by row
+        width, height = img.size
+        return [x for x in range(width) if any(alpha[y * width + x] > 32 for y in range(height))]
+
+    @pytest.mark.parametrize("layout", [Grid2x2, Grid3x3])
+    @pytest.mark.parametrize("template", TEMPLATES.values(), ids=list(TEMPLATES))
+    def test_long_text_stays_inside_its_cell(self, layout, template):
+        """An "unavailable" state and a long name keep off the cell's outer columns."""
+        img = self.render_cell(template, layout, "unavailable")
+        columns = self.ink_columns(img)
+        assert columns[0] >= 2
+        assert columns[-1] <= img.width - 3
+
+    @pytest.mark.parametrize("opt_out", _OPT_OUTS.values(), ids=list(_OPT_OUTS))
+    @pytest.mark.parametrize("layout", [Grid2x2, Grid3x3])
+    @pytest.mark.parametrize("template", TEMPLATES.values(), ids=list(TEMPLATES))
+    def test_opting_out_lets_text_overflow(self, layout, template, opt_out):
+        img = self.render_cell(opt_out(template), layout, "unavailable")
+        columns = self.ink_columns(img)
+        assert columns[0] == 0
+        assert columns[-1] == img.width - 1
+
+    @pytest.mark.parametrize("layout", [Grid2x2, Grid3x3])
+    def test_text_that_fits_is_unchanged(self, layout):
+        template = self.TEMPLATES["hero"]
+        fitted = self.render_cell(template, layout, "On")
+        opted_out = self.render_cell(_OPT_OUTS["style"](template), layout, "On")
+        assert fitted.tobytes() == opted_out.tobytes()
 
 
 class TestAnimatedWidgets:
