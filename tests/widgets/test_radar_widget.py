@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import re
 from datetime import UTC, datetime, timedelta
+from typing import ClassVar
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -507,3 +508,112 @@ def test_lighter_animation_is_the_stepped_cell(snapshot):
     assert widget.lighter_animation(WidgetState()) is None
     other = build_widget({"type": "html", "options": {"html": "x", "animate": True}})
     assert other is not None and other.lighter_animation(state) is None
+
+
+class _Counts:
+    """Calls of the radar's expensive preparation steps."""
+
+    def __init__(self, monkeypatch) -> None:
+        from custom_components.geekmagic import radar_motion, radar_tiles
+
+        self.decode = self.flow = self.morph = 0
+
+        def wrap(module, name, attr):
+            original = getattr(module, name)
+
+            def counted(*args, **kwargs):
+                setattr(self, attr, getattr(self, attr) + 1)
+                return original(*args, **kwargs)
+
+            monkeypatch.setattr(module, name, counted)
+
+        wrap(radar_tiles, "decode_field", "decode")
+        wrap(radar_motion, "image_flow", "flow")
+        wrap(radar_motion, "image_morph", "morph")
+
+    def total(self) -> tuple[int, int, int]:
+        return self.decode, self.flow, self.morph
+
+
+def _frame_documents(layout, snapshot, now=NOW) -> list[str]:
+    """One refresh: the states assembled, then each cell's document."""
+    from custom_components.geekmagic.view import assemble_widget_states
+
+    class Data:
+        chart_history: ClassVar[dict] = {}
+        candlestick_data: ClassVar[dict] = {}
+        weather_forecasts: ClassVar[dict] = {}
+        source_images: ClassVar[dict] = {}
+        templates: ClassVar[dict] = {}
+
+        def __init__(self) -> None:
+            self.radar = {slot.widget: snapshot for slot in layout.slots if slot.widget}
+
+        def picture(self, entity_id, kind):
+            return None
+
+    states = assemble_widget_states(layout, lambda _: None, Data(), now)
+    return [document for _, document, _ in layout._cell_documents(states)]
+
+
+def test_refreshes_between_snapshots_prepare_the_radar_once(monkeypatch):
+    """Decoding and motion run once per snapshot; later refreshes reuse them.
+
+    The widget's documents come out identical, so the animated render
+    can be skipped too.
+    """
+    counts = _Counts(monkeypatch)
+    layout = FullscreenLayout()
+    layout.set_widget(0, _widget())
+    snapshot = create_fake_radar(NEWEST)
+
+    first = _frame_documents(layout, snapshot)
+    prepared = counts.total()
+    assert prepared[0] == len(snapshot.frames)
+    assert prepared[1] == len(snapshot.frames) - 1
+    assert prepared[2] > 0
+    later = _frame_documents(layout, snapshot, NOW + timedelta(minutes=3))
+
+    assert counts.total() == prepared
+    assert later == first
+
+
+def test_a_new_snapshot_prepares_again(monkeypatch):
+    counts = _Counts(monkeypatch)
+    layout = FullscreenLayout()
+    layout.set_widget(0, _widget())
+    before = _frame_documents(layout, create_fake_radar(NEWEST))
+    prepared = counts.total()
+
+    after = _frame_documents(layout, create_fake_radar(NEWEST + timedelta(minutes=10)))
+
+    assert counts.decode == 2 * prepared[0]
+    assert counts.flow == 2 * prepared[1]
+    assert after != before
+
+
+@pytest.mark.parametrize("options", [{"history": "1 hour"}, {"smooth": False}, {"animate": False}])
+def test_an_option_change_crops_again(monkeypatch, options):
+    """Same snapshot, other moments: new crops; decoding and motion are kept."""
+    counts = _Counts(monkeypatch)
+    snapshot = create_fake_radar(NEWEST)
+    layout = FullscreenLayout()
+    layout.set_widget(0, _widget())
+    before = _frame_documents(layout, snapshot)
+    decoded, flows, _ = counts.total()
+
+    layout.set_widget(0, _widget(**options))
+    after = _frame_documents(layout, snapshot)
+
+    assert (counts.decode, counts.flow) == (decoded, flows)
+    assert after != before
+
+
+def test_only_staleness_changes_the_html_over_time(snapshot):
+    """Within one snapshot, the widget's HTML moves once: when it goes stale."""
+    widget = _widget()
+    fresh = _render(widget, snapshot, now=NEWEST + timedelta(minutes=1))
+    assert _render(widget, snapshot, now=NEWEST + timedelta(minutes=29)) == fresh
+    stale = _render(widget, snapshot, now=NEWEST + timedelta(minutes=31))
+    assert stale != fresh
+    assert _render(widget, snapshot, now=NEWEST + timedelta(hours=5)) == stale
