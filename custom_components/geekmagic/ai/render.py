@@ -30,6 +30,7 @@ from ..cellcheck import cell_warnings
 from ..const import DOMAIN
 from ..engine_probe import async_engine_ready
 from ..frame import FrameInputs
+from ..htmldoc import TEXT_FIT_MIN_PX
 from ..renderer import Renderer
 from ..view import (
     assemble_widget_states,
@@ -60,6 +61,14 @@ _SHEET_COLUMNS = 4  # 5 past 8 frames
 _SHEET_GAP_PX = 4
 
 
+# What each cellcheck warning means on the display
+_WHERE = {
+    "overflow": "runs past the side of the cell",
+    "cut": "is cut off by the top or bottom of the cell",
+    "ellipsis": f'doesn\'t fit even at {TEXT_FIT_MIN_PX}px and is cut with "…"',
+}
+
+
 @dataclass
 class Rendered:
     """A view's still, what its widgets could not draw, and its loop if it animates."""
@@ -87,7 +96,8 @@ async def async_render(
     preview (``websocket.ws_preview_render``), unless a draft's stand-in
     states, forecasts or histories replace some inputs. With it, by slot,
     what the widgets could not draw (a template error, a widget that
-    failed) and text that runs past its cell. A view with animated
+    failed), text that runs past its cell, and text an HTML cell's default
+    fitting cuts with "…" even at its minimum. A view with animated
     widgets also gets the GIF a display with Animations on is sent, and
     a sheet of its frames.
     """
@@ -125,12 +135,7 @@ async def async_render(
                     strict=True,
                 )
             )
-            where = (
-                "runs past the side of the cell"
-                if warning.kind == "overflow"
-                else "is cut off by the top or bottom of the cell"
-            )
-            problems.setdefault(warning.slot, []).append(f"text {where}: {texts}")
+            problems.setdefault(warning.slot, []).append(f"text {_WHERE[warning.kind]}: {texts}")
         rendered = Rendered(png, problems)
         if layout.has_animated_widgets():
             loops = [

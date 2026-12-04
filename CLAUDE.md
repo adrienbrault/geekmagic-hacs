@@ -448,8 +448,10 @@ whose order is the order agents get them in. Rules:
   `ctx.extra["problems"]` (the HTML widget's template errors), and
   `cellcheck`'s text an HTML cell cuts off (past a side, the top or the
   bottom; only the part an `overflow: hidden` / `text-overflow` element
-  leaves visible counts). A widget that falls back
-  to a placeholder should report why there.
+  leaves visible counts) and text the default fitting cuts with "…"
+  even at 10px (`text_cut_at_minimum`: a second layout at the minimum
+  without the "…"; text that only shrank is no problem). A widget that
+  falls back to a placeholder should report why there.
 - Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
   in the catalog: keep it in step with `docs/html-widget.md`. A test fails
   when a template name is missing from it.

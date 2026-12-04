@@ -1,6 +1,8 @@
 """Text that runs past the side of an HTML widget's cell (``cellcheck``).
 
-Ported from #308 without its Tailwind checks.
+Ported from #308 without its Tailwind checks. HTML widget text shrinks to
+fit by default, so the cell checks also report what that fitting cuts
+with "…" even at its minimum.
 """
 
 from __future__ import annotations
@@ -11,22 +13,28 @@ from custom_components.geekmagic import cellcheck
 from custom_components.geekmagic.cellcheck import (
     cell_warnings,
     probe_text,
+    text_cut_at_minimum,
     text_overflow,
     text_overflow_px,
     text_past_edges,
 )
 from custom_components.geekmagic.engine import get_engine
+from custom_components.geekmagic.htmldoc import CellContext, build_cell_document
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.grid import Grid2x2
-from custom_components.geekmagic.widgets import HtmlWidget, WidgetConfig
-from custom_components.geekmagic.widgets.theme import THEMES
+from custom_components.geekmagic.widgets import EntityWidget, HtmlWidget, WidgetConfig
+from custom_components.geekmagic.widgets.state import EntityState, WidgetState
+from custom_components.geekmagic.widgets.theme import DEFAULT_THEME, THEMES
 from scripts.generate_html_samples import EXAMPLES, EXAMPLES_DIR, widget_state
 
 requires_engine = pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
 
 HERO = '<div class="cell"><div style="font-size: 82px; font-weight: 800">{{ state }}</div></div>'
-# The same template with text fitting turned off
-NO_FIT = "<style>:root { --text-shrink: none; }</style>" + HERO
+# One line: too long a value can't wrap, so fitting shrinks it, then cuts it
+LINE = HERO.replace("800", "800; white-space: nowrap")
+# The same, with text fitting turned off
+NO_FIT = "<style>:root { --text-shrink: none; }</style>" + LINE
+LONG = "Living room temperature sensor unavailable"
 
 
 def html(source: str, slot: int = 0, *, entity: str = "") -> HtmlWidget:
@@ -160,6 +168,67 @@ class TestTextOverflow:
 
 
 @requires_engine
+class TestTextCutAtMinimum:
+    """What the HTML widget's default fitting cuts with "…" (still too wide at 10px)."""
+
+    @staticmethod
+    def cell(source: str, state: str, width: int = 114) -> str:
+        """``source`` as an HTML widget renders it, in a ``width``-square cell document."""
+        widget = html(source, entity="sensor.x")
+        ctx = CellContext(width=width, height=width, theme=DEFAULT_THEME)
+        fragment = widget.render_html(ctx, WidgetState(entity=EntityState("sensor.x", state)))
+        return build_cell_document(fragment, DEFAULT_THEME)
+
+    def test_text_still_too_wide_at_the_minimum(self) -> None:
+        assert text_cut_at_minimum(self.cell(LINE, LONG), 114, 114) == [
+            "Living room temperature sensor …"
+        ]
+
+    def test_text_that_only_shrank(self) -> None:
+        """82px "unavailable" fits a 114px cell at about 20px: nothing is cut."""
+        doc = self.cell(LINE, "unavailable")
+        assert text_cut_at_minimum(doc, 114, 114) == []
+        assert text_past_edges(doc, 114, 114) == []
+
+    def test_a_row_item_squeezed_to_nothing(self) -> None:
+        """A flex: 1 item left no room is all cut, though it never leaves the cell."""
+        row = (
+            "<div style='display: flex; gap: 8px; padding: 10px'>"
+            "<span style='min-width: 30px'>A</span>"
+            "<span style='flex: 1; font-size: 16px; white-space: nowrap'>{{ state }}</span>"
+            "<span style='font-size: 20px; white-space: nowrap'>4 min</span></div>"
+        )
+        assert text_cut_at_minimum(self.cell(row, "Marne-la-Vallée"), 114, 114) == [
+            "Marne-la-Vallée"
+        ]
+        assert text_cut_at_minimum(self.cell(row, "Marne-la-Vallée", 240), 240, 240) == []
+
+    def test_fitting_turned_off_overflows_instead(self) -> None:
+        doc = self.cell(NO_FIT, LONG)
+        assert text_cut_at_minimum(doc, 114, 114) == []
+        assert [edge for _, _, edge in text_past_edges(doc, 114, 114)] == ["side"]
+
+    @pytest.mark.parametrize(
+        "own",
+        [
+            ".v { --text-shrink: 14px ellipsis; }",
+            ".v { overflow: hidden; text-overflow: ellipsis; }",
+        ],
+    )
+    def test_a_templates_own_ellipsis_is_deliberate(self, own: str) -> None:
+        source = f"<style>{own}</style>" + LINE.replace("<div style", '<div class="v" style')
+        assert text_cut_at_minimum(self.cell(source, LONG), 114, 114) == []
+
+    def test_documents_without_the_default(self) -> None:
+        """A built-in widget's cell (no default fitting) reports exactly as before."""
+        doc = build_cell_document(
+            '<div style="white-space: nowrap; font-size: 82px">unavailable</div>', DEFAULT_THEME
+        )
+        assert text_cut_at_minimum(doc, 240, 240) == []
+        assert text_overflow(doc, 240, 240) == ["unavailable"]
+
+
+@requires_engine
 class TestCellWarnings:
     def test_overflow_per_slot(self) -> None:
         layout = Grid2x2()
@@ -170,6 +239,37 @@ class TestCellWarnings:
         warnings = [w.as_dict() for w in cell_warnings(layout, states)]
 
         assert warnings == [{"slot": 0, "kind": "overflow", "items": ["21.5"]}]
+
+    def test_cut_text_per_slot(self) -> None:
+        """Text cut with "…" is reported; text that only shrank (slot 1) isn't."""
+        layout = Grid2x2()
+        for slot in (0, 1):
+            layout.set_widget(slot, html(LINE, slot, entity=f"sensor.s{slot}"))
+        states = {
+            0: WidgetState(entity=EntityState("sensor.s0", LONG)),
+            1: WidgetState(entity=EntityState("sensor.s1", "unavailable")),
+        }
+
+        warnings = [w.as_dict() for w in cell_warnings(layout, states)]
+
+        assert warnings == [
+            {"slot": 0, "kind": "ellipsis", "items": ["Living room temperature sensor …"]}
+        ]
+
+    def test_built_in_widgets_are_not_checked(self) -> None:
+        """Only HTML cells: a built-in beside one is reported as before, not at all."""
+        layout = Grid2x2()
+        layout.set_widget(0, html(LINE, 0, entity="sensor.s0"))
+        layout.set_widget(
+            1, EntityWidget(WidgetConfig(widget_type="entity", slot=1, entity_id="sensor.s1"))
+        )
+        long_name = {"friendly_name": LONG}
+        states = {
+            0: WidgetState(entity=EntityState("sensor.s0", LONG)),
+            1: WidgetState(entity=EntityState("sensor.s1", LONG, long_name)),
+        }
+
+        assert [w.slot for w in cell_warnings(layout, states)] == [0]
 
     def test_no_html_widget_no_work(self, monkeypatch) -> None:
         layout = Grid2x2()

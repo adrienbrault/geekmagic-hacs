@@ -103,7 +103,8 @@ two things:
   problems: an entity that doesn't exist, is unavailable, or isn't a
   number where the widget needs one; options the widget can't use; an HTML
   widget's template error, with the reason; text its cell cuts off (past a
-  side, the top or the bottom, and by how much); a widget that failed to draw; an empty slot. Every agent
+  side, the top or the bottom, and by how much), or that an HTML widget
+  cuts with "…" because it doesn't fit even at 10px; a widget that failed to draw; an empty slot. Every agent
   can read this.
 - **`image_url`**: a short link to the rendered 240x240 PNG, valid for
   10 minutes. An agent that can fetch URLs (Claude Code can download it
