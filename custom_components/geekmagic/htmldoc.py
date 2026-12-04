@@ -209,7 +209,7 @@ def theme_css_variables(theme: Theme) -> str:
 # - ``.t-hero``    primary value — scales with cell size, capped by width
 # - ``.t-value``   secondary emphasized value
 # - ``.t-unit``    unit suffix next to a hero
-# - ``.t-label``   caps caption / label
+# - ``.t-label``   small bold caption / label (cased as written)
 # - ``.icon``      Material Design Icons glyph
 # - ``.hide-short``  hidden when the cell is under 100px tall
 # - ``.hide-narrow`` hidden when the cell is under 100px wide

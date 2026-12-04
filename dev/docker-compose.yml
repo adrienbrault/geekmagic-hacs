@@ -3,9 +3,10 @@
 #   homeassistant  official image, integration bind-mounted read-only
 #   fake-device    emulated SmallTV Ultra, live viewer on FAKE_PORT
 #   bootstrap      one-shot: onboarding, device entry, seeded views
+#   devtools       one-shot: the MCP checks and the agent eval's helpers
 #
-# All three run the same HA image: it already ships Python + aiohttp, so
-# the helpers need no image of their own.
+# All of them run the same HA image: it already ships Python, aiohttp and
+# Pillow, so the helpers need no image of their own.
 
 x-ha-image: &ha-image ghcr.io/home-assistant/home-assistant:${HA_VERSION:-stable}
 
@@ -61,4 +62,17 @@ services:
       GEEKMAGIC_HOST: ${GEEKMAGIC_HOST:-}
     volumes:
       - ./bootstrap.py:/dev-tools/bootstrap.py:ro
+      - ./.state:/state
+
+  # One-shot dev tools (scripts/dev-ha mcp-check, agent-eval): python3 -m <package>
+  # (dev/mcp_check/, dev/agent_eval/) or python3 <script> (screen_mcp.py)
+  devtools:
+    image: *ha-image
+    profiles: [tools]
+    entrypoint: ["python3", "-u"]
+    environment:
+      HA_URL: http://homeassistant:8123
+      PYTHONPATH: /dev-tools
+    volumes:
+      - ./:/dev-tools:ro
       - ./.state:/state

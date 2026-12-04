@@ -11,6 +11,9 @@ Idempotent; scripts/dev-ha runs it after every `up`:
    device, when set) through the integration's real config flow.
 5. Demo views through the integration's websocket API, assigned to every
    device that has none yet.
+6. Steady data for agent evals: the met.no weather onboarding adds (live
+   forecasts) is removed, and the dev sensors get areas, as a real home's
+   would have.
 
 Talks only to the public HTTP/websocket APIs, never to .storage files, so it
 keeps working across HA releases and integration storage changes. The one
@@ -103,7 +106,7 @@ VIEWS: list[Json] = [
         "widgets": [
             w("chart", 0, "sensor.dev_cpu_load", period="1 hour", label="CPU"),
             w("chart", 1, "sensor.dev_room_temperature", period="1 hour", label="Temp"),
-            w("candlestick", 2, "sensor.dev_cpu_load", candle_interval="5 minutes"),
+            w("candlestick", 2, "sensor.dev_cpu_load", candle_interval="1 hour"),
             w("gauge", 3, "sensor.dev_room_temperature", style="arc", min=10, max=30),
         ],
     },
@@ -288,6 +291,13 @@ async def onboard(session: aiohttp.ClientSession) -> str:
 
 # ---------------------------------------------------------------- setup ---
 
+# Areas for the entities agents look for ("an indoor temperature"): without
+# one, find_entities can only go by name.
+AREAS = {
+    "Office": ["sensor.dev_room_temperature", "sensor.dev_cpu_load"],
+    "Garden": ["sensor.outside_temperature", "sensor.outside_humidity"],
+}
+
 
 def _token_saved() -> bool:
     return TOKEN_FILE.exists() and bool(TOKEN_FILE.read_text().strip())
@@ -398,6 +408,39 @@ async def wait_for_geekmagic(ha: HA) -> None:
     raise RuntimeError("GeekMagic entries never finished setting up; see `scripts/dev-ha logs`")
 
 
+async def remove_live_weather(ha: HA) -> None:
+    """Drop the met.no weather onboarding adds: its live forecasts change every run.
+
+    The demo platform's weather entities stay, with forecasts that don't move.
+    """
+    for entry in await ha.rest("GET", "/api/config/config_entries/entry"):
+        if entry.get("domain") == "met":
+            log(f"removing the live met.no weather ({entry.get('title')})")
+            await ha.rest("DELETE", f"/api/config/config_entries/entry/{entry['entry_id']}")
+
+
+async def ensure_areas(ha: HA) -> None:
+    """Put the dev sensors in areas (``AREAS``), creating the areas once."""
+    area_ids = {a["name"]: a["area_id"] for a in await ha.ws_call("config/area_registry/list")}
+    for name, entity_ids in AREAS.items():
+        if name not in area_ids:
+            area_ids[name] = (await ha.ws_call("config/area_registry/create", name=name))["area_id"]
+        for entity_id in entity_ids:
+            try:
+                entity = await ha.ws_call("config/entity_registry/get", entity_id=entity_id)
+                # An entity named after its device (the demo's) takes the device's area
+                if device_id := entity.get("device_id"):
+                    await ha.ws_call(
+                        "config/device_registry/update", device_id=device_id, area_id=area_ids[name]
+                    )
+                else:
+                    await ha.ws_call(
+                        "config/entity_registry/update", entity_id=entity_id, area_id=area_ids[name]
+                    )
+            except RuntimeError as err:  # not registered (yet): no area, nothing breaks
+                log(f"WARNING: no area for {entity_id}: {err}")
+
+
 async def main() -> int:
     """Bootstrap everything."""
     async with aiohttp.ClientSession() as session:
@@ -405,6 +448,8 @@ async def main() -> int:
         ha = HA(session, token)
         try:
             await ensure_long_lived_token(ha)
+            await remove_live_weather(ha)
+            await ensure_areas(ha)
             await ensure_camera(ha)
             await ensure_device(ha, FAKE_DEVICE_HOST, "Fake Display")
             if REAL_DEVICE_HOST:

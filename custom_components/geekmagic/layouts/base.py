@@ -263,10 +263,19 @@ class Layout(ABC):
                 caps[index] = max(common, _HARMONY_FLOOR * px)
         return caps
 
-    def _cell_documents(
-        self, widget_states: dict[int, WidgetState]
+    def cell_documents(
+        self,
+        widget_states: dict[int, WidgetState],
+        problems: dict[int, list[str]] | None = None,
     ) -> list[tuple[Slot, str, bool]]:
-        """(slot, cell document, animated) for every placed widget."""
+        """(slot, cell document, animated) for every placed widget.
+
+        The documents the frame composites, one per cell; ``cellcheck``
+        lays them out again to measure them. ``problems`` (when given)
+        collects, by slot, what a widget could not draw: a render that
+        raised, or what the widget reported in ``ctx.extra["problems"]``
+        (an HTML widget's template error).
+        """
         theme = self.theme
         caps = self._hero_caps(widget_states)
         cells: list[tuple[Slot, str, bool]] = []
@@ -278,12 +287,17 @@ class Layout(ABC):
             ctx = CellContext(width=x2 - x1, height=y2 - y1, slot_index=slot.index, theme=theme)
             if slot.index in caps:
                 ctx.extra["hero_px_cap"] = caps[slot.index]
+            cell_problems: list[str] = []
+            ctx.extra["problems"] = cell_problems
             state = widget_states.get(slot.index, WidgetState())
             try:
                 fragment = widget.render_html(ctx, state)
-            except Exception:
+            except Exception as err:
                 _LOGGER.exception("Widget %s failed to render", type(widget).__name__)
                 fragment = WIDGET_ERROR_HTML
+                cell_problems.append(f"the widget failed to render: {type(err).__name__}: {err}")
+            if problems is not None and cell_problems:
+                problems[slot.index] = cell_problems
             cells.append((slot, build_cell_document(fragment, theme), widget.is_animated()))
         return cells
 
@@ -344,6 +358,7 @@ class Layout(ABC):
         renderer: Renderer,
         draw: ImageDraw.ImageDraw,
         widget_states: dict[int, WidgetState] | None = None,
+        problems: dict[int, list[str]] | None = None,
     ) -> None:
         """Render the screen through the Blitz pipeline.
 
@@ -357,6 +372,7 @@ class Layout(ABC):
             renderer: Renderer instance (canvas scale + encoding)
             draw: ImageDraw whose underlying image is the target canvas
             widget_states: Dict mapping slot index to WidgetState
+            problems: Collects, by slot, what widgets could not draw
         """
         canvas = draw._image  # noqa: SLF001
         scale = renderer.scale
@@ -368,7 +384,7 @@ class Layout(ABC):
 
         if widget_states is None:
             widget_states = {}
-        cells = self._cell_documents(widget_states)
+        cells = self.cell_documents(widget_states, problems)
 
         layers = [
             {k: v for k, v in spec.items() if not k.startswith("_")}
@@ -411,7 +427,7 @@ class Layout(ABC):
             widget_states = {}
         scale = renderer.scale
         theme = self.theme
-        cells = self._cell_documents(widget_states)
+        cells = self.cell_documents(widget_states)
 
         # One layered call per frame: animated layers (and their glow
         # underlays) get the frame's clock, static layers render

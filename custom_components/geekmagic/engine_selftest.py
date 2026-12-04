@@ -4,9 +4,11 @@
 may load into Home Assistant (issue #262: a native crash in blitz-py
 killed Core on every boot). It goes through the integration's real
 pipeline — the engine accessor, process-wide font registration, the
-``_textfit`` measurer (``measure_text`` + ``ellipsize``), and
-``Layout.render`` (one ``render_layers`` call) — so the self-test
-exercises the code a display runs, not a copy of it. The frame is
+``_textfit`` measurer (``measure_text`` + ``ellipsize``),
+``Layout.render`` (one ``render_layers`` call), and ``cellcheck``'s
+layout of the frame's cells (``Template`` + ``set_html`` + ``boxes()``,
+what the AI tools' render reports run in Home Assistant) — so the
+self-test exercises the code a display runs, not a copy of it. The frame is
 deliberately busy: the neon theme (gradient backdrop, overlay, a blurred
 glow underlay per cell), Latin and Japanese text, an inline-SVG ring
 gauge and an embedded image data URI; the measuring stage also shapes
@@ -35,6 +37,11 @@ EXIT_NO_ENGINE = 3
 
 _DISTINCT_COLORS_MIN = 64
 
+# One line of text far wider than a 120px cell: what the layout stage must see
+_TOO_LONG_LINE = (
+    '<div style="white-space: nowrap; font-size: 40px">Living room temperature sensor</div>'
+)
+
 
 def _stage(name: str) -> None:
     print(f"geekmagic engine self-test: {name}", file=sys.stderr, flush=True)
@@ -48,7 +55,8 @@ def render_frame() -> bytes:
     """
     from PIL import Image  # noqa: PLC0415
 
-    from .htmldoc import font_param  # noqa: PLC0415
+    from .cellcheck import text_past_edges  # noqa: PLC0415
+    from .htmldoc import build_cell_document, font_param  # noqa: PLC0415
     from .layouts.grid import Grid2x2  # noqa: PLC0415
     from .renderer import Renderer  # noqa: PLC0415
     from .widgets import ClockWidget, EntityWidget, GaugeWidget, WidgetConfig  # noqa: PLC0415
@@ -107,6 +115,19 @@ def render_frame() -> bytes:
     colors = canvas.getcolors(maxcolors=_DISTINCT_COLORS_MIN)
     if colors is not None:  # None: more colours than the cap — a real frame
         raise RuntimeError(f"the engine rendered a near-empty frame ({len(colors)} colours)")
+
+    _stage("laying out the cells")
+    # The AI tools' render reports run this in Home Assistant: a native crash
+    # here fails the self-test like any other, but a Python error only costs
+    # those reports, never every display's rendering
+    try:
+        for slot, document, _ in layout.cell_documents(states):
+            x1, y1, x2, y2 = slot.rect
+            text_past_edges(document, x2 - x1, y2 - y1)
+        if not text_past_edges(build_cell_document(_TOO_LONG_LINE, theme), 120, 120):
+            _stage("warning: Template.boxes() missed a line running past its cell")
+    except Exception as err:  # reported, and not an engine crash
+        _stage(f"warning: laying out the cells failed: {type(err).__name__}: {err}")
 
     _stage("encoding")
     return renderer.to_jpeg(canvas)

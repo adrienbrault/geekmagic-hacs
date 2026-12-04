@@ -200,6 +200,7 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
 
       - name: Wait for Home Assistant
+        id: ha
         run: |
           for _ in $(seq 300); do
             [ -f "$RUNNER_TEMP/dev-ha-up.status" ] && break
@@ -215,6 +216,13 @@ jobs:
       - name: Run end-to-end tests
         working-directory: custom_components/geekmagic/frontend
         run: npx playwright test
+
+      # The AI tools over HA's MCP Server, as an MCP client uses them. The
+      # unit tests can't reach them: no pytest plugin release has a core
+      # with them (2026.11+), and this job runs the current stable one.
+      - name: Check the AI tools over MCP
+        if: ${{ !cancelled() && steps.ha.outcome == 'success' }}
+        run: scripts/dev-ha mcp-check
 
       - name: Home Assistant logs
         if: failure()

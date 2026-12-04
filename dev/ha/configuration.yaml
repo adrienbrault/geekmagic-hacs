@@ -92,13 +92,17 @@ automation dev:
           value: >-
             {{ [[states('input_number.dev_cpu') | float(35) + range(-12, 13) | random, 0] | max,
                100] | min }}
+      # A room's day: coolest at night, warmest mid-afternoon, a little
+      # noise. A random walk wandered to its 10/30 bounds and spiked, so
+      # agents read the demo data as a faulty sensor.
       - action: input_number.set_value
         target:
           entity_id: input_number.dev_temperature
         data:
           value: >-
-            {{ [[states('input_number.dev_temperature') | float(21.5)
-                 + (range(-5, 6) | random) / 10, 10] | max, 30] | min | round(1) }}
+            {% set day = (now().hour * 3600 + now().minute * 60 + now().second) / 86400 %}
+            {{ (21 + 2.5 * sin(2 * pi * day - 2.4) + (range(-1, 2) | random) / 10)
+               | round(1) }}
 
 logger:
   default: warning

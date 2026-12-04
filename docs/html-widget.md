@@ -58,7 +58,7 @@ The data the built-in widgets draw, fetched before each render for the device an
 
 | Function | Returns | Missing or failed |
 |---|---|---|
-| `forecast('weather.home')` | The daily forecast the Weather widget shows: a list of the entries `weather.get_forecasts` returns (`datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`, …), each with three extras: `day` (`Mon`, in Home Assistant's timezone), `icon` (`mdi:weather-rainy`) and `color` (the Weather widget's colour for the condition) | `[]` |
+| `forecast('weather.home')` | The daily forecast the Weather widget shows: a list of the entries `weather.get_forecasts` returns (`datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`, …), each with four extras: `day` (`Mon`, in Home Assistant's timezone), `label` (the condition in words: `Partly Cloudy`), `icon` (`mdi:weather-rainy`) and `color` (the Weather widget's colour for the condition) | `[]` |
 | `history('sensor.power', hours=24)` | The Chart widget's series: up to 96 numbers, oldest first, each the time-weighted average of one equal slice of the window (fewer when the entity's history starts inside the window). On/off states read as `1.0`/`0.0`. The list also carries `.hours`, `.min` and `.max` (see below). `hours` (also positional: `history('sensor.power', 6)`) defaults to 24, and goes from just above 0 to 24 | `[]` |
 | `picture('camera.front_door')` | A `data:` URI for `<img src>`: a camera's snapshot, a media player's album art, an `image` entity's picture, or another entity's `entity_picture` when Home Assistant serves it (a `/api/…` or `/local/…` path, such as a person's photo). It is scaled down to what covering the cell needs (twice the cell size, for the supersampled render) | `''` |
 
@@ -842,7 +842,7 @@ Each cell is its own CSS viewport, so one template adapts to every cell size: `v
 | `.t-hero` | Primary value, scales with cell size, capped by width |
 | `.t-value` | Secondary emphasized value |
 | `.t-unit` | Unit suffix, secondary color |
-| `.t-label` | Caps caption, tertiary color |
+| `.t-label` | Small bold caption, secondary color (not uppercased: add `\| upper` in the template) |
 | `.hide-short` | Hidden when the cell is under 100px tall |
 | `.hide-narrow` | Hidden when the cell is under 100px wide |
 | `.hide-small` | Hidden when either dimension is under 130px |

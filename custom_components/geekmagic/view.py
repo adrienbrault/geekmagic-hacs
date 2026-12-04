@@ -164,11 +164,17 @@ def fit_picture(image: Image.Image, rect: tuple[int, int, int, int]) -> Image.Im
 
 
 def render_still(
-    renderer: Renderer, layout: Layout, widget_states: dict[int, WidgetState]
+    renderer: Renderer,
+    layout: Layout,
+    widget_states: dict[int, WidgetState],
+    problems: dict[int, list[str]] | None = None,
 ) -> Image.Image:
-    """Paint a layout's still frame (blocking: run in the executor)."""
+    """Paint a layout's still frame (blocking: run in the executor).
+
+    ``problems`` collects, by slot, what a widget could not draw.
+    """
     img, draw = renderer.create_canvas(background=layout.theme.background)
-    layout.render(renderer, draw, widget_states)
+    layout.render(renderer, draw, widget_states, problems)
     return img
 
 
