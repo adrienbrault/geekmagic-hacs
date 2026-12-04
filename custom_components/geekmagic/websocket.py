@@ -630,7 +630,7 @@ async def ws_preview_render(
                 if animation is not None:
                     if animation.fits_upload:
                         return animation.gif, True, len(animation.gif)
-                    return renderer.to_png(animation.frames[0]), False, len(animation.gif)
+                    return renderer.to_png(animation.first_frame), False, len(animation.gif)
             image = render_still(renderer, layout, widget_states)
             return renderer.to_png(image), False, None
 

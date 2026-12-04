@@ -147,8 +147,9 @@ async def async_render(
             rendered.frame_count = timing.frame_count
             if (animation := render_animated(renderer, layout, states)) is not None:
                 rendered.gif = animation.gif
-                rendered.sheet_frames = min(sheet_frames, len(animation.frames))
-                rendered.sheet = _frame_sheet(renderer, animation.frames, rendered.sheet_frames)
+                frames = gif_frames(animation.gif, timing.fps)
+                rendered.sheet_frames = min(sheet_frames, len(frames))
+                rendered.sheet = _frame_sheet(frames, rendered.sheet_frames)
         return rendered
 
     return await hass.async_add_executor_job(_render)
@@ -175,13 +176,32 @@ def _drop_unavailable_pictures(
                 del images[entity_id]
 
 
-def _frame_sheet(renderer: Renderer, frames: list[PILImage.Image], count: int) -> bytes:
-    """``count`` frames spread evenly over the loop, in one PNG grid."""
+def gif_frames(gif: bytes, fps: int) -> list[PILImage.Image]:
+    """The loop's frames as the device plays them, one per tick, decoded from its GIF.
+
+    The encoder merges identical consecutive frames into one longer frame
+    (a radar holding its newest image); each is repeated for the ticks
+    its duration spans (``Renderer.to_gif`` writes ``1000 / fps`` ms per
+    tick), so frames spread over the loop are spread over its time.
+    """
+    tick_ms = max(20, round(1000 / fps))
+    frames: list[PILImage.Image] = []
+    with PILImage.open(BytesIO(gif)) as image:
+        for index in range(getattr(image, "n_frames", 1)):
+            image.seek(index)
+            frame = image.convert("RGB")
+            ticks = max(1, round(image.info.get("duration", tick_ms) / tick_ms))
+            frames.extend([frame] * ticks)
+    return frames
+
+
+def _frame_sheet(frames: list[PILImage.Image], count: int) -> bytes:
+    """``count`` of the GIF's frames, spread evenly over the loop, in one PNG grid."""
     count = max(1, min(count, len(frames)))
     picks = [frames[index * len(frames) // count] for index in range(count)]
     columns = min(_SHEET_COLUMNS if count <= SHEET_FRAMES else _SHEET_COLUMNS + 1, count)
     rows = math.ceil(count / columns)
-    width, height = renderer.width, renderer.height
+    width, height = picks[0].size
     sheet = PILImage.new(
         "RGB",
         (
@@ -193,7 +213,7 @@ def _frame_sheet(renderer: Renderer, frames: list[PILImage.Image], count: int) -
     for index, frame in enumerate(picks):
         row, column = divmod(index, columns)
         position = (column * (width + _SHEET_GAP_PX), row * (height + _SHEET_GAP_PX))
-        sheet.paste(renderer.finalize(frame), position)
+        sheet.paste(frame, position)
     buffer = BytesIO()
     sheet.save(buffer, format="PNG")
     return buffer.getvalue()

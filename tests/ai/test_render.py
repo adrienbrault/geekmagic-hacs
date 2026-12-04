@@ -75,3 +75,71 @@ async def test_render_links_to_the_png(
 
     hass.data[DATA_RENDERS].clear()
     assert (await client.get(path)).status == 404
+
+
+# A white box sliding across a black cell over its one-second loop
+_SLIDE = (
+    "<style>@keyframes slide{from{left:0px}to{left:200px}}</style>"
+    '<div style="position:relative;width:100%;height:100%;background:#000">'
+    '<div style="position:absolute;top:0;width:40px;height:100%;background:#fff;'
+    'animation:slide 1s linear infinite"></div></div>'
+)
+
+
+@requires_engine
+async def test_the_sheet_shows_distinct_frames_of_the_loop(hass: HomeAssistant) -> None:
+    """The sheet is cut from the GIF the device plays, spread over the loop."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from custom_components.geekmagic.ai.render import async_render
+
+    view = {
+        "layout": "fullscreen",
+        "widgets": [
+            {
+                "type": "html",
+                "slot": 0,
+                "options": {"html": _SLIDE, "animate": True, "loop_seconds": 1.0},
+            }
+        ],
+    }
+    rendered = await async_render(hass, view, sheet_frames=4)
+
+    assert rendered.gif is not None and rendered.sheet is not None
+    assert (rendered.frame_count, rendered.sheet_frames) == (10, 4)
+    sheet = Image.open(BytesIO(rendered.sheet)).convert("L")
+    assert sheet.size == (4 * 240 + 3 * 4, 240)
+
+    def box_left(k: int) -> int:
+        row = [sheet.getpixel((k * 244 + x, 120)) for x in range(240)]
+        return next(x for x, value in enumerate(row) if isinstance(value, int) and value > 200)
+
+    # Frames 0, 2, 5 and 7 of the ten: the box further right in each
+    lefts = [box_left(k) for k in range(4)]
+    assert lefts == sorted(set(lefts)), lefts
+
+
+def test_gif_frames_restores_the_frames_the_encoder_merged() -> None:
+    """Identical consecutive frames become one longer GIF frame; the sheet keeps the time."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from custom_components.geekmagic.ai.render import gif_frames
+    from custom_components.geekmagic.renderer import Renderer
+
+    renderer = Renderer()
+    red = Image.new("RGB", (480, 480), (220, 0, 0))
+    blue = Image.new("RGB", (480, 480), (0, 0, 220))
+    gif = renderer.to_gif([red, red, red, blue], fps=10)
+
+    with Image.open(BytesIO(gif)) as image:
+        assert image.n_frames == 2  # the three reds were merged
+    frames = gif_frames(gif, 10)
+
+    assert len(frames) == 4
+    reds = [frame.getchannel("R").getpixel((120, 120)) for frame in frames]
+    assert [isinstance(red, int) and red > 150 for red in reds] == [True, True, True, False]
+    assert frames[0].size == (renderer.width, renderer.height)

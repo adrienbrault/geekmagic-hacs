@@ -2535,6 +2535,29 @@ class TestAnimationUploadBudget:
         assert payload[:3] == b"\xff\xd8\xff"  # JPEG magic
         assert png_data[:8] == b"\x89PNG\r\n\x1a\n"
 
+    def test_an_unchanged_animated_screen_renders_once(
+        self, hass, coordinator_device, animated_options
+    ):
+        """Every refresh re-renders; an unchanged loop costs no engine call.
+
+        The upload dedupe compares the encoded bytes, which spares the
+        flash but not the CPU: the loop itself is remembered per layout.
+        """
+        from custom_components.geekmagic.animation import frame_timing
+        from custom_components.geekmagic.htmldoc import render_layers_image
+
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, animated_options)
+        with patch(
+            "custom_components.geekmagic.layouts.base.render_layers_image",
+            wraps=render_layers_image,
+        ) as engine:
+            first = coordinator._render_display()
+            second = coordinator._render_display()
+
+        assert first[2] == "dashboard.gif"
+        assert second == first
+        assert engine.call_count == frame_timing(None).frame_count
+
     def test_animations_disabled_renders_still(self, hass, coordinator_device, animated_options):
         """With the Animations switch off, the still JPEG path is unchanged."""
         from custom_components.geekmagic.const import CONF_ENABLE_ANIMATIONS

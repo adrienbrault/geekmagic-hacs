@@ -260,7 +260,13 @@ their glow underlays). Frames are encoded with ``Renderer.to_gif``
 ``dashboard.gif`` is uploaded in place of the JPEG. Frames and encoding
 live in ``view.render_animated`` (timing: ``animation.frame_timing``),
 shared with the editor's autoplaying preview (``geekmagic/preview/render`` with
-``animate``) and the HTML sample generator.
+``animate``) and the HTML sample generator. The coordinator renders on
+every refresh, so ``render_animated`` keeps each layout's last loop
+(``Layout.animation_memo``) keyed on its exact input: the layers handed to
+the engine (``Layout.animation_layers``), frame times, canvas, GIF rate and
+rotation. That key is complete only while a layer draws nothing from
+outside its HTML: pass pictures as data: URIs, never as engine
+``resources`` or file URLs, or add them to the key.
 
 blitz-py capabilities adopted so far: ``measure_text`` (0.3.0) and
 ``ellipsize`` (0.4.0) drive ``widgets/_textfit.py`` — engine-native
