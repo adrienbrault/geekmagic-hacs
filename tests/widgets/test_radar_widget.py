@@ -71,14 +71,14 @@ def test_defaults():
 def test_options():
     widget = _widget(
         zoom="Wide",
-        period="1 hour",
+        history="1 hour",
         animate=False,
         latitude=50,
         longitude="8.5",
         forecast_entity="sensor.next_rain",
     )
     assert widget.zoom == 5
-    assert widget.history_seconds == 3600  # the pre-2.0 "period" option
+    assert widget.history_seconds == 3600
     assert widget.frame_count == 7
     assert not widget.is_animated()
     assert widget.animation_seconds() is None
@@ -104,7 +104,7 @@ def test_garbage_options_build():
     widget = build_widget(
         {
             "type": "radar",
-            "options": {"zoom": 3, "period": None, "forecast_entity": 7, "latitude": []},
+            "options": {"zoom": 3, "history": None, "forecast_entity": 7, "latitude": []},
         }
     )
     assert isinstance(widget, RadarWidget)

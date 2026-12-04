@@ -255,12 +255,12 @@ async def test_radar_location_override(hass, aioclient_mock):
     _serve_radar(aioclient_mock)
     widget = {
         "type": "radar",
-        "options": {"latitude": 45.0, "longitude": 10.0, "zoom": "Wide", "period": "1 hour"},
+        "options": {"latitude": 45.0, "longitude": 10.0, "zoom": "Wide", "history": "1 hour"},
     }
     states = await _states(hass, {"layout": "fullscreen", "widgets": [widget]})
     assert states[0].radar is not None
     urls = _tile_urls(aioclient_mock)
-    # The pre-2.0 "period" option still sets the history: an hour of frames
+    # An hour of frames
     assert len(urls) == 7
     assert all("/512/5/45.0/10.0/" in url for url in urls)
 

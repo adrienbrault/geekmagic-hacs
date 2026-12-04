@@ -230,9 +230,7 @@ class RadarWidget(Widget):
         self.source = _choice(options.get("source"), SOURCES, DEFAULT_SOURCE)
         self.map_style = _choice(options.get("map_style"), MAP_STYLES, DEFAULT_STYLE)
         self.zoom = _choice(options.get("zoom"), ZOOMS, DEFAULT_ZOOM)
-        # "period" is the option's name before 2.0 ("1 hour" / "2 hours")
-        history = options.get("history", options.get("period"))
-        self.history_seconds = _choice(history, HISTORIES, DEFAULT_HISTORY)
+        self.history_seconds = _choice(options.get("history"), HISTORIES, DEFAULT_HISTORY)
         self.frame_count = self.history_seconds // FRAME_STEP_SECONDS + 1
         self.animate = bool(options.get("animate", True))
         self.smooth = bool(options.get("smooth", True))
@@ -257,7 +255,7 @@ class RadarWidget(Widget):
 
     @property
     def frames_to_fetch(self) -> int:
-        """Frames the snapshot needs: the period's, or only the newest when still."""
+        """Frames the snapshot needs: the history's, or only the newest when still."""
         return self.frame_count if self.animate else 1
 
     def frame_times(self, times: tuple[int, ...], *, smooth: bool | None = None) -> tuple[int, ...]:
