@@ -280,7 +280,8 @@ def render_checked(
     What a widget could not draw (a ``render_html`` that raised, or what
     it reported in ``ctx.extra["problems"]``) and the text an HTML cell
     cuts off (``cellcheck``: two more layouts per HTML cell, so only for
-    callers that show them). Checking never changes the frame.
+    callers that show them), except in a cell that draws an error
+    placeholder instead. Checking never changes the frame.
     """
     raised: dict[int, list[str]] = {}
     image = render_still(renderer, layout, widget_states, raised)
@@ -289,6 +290,10 @@ def render_checked(
         for slot, messages in raised.items()
     }
     for warning in cell_warnings(layout, widget_states):
+        if warning.slot in raised:
+            # The cell draws its error placeholder, not the widget: that
+            # placeholder's own text is not the author's to fit
+            continue
         kind, where = _TEXT_KINDS[warning.kind]
         px = warning.past_px or (0,) * len(warning.items)
         texts = ", ".join(

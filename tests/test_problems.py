@@ -142,6 +142,24 @@ def test_render_checked_reports_cut_text_and_draws_the_same_frame() -> None:
     assert 2 not in found
 
 
+@requires_engine
+@pytest.mark.parametrize("layout_name", ["grid_2x3", "grid_3x3"])
+def test_a_template_error_is_not_also_reported_as_cut_text(layout_name: str) -> None:
+    """Classic's narrow cells cut the error placeholder's own "TEMPLATE ERROR"."""
+    layout = build_layout(
+        {
+            "layout": layout_name,
+            "theme": "classic",
+            "widgets": [{"type": "html", "slot": 0, "options": {"html": "{{ 1 / 0 }}"}}],
+        }
+    )
+    states = {slot.index: WidgetState() for slot in layout.slots}
+    _, found = render_checked(Renderer(), layout, states)
+    assert [(p.kind, p.message) for p in found[0]] == [
+        ("render", "template error: ZeroDivisionError: division by zero")
+    ]
+
+
 def test_render_checked_reports_a_widget_that_raised(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*_: Any) -> str:
         raise RuntimeError("boom")
