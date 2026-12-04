@@ -126,6 +126,8 @@ Text too wide for its cell doesn't run past the edge: `unavailable` in a 3×3 ce
 
 Every example below is a real template, rendered by the integration's own pipeline from the mock entities in `scripts/generate_html_samples.py`. Paste one into a widget's **HTML Template** and swap in your own entity IDs. The animated ones are in [Animated widgets](#animated-widgets-opt-in).
 
+Made one you like? Share it, and see what others made, in [Share your HTML widgets](https://github.com/adrienbrault/geekmagic-hacs/discussions/341).
+
 ### Built-in data and helpers
 
 Cards that read forecasts, history and pictures, and draw with the built-in widgets' helpers, so they match the rest of the screen in every theme.

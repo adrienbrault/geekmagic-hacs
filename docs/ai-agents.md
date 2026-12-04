@@ -127,3 +127,12 @@ two things:
 picker, not only those exposed to Assist: these are administrator tools for
 configuring displays, and Home Assistant's own administrator tools aren't
 limited to exposed entities either.
+
+## Feedback
+
+Tell us how agents did with your requests, your client and your model,
+good or bad, in [AI agents building your views (MCP): how did it go?](https://github.com/adrienbrault/geekmagic-hacs/discussions/342).
+Something broken (a tool that errors, a render that doesn't match the
+display) goes in an [issue](https://github.com/adrienbrault/geekmagic-hacs/issues).
+An HTML widget an agent made for you can go in
+[Share your HTML widgets](https://github.com/adrienbrault/geekmagic-hacs/discussions/341).

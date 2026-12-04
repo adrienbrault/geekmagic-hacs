@@ -134,6 +134,8 @@ The HTML widget takes any HTML/CSS and Jinja you write, animated with CSS if you
 
 <p align="center"><img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/html/anim_radar.gif" alt="Radar sweep" width="200"> <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/html/anim_vinyl.gif" alt="Now playing" width="200"> <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/html/anim_turbine.gif" alt="Wind turbine" width="200"> <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/html/anim_washer.gif" alt="Washing machine" width="200"></p>
 
+Made one you like? Share it, and see what others made, in [Share your HTML widgets](https://github.com/adrienbrault/geekmagic-hacs/discussions/341).
+
 Every widget's label also accepts a Home Assistant template ([details](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#templates-in-labels)).
 
 ### State icons
@@ -273,6 +275,8 @@ See [Entities, services & automations](https://github.com/adrienbrault/geekmagic
 Ask an AI agent to build a view for you: "make a view with the living room temperature as a ring and the time below it, and put it on the desk display". MCP clients such as Claude, ChatGPT or Claude Code (through Home Assistant's MCP Server integration), and Assist with an LLM conversation agent, get tools to read the widget catalog, find entities, create and edit views, assign them to displays, and render them to check the result.
 
 They need Home Assistant 2026.11 or later and are part of its **Home Assistant** AI API, so they are for administrators only; the MCP Server's read-only mode keeps just the ones that change nothing. See [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) for the setup and every tool.
+
+Tried one? Tell us how it went with your client and model, good or bad, in [AI agents building your views (MCP): how did it go?](https://github.com/adrienbrault/geekmagic-hacs/discussions/342).
 
 ## Device compatibility
 
