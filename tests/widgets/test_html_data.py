@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from markupsafe import Markup
 
+from custom_components.geekmagic.history import Series
 from custom_components.geekmagic.htmldoc import CellContext, css_rgb, css_rgba
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.html import (
@@ -131,6 +132,18 @@ class TestDataFunctions:
 
         assert out == "mdi:cloud-question var(--muted);" * 3
 
+    def test_forecast_entries_name_their_condition(self):
+        days = [
+            {"datetime": "2026-11-17T12:00:00+00:00", "condition": "partlycloudy"},
+            {"datetime": "2026-11-18T12:00:00+00:00", "condition": "lightning-rainy"},
+            {"datetime": "2026-11-19T12:00:00+00:00"},
+        ]
+        state = WidgetState(forecasts={"weather.home": days}, now=datetime.now(UTC))
+
+        out = _render("{% for d in forecast('weather.home') %}{{ d.label }};{% endfor %}", state)
+
+        assert out == "Partly Cloudy;Lightning Rainy;;"
+
     def test_forecast_never_hands_out_the_cached_entries(self):
         cached = [dict(day) for day in FORECAST]
         state = WidgetState(forecasts={"weather.home": cached}, now=datetime.now(UTC))
@@ -147,6 +160,57 @@ class TestDataFunctions:
         assert _render("{{ history('sensor.a') }}", state) == "[1.0, 2.0]"
         assert _render("{{ history('sensor.a', 24) }}", state) == "[1.0, 2.0]"
         assert _render("{{ history('sensor.a', hours=6) }}", state) == "[5.0, 6.0]"
+
+    def test_history_tells_its_span_and_true_extremes(self):
+        """A template no longer guesses the span from the point count.
+
+        ``max`` is the recorded peak, above the averaged values; the
+        series still reads as the list it always was.
+        """
+        series = Series([20.0, 22.0, 21.0], hours=18.0, min=16.3, max=30.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        out = _render(
+            "{% set h = history('sensor.a') %}"
+            "{{ h.hours }}|{{ h.min }}|{{ h.max }}"
+            "|{{ h | length }}|{{ h[-1] }}|{{ h | max }}|{{ h | min }}"
+            "|{% for v in h %}{{ v }} {% endfor %}|{{ h }}",
+            state,
+        )
+
+        assert out == "18.0|16.3|30.0|3|21.0|22.0|20.0|20.0 22.0 21.0 |[20.0, 22.0, 21.0]"
+
+    def test_history_sparkline_draws_the_values(self):
+        series = Series([20.0, 22.0, 21.0], hours=18.0, min=16.3, max=30.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        drawn = _render("{{ sparkline(history('sensor.a')) }}", state)
+
+        assert "<svg" in drawn
+        assert drawn == _render("{{ sparkline([20.0, 22.0, 21.0]) }}", state)
+
+    def test_history_never_hands_out_the_cached_series(self):
+        series = Series([1.0, 2.0], hours=0.5, min=0.0, max=3.0)
+        state = WidgetState(histories={("sensor.a", 24.0): series})
+
+        _render("{% set h = history('sensor.a') %}{% set _ = h.append(9) %}", state)
+
+        assert series == [1.0, 2.0]
+
+    def test_plain_history_is_taken_to_cover_its_window(self):
+        """Data without a span (sample data, tests) covers the window asked for."""
+        state = WidgetState(histories={("sensor.a", 6.0): [5.0, 7.0, 6.0]})
+
+        out = _render(
+            "{% set h = history('sensor.a', 6) %}{{ h.hours }}|{{ h.min }}|{{ h.max }}", state
+        )
+
+        assert out == "6.0|5.0|7.0"
+
+    def test_missing_history_covers_nothing(self):
+        out = _render("{% set h = history('sensor.x') %}{{ h.hours }}|{{ h.min }}|{{ h | length }}")
+
+        assert out == "0.0|None|0"
 
     def test_missing_data_is_empty(self):
         out = _render(
@@ -198,6 +262,28 @@ class TestColorResolution:
         assert _render("{{ color('accent-0') }}", ctx=_ctx(slot=2)) == css_rgb(
             theme.accent_colors[0]
         )
+
+    @pytest.mark.parametrize("helper", ["ring(50{})", "arc(50{})", "bar(50{})"])
+    @pytest.mark.parametrize("spelling", ["", ", 'accent'"])
+    def test_level_fills_skip_an_error_lookalike_accent(self, helper, spelling):
+        """Like the Gauge widget: watchOS slot 1 is system pink, a hair from
+        its error red, so a ring, arc or bar left on the accent takes the
+        next one (green), fill and track alike."""
+        theme = get_theme("watchos")
+        pink, green = theme.accent_colors[1], theme.accent_colors[2]
+
+        out = _render(f"{{{{ {helper.format(spelling)} }}}}", ctx=_ctx(slot=1))
+
+        assert css_rgb(pink) not in out
+        assert css_rgb(green) in out
+        assert css_rgba(green, theme.tint_track_opacity) in out
+
+    def test_sparklines_and_named_colours_keep_the_accent(self):
+        theme = get_theme("watchos")
+        pink = css_rgb(theme.accent_colors[1])
+
+        assert pink in _render("{{ sparkline([1, 3, 2]) }}", ctx=_ctx(slot=1))
+        assert pink in _render("{{ ring(50, 'accent-1') }}", ctx=_ctx(slot=1))
 
     def test_literal_colours_pass_through_escaped(self):
         assert _render("{{ color('rgb(1, 2, 3)') }}") == "rgb(1, 2, 3)"

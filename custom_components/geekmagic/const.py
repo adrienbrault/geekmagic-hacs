@@ -95,6 +95,10 @@ CONF_SCREEN_CYCLE_INTERVAL = "screen_cycle_interval"
 CONF_CURRENT_SCREEN = "current_screen"
 CONF_SCREEN_THEME = "theme"
 DEFAULT_SCREEN_CYCLE_INTERVAL = 0  # 0 = manual only, >0 = seconds between screens
+# Assigned views View Cycling steps over (ids, in assigned order). They stay
+# on the display: the Display select, the panel and geekmagic.show_view can
+# still show them (issue #160).
+CONF_SKIPPED_VIEWS = "skipped_views"
 
 # Theme types
 THEME_WATCHOS = "watchos"
@@ -169,6 +173,7 @@ WIDGET_TEXT = "text"
 WIDGET_GAUGE = "gauge"
 WIDGET_PROGRESS = "progress"
 WIDGET_MULTI_PROGRESS = "multi_progress"
+WIDGET_MULTI_ENTITY = "multi_entity"
 WIDGET_STATUS = "status"
 WIDGET_STATUS_LIST = "status_list"
 WIDGET_WEATHER = "weather"
@@ -231,6 +236,7 @@ WIDGET_TYPE_NAMES = {
     WIDGET_GAUGE: "Gauge",
     WIDGET_PROGRESS: "Progress",
     WIDGET_MULTI_PROGRESS: "Multi Progress",
+    WIDGET_MULTI_ENTITY: "Multi Entity",
     WIDGET_STATUS: "Status",
     WIDGET_STATUS_LIST: "Status List",
     WIDGET_WEATHER: "Weather",
@@ -273,3 +279,16 @@ PLACEHOLDER_NAME = "Unknown"
 # PLACEHOLDER_VALUE: absence reads as absence, never as the literal word
 # (or, worse, as a confident zero).
 ABSENT_STATES = frozenset({"unavailable", "unknown", "none", ""})
+
+# The embedded Noto faces for the scripts Nunito and DejaVu Sans lack
+# (scripts/subset_fonts.py). Every stack names them right after its own
+# face: the engine only falls back to fonts a stack names, then to the
+# host's, and Home Assistant OS has none for these scripts, so they drew
+# as missing-glyph boxes (issue #320). Order matters twice: Han shared by
+# Japanese and Chinese comes from the first face that has it, and they
+# go before DejaVu Sans, whose partial Arabic would split Urdu words
+# across two fonts. HTML widgets get the list as var(--script-fonts).
+SCRIPT_FAMILIES = (
+    '"Noto Sans JP", "Noto Sans SC", "Noto Sans TC", "Noto Sans KR", '
+    '"Noto Sans Thai", "Noto Sans Arabic", "Noto Sans Devanagari"'
+)

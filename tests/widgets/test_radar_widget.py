@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from custom_components.geekmagic.ai.render import gif_frames
 from custom_components.geekmagic.animation import frame_timing
 from custom_components.geekmagic.const import MAX_IMAGE_SIZE
 from custom_components.geekmagic.htmldoc import CellContext
@@ -505,14 +506,66 @@ def test_over_budget_smooth_loop_falls_back_to_stepped(heavy, monkeypatch):
     smooth = render_animated(renderer, layout, states)
     assert smooth is not None
     monkeypatch.setattr(view, "MAX_IMAGE_SIZE", len(smooth.gif) - 1)
-    stepped = render_animated(renderer, layout, states)
+    # The budget isn't part of the remembered loop's input: a fresh layout
+    fresh = FullscreenLayout()
+    fresh.set_widget(0, _widget())
+    stepped = render_animated(renderer, fresh, _states(fresh, heavy))
     assert stepped is not None
     assert len(stepped.gif) < len(smooth.gif)
     # Same newest frame first: the still doesn't change
-    assert stepped.frames[0].tobytes() == smooth.frames[0].tobytes()
-    # Both start the replay on the oldest frame; then the smooth one moves on
-    assert stepped.frames[10].tobytes() == smooth.frames[10].tobytes()
-    assert stepped.frames[12].tobytes() != smooth.frames[12].tobytes()
+    assert stepped.first_frame.tobytes() == smooth.first_frame.tobytes()
+    # Both start the replay on the oldest frame; then the smooth one moves
+    # on. Each GIF has its own palette: the same picture differs by its
+    # quantization only
+    fps = frame_timing(LOOP_SECONDS).fps
+    smooth_played = gif_frames(smooth.gif, fps)
+    stepped_played = gif_frames(stepped.gif, fps)
+    assert _mean_difference(stepped_played[10], smooth_played[10]) < 3
+    assert _mean_difference(stepped_played[12], smooth_played[12]) > 6
+
+
+def _mean_difference(a, b) -> float:
+    """Mean per-channel difference of two RGB frames (0-255)."""
+    from PIL import ImageChops, ImageStat
+
+    return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+
+
+def test_a_remembered_over_budget_loop_is_not_drawn_again(heavy, monkeypatch):
+    """The stepped fallback is remembered with the smooth loop's input.
+
+    An over-budget loop is drawn twice (smooth, then stepped) once per
+    snapshot; the next unchanged refresh makes no engine call and gets
+    the stepped GIF again.
+    """
+    from custom_components.geekmagic import view
+    from custom_components.geekmagic.htmldoc import render_layers_image
+
+    renderer = Renderer()
+    probe = FullscreenLayout()
+    probe.set_widget(0, _widget())
+    smooth = render_animated(renderer, probe, _states(probe, heavy))
+    assert smooth is not None
+    monkeypatch.setattr(view, "MAX_IMAGE_SIZE", len(smooth.gif) - 1)
+
+    calls: list[None] = []
+
+    def counting(*args, **kwargs):
+        calls.append(None)
+        return render_layers_image(*args, **kwargs)
+
+    monkeypatch.setattr("custom_components.geekmagic.layouts.base.render_layers_image", counting)
+    layout = FullscreenLayout()
+    layout.set_widget(0, _widget())
+    stepped = render_animated(renderer, layout, _states(layout, heavy))
+    assert stepped is not None
+    assert len(stepped.gif) < len(smooth.gif)
+    assert len(calls) == 2 * frame_timing(LOOP_SECONDS).frame_count
+
+    # The next refresh: new states, the same documents
+    again = render_animated(renderer, layout, _states(layout, heavy))
+    assert again is stepped
+    assert len(calls) == 2 * frame_timing(LOOP_SECONDS).frame_count
 
 
 def test_stepped_and_still_cells_have_no_fallback(snapshot):
@@ -582,7 +635,7 @@ def _frame_documents(layout, snapshot, now=NOW) -> list[str]:
             return None
 
     states = assemble_widget_states(layout, lambda _: None, Data(), now)
-    return [document for _, document, _ in layout._cell_documents(states)]
+    return [document for _, document, _ in layout.cell_documents(states)]
 
 
 def test_refreshes_between_snapshots_prepare_the_radar_once(monkeypatch):

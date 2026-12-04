@@ -65,6 +65,32 @@ def _set_mock_state_for_widget(mock: MockHass, widget_config: dict[str, Any]) ->
     widget_type = widget_config.get("type", "")
     entity_id = widget_config.get("entity_id")
 
+    # List widgets read their rows from options, not from entity_id.
+    options = widget_config.get("options", {})
+
+    if widget_type == "multi_progress":
+        items = options.get("items", [])
+        for item in items:
+            item_entity = item.get("entity_id")
+            if item_entity:
+                mock.states.set(
+                    item_entity,
+                    "50",
+                    {"unit_of_measurement": "", "friendly_name": item.get("label", "Item")},
+                )
+
+    elif widget_type == "status_list":
+        for entry in normalize_status_entries(options.get("entities")):
+            mock.states.set(
+                entry.entity_id, "on", {"friendly_name": entry.label or entry.entity_id}
+            )
+
+    elif widget_type == "multi_entity":
+        for entry in normalize_status_entries(options.get("entities")):
+            mock.states.set(
+                entry.entity_id, "42", {"friendly_name": entry.label or entry.entity_id}
+            )
+
     if not entity_id:
         return
 
@@ -130,26 +156,6 @@ def _set_mock_state_for_widget(mock: MockHass, widget_config: dict[str, Any]) ->
             {"friendly_name": widget_config.get("label", "Text")},
         )
 
-    # Handle list-based widgets
-    options = widget_config.get("options", {})
-
-    if widget_type == "multi_progress":
-        items = options.get("items", [])
-        for item in items:
-            item_entity = item.get("entity_id")
-            if item_entity:
-                mock.states.set(
-                    item_entity,
-                    "50",
-                    {"unit_of_measurement": "", "friendly_name": item.get("label", "Item")},
-                )
-
-    elif widget_type == "status_list":
-        for entry in normalize_status_entries(options.get("entities")):
-            mock.states.set(
-                entry.entity_id, "on", {"friendly_name": entry.label or entry.entity_id}
-            )
-
 
 def _build_widget_state_for_preview(
     widget_config: dict[str, Any],
@@ -195,7 +201,7 @@ def _build_widget_state_for_preview(
                         attributes=mock_state.attributes,
                     )
 
-    elif widget_type == "status_list":
+    elif widget_type in ("status_list", "multi_entity"):
         for entry in normalize_status_entries(options.get("entities")):
             mock_state = mock.states.get(entry.entity_id)
             if mock_state:

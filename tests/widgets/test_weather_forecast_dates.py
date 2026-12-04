@@ -59,6 +59,15 @@ def _day(when: str, high: int = 20) -> dict[str, Any]:
     return {"datetime": when, "condition": "sunny", "temperature": high, "templow": 10}
 
 
+# A strip of today alone gives way to today's high/low chips, so the
+# entry under test is a one-day strip's tomorrow, after this placeholder.
+_TODAY = _day("2026-10-13T12:00:00+00:00")
+
+
+def _one_day_strip() -> WeatherWidget:
+    return _widget(forecast_days=1, forecast_start_tomorrow=True)
+
+
 def _labels(fragment: str) -> list[str]:
     """Weekday labels in the order the strip renders them."""
     names = {name.upper() for name in WEEKDAY_NAMES}
@@ -100,7 +109,7 @@ def test_day_name_in_ha_timezone(when, tz, expected, cell):
     width, height = cell
     ctx = CellContext(width=width, height=height, slot_index=0, theme=DEFAULT_THEME)
     now = datetime(2026, 10, 15, 10, 0, tzinfo=tz)
-    fragment = _widget(forecast_days=1).render_html(ctx, _state([_day(when)], now))
+    fragment = _one_day_strip().render_html(ctx, _state([_TODAY, _day(when)], now))
     assert _labels(fragment) == [expected]
 
 
@@ -142,8 +151,8 @@ def test_day_name_without_timezone(when, expected):
 def test_render_without_now_keeps_value_offset():
     """A state with no ``now`` still renders, reading the provider's offset."""
     ctx = CellContext(width=240, height=240, slot_index=0, theme=DEFAULT_THEME)
-    fragment = _widget(forecast_days=1).render_html(
-        ctx, _state([_day("2026-10-15T00:00:00+02:00")], None)
+    fragment = _one_day_strip().render_html(
+        ctx, _state([_TODAY, _day("2026-10-15T00:00:00+02:00")], None)
     )
     assert _labels(fragment) == ["THU"]
 

@@ -460,9 +460,10 @@ class FrameInputs:
             return None
 
     async def async_fetch_weather_forecasts(self, widgets: Iterable[Widget]) -> None:
-        """Take the daily forecast of every weather widget that shows one.
+        """Take the daily forecast of every weather widget that reads one.
 
-        Also of every entity an HTML widget reads with ``forecast()``.
+        That is its strip or today's high/low (``needs_forecast``). Also
+        of every entity an HTML widget reads with ``forecast()``.
         Forecasts come from the HA-wide ``ForecastCache``: every device and
         the panel preview showing an entity share one fetch per TTL. The
         last forecast an entity had stays until a new one arrives.
@@ -470,7 +471,7 @@ class FrameInputs:
         entity_ids: set[str] = set()
         for widget in widgets:
             if isinstance(widget, WeatherWidget):
-                if widget.show_forecast and widget.config.entity_id:
+                if widget.needs_forecast and widget.config.entity_id:
                     entity_ids.add(widget.config.entity_id)
             elif isinstance(widget, HtmlWidget):
                 entity_ids.update(widget.forecast_entities)

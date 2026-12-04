@@ -102,7 +102,11 @@ HACS detects new versions via GitHub releases. When the user asks for a release,
    ```bash
    gh release create X.Y.Z --verify-tag --generate-notes --title X.Y.Z
    ```
-7. Report the release URL and what it contains (the generated notes' PR list).
+7. Add the Highlights section below the generated notes with the
+   `release-highlights` skill (`.claude/skills/release-highlights/`), and run
+   its verifier.
+8. Report the release URL and what it contains (the generated notes' PR list
+   and the highlights).
 
 ### Critical rules
 - **Tag must match `manifest.json` version exactly** (HA core reads `manifest.json` and a mismatch breaks update detection): check `git show <bump-sha>:custom_components/geekmagic/manifest.json` before tagging
@@ -126,14 +130,27 @@ custom_components/geekmagic/
 ├── view.py           # HA-free half: build_layout, widget states, render_still
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
+├── ai/               # LLM tools for AI agents (view editing), MCP hints
+│   ├── __init__.py   # Public surface: API_PROMPT, make_tools, async_setup_render_view
+│   ├── prompt.py     # API_PROMPT, the prompt that comes with the tools
+│   ├── lookup.py     # Views/displays by id or name, saving a view
+│   ├── validation.py # Checking writes against the widget SCHEMAs
+│   ├── drafts.py     # Unsaved changes and stand-in states/forecasts/histories
+│   ├── report.py     # What a model reads instead of the screen (describe_view)
+│   ├── render.py     # The render, frame sheet, short-lived image links
+│   └── tools/        # The tools: base (admin check, hints), catalog, views,
+│                     # widgets, displays, entities, preview (render/eval)
+├── cellcheck.py      # Text an HTML cell cuts off (AI render reports)
+├── llm.py            # LLM platform: the tools in HA's "Home Assistant" API (2026.11+)
 ├── device.py         # HTTP API client for GeekMagic
+├── services.py       # geekmagic.show_view / set_view_cycling (skipped_views option)
 ├── htmldoc.py        # Blitz document assembly, fluid kit, SVG helpers
 ├── engine.py         # The one door to blitz_py (lazy import + self-test gate)
 ├── engine_probe.py   # Subprocess engine self-test, cache, repair issue
 ├── engine_selftest.py # The frame the self-test child renders (HA-free)
 ├── renderer.py       # Canvas compositing + JPEG/PNG encoding
 ├── const.py          # Constants and config keys
-├── fonts/            # Embedded fonts (Nunito, DejaVu, MDI)
+├── fonts/            # Embedded fonts (Nunito, DejaVu, Noto script subsets, MDI)
 ├── widgets/          # Widget components (HTML fragments)
 │   ├── base.py       # Widget base class (render_html contract)
 │   ├── _card.py      # card_html/chip_html three-band primitives
@@ -250,12 +267,19 @@ their glow underlays). Frames are encoded with ``Renderer.to_gif``
 ``dashboard.gif`` is uploaded in place of the JPEG. Frames and encoding
 live in ``view.render_animated`` (timing: ``animation.frame_timing``),
 shared with the editor's autoplaying preview (``geekmagic/preview/render`` with
-``animate``) and the HTML sample generator.
+``animate``) and the HTML sample generator. The coordinator renders on
+every refresh, so ``render_animated`` keeps each layout's last loop
+(``Layout.animation_memo``) keyed on its exact input: the layers handed to
+the engine (``Layout.animation_layers``), those of the cells' lighter
+states (what an over-budget loop falls back to, ``Widget.lighter_animation``),
+frame times, canvas, GIF rate, rotation and kept colours. That key is complete only while a layer draws nothing from
+outside its HTML: pass pictures as data: URIs, never as engine
+``resources`` or file URLs, or add them to the key.
 
 blitz-py capabilities adopted so far: ``measure_text`` (0.3.0) and
 ``ellipsize`` (0.4.0) drive ``widgets/_textfit.py`` — engine-native
-shaping over the embedded fonts, including the system fallback for
-CJK; ``register_fonts`` (0.4.0) makes fonts process-wide;
+shaping over the embedded fonts (the same stacks the documents
+draw with, `_textfit._FAMILY_CSS`); ``register_fonts`` (0.4.0) makes fonts process-wide;
 ``render_layers`` (0.4.0) composites the screen engine-side. Still
 available but not yet adopted: ``fit_font_size`` / ``line_clamp`` /
 ``wrap_balanced`` (the Python fitters in ``_cardfit``/``media`` carry
@@ -383,6 +407,62 @@ class Layout(ABC):
         """Composite backdrop + widget cells + overlay onto the canvas."""
 ```
 
+### AI agent tools (`ai/`, `llm.py`)
+
+`geekmagic__*` LLM tools let MCP clients and Assist (LLM agents) edit
+views. The `llm` platform (`llm.py`) adds them to core's admin-only
+"Home Assistant" API, so they exist on HA 2026.11+ only. The `ai`
+package holds them, one module per concern (see Project Structure); a
+new tool goes in `ai/tools/` and in `TOOLS` (`ai/tools/__init__.py`),
+whose order is the order agents get them in. Rules:
+
+- Tools are admin-only (own check per call). Names keep the
+  `geekmagic__` prefix (core warns without it, errors from 2027.3).
+- Writes go through `validate_widget` (`ai/validation.py`, driven by the
+  widget `SCHEMA`s), so a new option type needs a branch there or in
+  `ITEM_FIELDS`; `tests/ai/test_validation.py` feeds it every value the
+  panel saves.
+- Tool results are text, so `geekmagic__render_view` returns a per-slot
+  problem report plus a 10-minute `image_url`: a short capability link
+  (an unguessable token, no login, like the camera proxy's). The render
+  view is registered at setup: aiohttp's router is frozen once HA runs.
+- The tools are built around what agents do, as the evals measured it
+  (`scripts/dev-ha agent-eval`): every write returns that render
+  (`async_report`), so one call is one iteration; reports never echo
+  options or templates (`_slot_summary`); `edit_widget` patches
+  (`html_edits` are exact-once string replacements); `render_view`
+  renders drafts in the write tools' own argument shapes with stand-in
+  states, forecasts and histories (`make_draft`), so trying never needs a
+  saved scratch view; `eval_template` shows a template's output as text,
+  in a view's cell when given one; a view with animated widgets reports
+  its loop (`animation`: a sheet of its frames, the GIF, whether it fits
+  the upload). A new tool keeps those properties, and the evals'
+  tool-output size (`index.tsv`) says whether it did.
+- html and text widgets keep their entity in `options.entity_id` (the
+  panel's Entity option); the tools expose it as `entity_id` only
+  (`widget_entity`).
+- The report is what an agent has instead of eyes, so anything that makes
+  a cell draw wrong belongs in it. `describe_view` covers what is known
+  before rendering: entities, stored options a widget can't use (as
+  lenient as the widgets, and the panel's own values never count; a test
+  checks that), HTML templates, and numeric widgets on non-numeric
+  entities. Then the render adds, by slot, what widgets couldn't draw: a
+  `render_html` that raised, or what a widget appended to
+  `ctx.extra["problems"]` (the HTML widget's template errors), and
+  `cellcheck`'s text an HTML cell cuts off (past a side, the top or the
+  bottom; only the part an `overflow: hidden` / `text-overflow` element
+  leaves visible counts). A widget that falls back
+  to a placeholder should report why there.
+- Agents learn HTML templates from `TEMPLATE_REFERENCE` (`widgets/html.py`)
+  in the catalog: keep it in step with `docs/html-widget.md`. A test fails
+  when a template name is missing from it.
+- `homeassistant.helpers.llm` imported the conversation integration
+  (needs `hassil`) before 2025.6, so `ai` is imported lazily and
+  optionally from `__init__`.
+- The unit tests can't reach them through core: no
+  `pytest-homeassistant-custom-component` has a 2026.11+ core yet. See
+  "The AI tools over MCP" under Testing for what does.
+
 ## Device API
 
 GeekMagic devices use a simple HTTP API:
@@ -508,7 +588,13 @@ Available CSS variables (resolve to `theme.<role>`):
 
 Also: `var(--bg)`, `var(--surface)`, `var(--surface-variant)`,
 `var(--border)`, `var(--accent-0..N)`, `var(--radius)`. For the
-slot-cycled accent use `ctx.accent()`. Inside **SVG paint attributes**
+slot-cycled accent use `ctx.accent()`. A **level fill** (gauge
+ring/arc/bar, progress bar) with no configured colour uses
+`ctx.level_accent()` instead: the slot's accent unless it looks like
+the theme's error colour (watchOS pink in slot 1), since a fill in it
+reads as "this value is bad". Rows of one widget cycle
+`theme.level_accent_colors`. Which slots substitute is pinned in
+`tests/test_watchos_design_system.py`. Inside **SVG paint attributes**
 `var()` does not resolve — pass concrete colors via
 `css_rgb(ctx.theme.success)` etc.
 
@@ -583,8 +669,15 @@ bands via media queries:
 | `.chips` / `.chip` / `.caption-row` | Supporting strip (see `_card.py`) |
 
 Fonts embedded in every render: **Nunito** (400/600/700/800),
-**DejaVu Sans**, **Material Design Icons**. Themes pick families via
-`theme.font_stack`.
+**DejaVu Sans**, **Material Design Icons**, and variable-weight **Noto
+Sans** subsets for the scripts those lack: JP, SC, TC, KR, Thai, Arabic,
+Devanagari (`scripts/subset_fonts.py` lists what each keeps and rebuilds
+them). Themes pick families via `theme.font_stack`. The engine only
+falls back to a registered font that the stack NAMES (then to the
+host's fonts, and HAOS has none for these scripts: issue #320), so every
+stack lists `const.SCRIPT_FAMILIES` right after its own face (the first
+family sets the line box; before DejaVu, whose partial Arabic would
+split Urdu words). HTML widgets get it as `var(--script-fonts)`.
 
 **Best practices:**
 - Use kit classes; add inline `style` only for widget-specific layout.
@@ -633,6 +726,40 @@ already be true (count fake-device uploads after an action, not "status is
 Connected"). HA UI gotchas: dropdown items are `menuitem`s, and the entity
 picker needs its own search box filled (stray keys open HA's quick bar) and
 a keyboard Enter (its virtualized list never settles for a click).
+
+### The AI tools over MCP
+
+Two checks run against `scripts/dev-ha` as an MCP client would (HA
+2026.11+); both put the views, displays and MCP Server options back.
+
+- `scripts/dev-ha mcp-check` (`dev/mcp_check/`, `python -m mcp_check` in
+  the devtools container): deterministic. It checks the listing and each
+  tool's MCP hints, read-only mode, an editing session with good and bad
+  calls, the signed render link, and the log. The `e2e` job runs it on the
+  current stable HA. Run it after changing `ai/`, and add a check for any
+  new tool or error message. One ordered run: `__main__.py` lists the
+  stages (one module each, a `run(ctx)` over the shared `Context`), and a
+  later stage may use what an earlier one built.
+- `scripts/dev-ha agent-eval [scenario ...]` (`dev/agent_eval/`; `desk`,
+  `html`, `home`, `animated`; default `desk html`): a headless
+  Claude Code agent (Sonnet; `AGENT_MODEL=opus`) does a user's task with
+  only two MCP servers, the dev HA's and `dev/screen_mcp.py` (shows it a
+  render). It has no built-in tools (no shell, no files), and none of your
+  settings, hooks, CLAUDE.md or memory. Deterministic checks then judge the
+  outcome, never the path: the views, their widgets and entities, the
+  display, nothing else touched, each view's last version rendered and
+  looked at, and the stand-in values a scenario asks to be tried.
+  `dev/.state/agent-runs/<run>/` holds `report.md` (the checks, cost, every
+  tool error, the agent's friction notes), the transcript, each frame it
+  looked at (`seen/`) and each view's final render (`final-*.png`).
+  `index.tsv` there has a line per run for comparing, and `index.html`
+  shows every run, newest first (open it from disk). It is not in CI: it
+  costs money and needs a Claude login. `KEEP=1` leaves the agent's views
+  in place. A scenario is a prompt in `dev/agent_evals/<name>.md` plus its
+  entry in `agent_eval/scenarios.py` (its views and checks, which live in
+  `agent_eval/checks/per_scenario.py`). The bootstrap
+  removes the met.no weather onboarding adds, so runs don't depend on the
+  real sky.
 
 ### Home Assistant Testing Best Practices
 
@@ -765,7 +892,8 @@ one command:
 uv run python scripts/update_samples.py
 ```
 
-It runs `scripts/generate_samples.py` and `scripts/generate_html_samples.py`,
+It runs `scripts/generate_samples.py`, `scripts/generate_html_samples.py` and
+`scripts/generate_hero.py` (the README's device photo, `samples/hero.png`),
 then deletes any file under `samples/` that no generator produced (so never
 hand-place images there — add a generator instead). A file is only rewritten
 when its pixels change by more than `NOISE_TOLERANCE` (`scripts/sample_io.py`),
@@ -793,6 +921,7 @@ push: the check fails and tells you to run the command above and commit.
 The README's UI screenshots (`docs/panel-main.png`, the main page;
 `docs/panel-editor.png`, the View Editor;
 `docs/panel-layout-theme.png`, its Layout & theme tab;
+`docs/panel-widgets.png`, its widget picker;
 `docs/device-info.png`, the device page) are NOT samples:
 `scripts/dev-ha screenshot` regenerates them on demand from the dev Home
 Assistant (`scripts/screenshot_panel.py`, headless Playwright). They stay
@@ -800,11 +929,14 @@ out of CI and `update_samples.py` because the demo data moves.
 
 ## Docs layout
 
-`README.md` is the overview that HACS shows in its UI: dashboard samples,
-features, install, a three-size widget table, a layout teaser, every
-theme, configuration (panel walkthrough with the generated screenshots),
-and short summaries linking to `docs/`. Reference
-detail lives in `docs/` (index: `docs/README.md`): `widgets.md` (every
+`README.md` is the overview that HACS shows in its UI: the device photo
+floated beside a short list of highlights (GitHub draws borders on every
+table; HACS drops `align`, so there the photo sits above the list), the
+panel screenshots, dashboard samples, features, install, a three-size
+widget table, a layout teaser, every theme, configuration (panel
+walkthrough with the generated screenshots), and short summaries linking
+to `docs/`.
+Reference detail lives in `docs/` (index: `docs/README.md`): `widgets.md` (every
 widget at every size + options), `html-widget.md`, `layouts.md`,
 `automation.md` (entities + notify), `devices/README.md`
 (compatibility + device reports), `development.md`.
@@ -821,6 +953,8 @@ When embedding sample/screenshot images of device renders (240x240 PNGs from `sa
 - **Outside tables**: always use `width="200"` for consistency across dashboard samples, binary sensor states, domain icons, layouts, etc.
 - **Inside tables**: omit the `width` attribute — let the table column dictate sizing.
 - UI screenshots (panel editor, device info pages) and the hero device photo are not "samples" and keep their own widths.
+- Every image the README shows is committed to the repo. Never link a `github.com/user-attachments/...` upload from the README: those only load on github.com, so HACS shows a broken image.
+- The device photo at the top is a sample too: `samples/hero.png`, made by `scripts/generate_hero.py` from `scripts/hero/screen-off.jpg` (the photo with its screen switched off) and the frame in `DEFAULT_SAMPLE`, lit onto the screen in perspective. Change what it shows there, never by editing the PNG. A new photo means new `WINDOW` and `LCD` measurements (see the script).
 
 ## Home Assistant Platform Discovery
 

@@ -2,16 +2,23 @@
 
 [![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/09890b95-8a94-4df9-bf2f-6b9a6ac0d5e9" alt="GeekMagic Display running Home Assistant dashboard" width="400">
-</p>
+**Turn a GeekMagic display into a small Home Assistant dashboard.**
 
-A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, and similar ESP8266/ESP32-based devices).
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/hero.png" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
 
-> **How it works:** Home Assistant renders your dashboards itself, with the [Blitz](https://github.com/DioxusLabs/blitz) HTML/CSS engine (no browser), and pushes the images to the device over HTTP. No flashing needed: the device keeps its firmware. Known stock firmware profiles are supported, as is the SD_PRO-style firmware some Ultra units ship with.
+- **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
+- **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
+- **18 widgets, 19 layouts, 17 themes**, readable from across a desk.
+- **A visual editor** in the sidebar, previewing the display's exact frame.
+- **Views** made once, shared between displays and cycled automatically.
+- **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots. Views can also be added to or removed from the rotation from an automation.
+- **Install** from HACS as a custom repository.
+
+<br clear="left">
 
 ## Contents
 
+- [The panel](#the-panel)
 - [Dashboard samples](#dashboard-samples)
 - [Features](#features)
 - [Installation](#installation)
@@ -20,12 +27,28 @@ A Home Assistant custom integration for GeekMagic displays (SmallTV Pro, Ultra, 
 - [Themes](#themes)
 - [Configuration](#configuration)
 - [Entities, services & automations](#entities-services--automations)
+- [AI agents](#ai-agents)
 - [Device compatibility](#device-compatibility)
 - [Troubleshooting](#troubleshooting)
 - [Development](#development)
 - [Background & Credits](#background--credits)
 
-More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/README.md): [every widget at every size](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md), the [HTML widget](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/html-widget.md), [layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/layouts.md), [entities & the notify service](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md), [device compatibility](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/devices/README.md) and [development](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/development.md).
+More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/README.md): [every widget at every size](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md), the [HTML widget](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/html-widget.md), [layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/layouts.md), [entities & actions](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md), [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md), [device compatibility](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/devices/README.md) and [development](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/development.md).
+
+## The panel
+
+Build views and assign them to displays from a **GeekMagic** sidebar panel. The preview is the real render, and you click a cell on it to edit that widget. Each display also gets a device page with its entities. See [Using the GeekMagic panel](#using-the-geekmagic-panel).
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-main.png" alt="GeekMagic panel: a display with its live screen and rotation, and the views gallery" height="300">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-editor.png" alt="GeekMagic View Editor" height="300">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" height="240">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/device-info.png" alt="GeekMagic Device Info" height="240">
+</p>
 
 ## Dashboard samples
 
@@ -33,7 +56,7 @@ More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/bl
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/01_system_monitor.png" alt="System Monitor" width="200">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/02_smart_home.png" alt="Smart Home" width="200">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/03_weather.png" alt="Weather" width="200">
-  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/04_server_stats.png" alt="Server Stats" width="200">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/21_overview.png" alt="Overview: clock, weather, gauge, chart, camera and lock" width="200">
 </p>
 
 <p align="center">
@@ -52,7 +75,7 @@ More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/bl
 
 ## Features
 
-- **17 widget types**: entity, date/time, gauge (bar/ring/arc), progress, multi progress, clock, weather, status, status list, climate, chart, candlestick, media player, camera (also shows `image.*` entities such as Frigate detections), image, text, and a free-form HTML widget
+- **18 widget types**: entity, date/time, gauge (bar/ring/arc), progress, multi progress, multi entity, clock, weather, status, status list, climate, chart, candlestick, media player, camera (also shows `image.*` entities such as Frigate detections), image, text, and a free-form HTML widget
 - **19 layouts**: fullscreen, grids, splits, columns/rows, hero variants and sidebars
 - **17 themes**: complete design systems (type, shapes, chrome, effects), not just palettes; the default is watchOS-inspired
 - **Visual configuration**: a GeekMagic sidebar panel with a live preview
@@ -61,6 +84,7 @@ More detail lives in [`docs/`](https://github.com/adrienbrault/geekmagic-hacs/bl
 - **Live labels**: every widget's label accepts a Home Assistant template
 - **Notifications**: a `geekmagic.notify` action shows temporary alerts with text, icons, camera images, or any picture by URL/path
 - **Automation-friendly**: brightness, sleep/wake, view selection and cycling are all entities
+- **AI agents**: Assist (with an LLM) and MCP clients like Claude can build and edit views for you
 - **Configurable refresh**: every 1-300 seconds
 
 ## Installation
@@ -91,6 +115,7 @@ Every widget adapts to the cell it lands in. Here is each one fullscreen, in a 2
 | **[Gauge (Arc)](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#gauge)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/gauge_arc_1x1.png" alt="Gauge (Arc) 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/gauge_arc_2x2.png" alt="Gauge (Arc) 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/gauge_arc_3x3.png" alt="Gauge (Arc) 3x3"> |
 | **[Progress](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#progress)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/progress_1x1.png" alt="Progress 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/progress_2x2.png" alt="Progress 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/progress_3x3.png" alt="Progress 3x3"> |
 | **[Multi Progress](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#multi-progress)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_progress_1x1.png" alt="Multi Progress 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_progress_2x2.png" alt="Multi Progress 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_progress_3x3.png" alt="Multi Progress 3x3"> |
+| **[Multi Entity](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#multi-entity)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_entity_1x1.png" alt="Multi Entity 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_entity_2x2.png" alt="Multi Entity 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/multi_entity_3x3.png" alt="Multi Entity 3x3"> |
 | **[Clock](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#clock)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/clock_1x1.png" alt="Clock 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/clock_2x2.png" alt="Clock 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/clock_3x3.png" alt="Clock 3x3"> |
 | **[Weather](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#weather)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/weather_1x1.png" alt="Weather 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/weather_2x2.png" alt="Weather 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/weather_3x3.png" alt="Weather 3x3"> |
 | **[Rain Radar](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/widgets.md#rain-radar)** | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/radar_1x1.png" alt="Rain Radar 1x1"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/radar_2x2.png" alt="Rain Radar 2x2"> | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/widgets/radar_3x3.png" alt="Rain Radar 3x3"> |
@@ -208,6 +233,12 @@ After installation, a **GeekMagic** item appears in your sidebar.
 - **Save** keeps you in the editor; leaving with unsaved changes asks first
 
 <p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" width="600">
+</p>
+
+The widget picker: every widget type, grouped, each previewed as it renders in a cell the size of the one you're filling.
+
+<p align="center">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-layout-theme.png" alt="GeekMagic View Editor's Layout &amp; theme tab: layout tiles and the view rendered in every theme" width="700">
 </p>
 
@@ -223,7 +254,7 @@ Each device exposes entities for brightness, refresh interval, the displayed vie
 
 ## Entities, services & automations
 
-Each device gets entities to control it from automations: a **Display** select (which view or built-in screen is shown), **Brightness**, an **Active** switch to sleep/wake the screen, **View Cycling** with its interval, **Animations**, refresh interval, image quality, rotation, and buttons to refresh or step through views. A `geekmagic.notify` action shows temporary alerts, with a camera snapshot or any picture by URL/path:
+Each device gets entities to control it from automations: a **Display** select (which view or built-in screen is shown), **Brightness**, an **Active** switch to sleep/wake the screen, **View Cycling** with its interval, **Animations**, refresh interval, image quality, rotation, and buttons to refresh or step through views. `geekmagic.add_view_to_rotation` / `geekmagic.remove_view_from_rotation` change a display's views, `geekmagic.show_view` shows one, for a while if you like, and `geekmagic.set_view_cycling` takes views in and out of View Cycling. A `geekmagic.notify` action shows temporary alerts, with a camera snapshot or any picture by URL/path:
 
 ```yaml
 action: geekmagic.notify
@@ -234,7 +265,13 @@ data:
   duration: 30
 ```
 
-See [Entities, services & automations](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md) for the full entity list, how the integration limits flash writes, every notify option, and a presence-based sleep/wake automation.
+See [Entities, services & automations](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/automation.md) for the full entity list, how the integration limits flash writes, showing and skipping views, every notify option, and a presence-based sleep/wake automation.
+
+## AI agents
+
+Ask an AI agent to build a view for you: "make a view with the living room temperature as a ring and the time below it, and put it on the desk display". MCP clients such as Claude, ChatGPT or Claude Code (through Home Assistant's MCP Server integration), and Assist with an LLM conversation agent, get tools to read the widget catalog, find entities, create and edit views, assign them to displays, and render them to check the result.
+
+They need Home Assistant 2026.11 or later and are part of its **Home Assistant** AI API, so they are for administrators only; the MCP Server's read-only mode keeps just the ones that change nothing. See [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) for the setup and every tool.
 
 ## Device compatibility
 

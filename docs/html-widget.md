@@ -58,15 +58,22 @@ The data the built-in widgets draw, fetched before each render for the device an
 
 | Function | Returns | Missing or failed |
 |---|---|---|
-| `forecast('weather.home')` | The daily forecast the Weather widget shows: a list of the entries `weather.get_forecasts` returns (`datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`, …), each with three extras: `day` (`Mon`, in Home Assistant's timezone), `icon` (`mdi:weather-rainy`) and `color` (the Weather widget's colour for the condition) | `[]` |
-| `history('sensor.power', hours=24)` | The Chart widget's series: up to 96 numbers, oldest first, each the time-weighted average of one equal slice of the window (fewer when the entity's history starts inside the window). On/off states read as `1.0`/`0.0`. `hours` (also positional: `history('sensor.power', 6)`) defaults to 24, and goes from just above 0 to 24 | `[]` |
+| `forecast('weather.home')` | The daily forecast the Weather widget shows: a list of the entries `weather.get_forecasts` returns (`datetime`, `condition`, `temperature`, `templow`, `precipitation_probability`, …), each with four extras: `day` (`Mon`, in Home Assistant's timezone), `label` (the condition in words: `Partly Cloudy`), `icon` (`mdi:weather-rainy`) and `color` (the Weather widget's colour for the condition) | `[]` |
+| `history('sensor.power', hours=24)` | The Chart widget's series: up to 96 numbers, oldest first, each the time-weighted average of one equal slice of the window (fewer when the entity's history starts inside the window). On/off states read as `1.0`/`0.0`. The list also carries `.hours`, `.min` and `.max` (see below). `hours` (also positional: `history('sensor.power', 6)`) defaults to 24, and goes from just above 0 to 24 | `[]` |
 | `picture('camera.front_door')` | A `data:` URI for `<img src>`: a camera's snapshot, a media player's album art, an `image` entity's picture, or another entity's `entity_picture` when Home Assistant serves it (a `/api/…` or `/local/…` path, such as a person's photo). It is scaled down to what covering the cell needs (twice the cell size, for the supersampled render) | `''` |
 
 Only literal arguments are fetched, exactly like `states('…')`: the entity ID must be a quoted string and `hours` a plain number. `forecast(eid)`, `picture(eid)` or `history('sensor.power', hours=h)` with a variable return the empty value. Forecasts are shared with the Weather widget's cache (refreshed every 30 minutes), and each history window costs one recorder query per refresh, however many widgets read it.
 
+A `history()` series also says what it covers, so a template doesn't have to work it out from the number of points:
+
+- `.hours`: the span its numbers cover. `24.0` for a full day, `7.0` when a 24-hour window only finds the last 7 hours of history (the numbers then cover those 7 hours, still one per 15 minutes), `0.0` when there's no data.
+- `.min` and `.max`: the lowest and highest values recorded in the window, counting the state it held when the window opened. These are the real extremes, the ones the Chart widget's `L` and `H` show: the numbers are averages, so a one-second spike shows in `.max` and can sit well above the drawn line. `none` when there's no data.
+
+Slices (`h[-4:]`) and filters that build new lists are plain lists without them.
+
 ```html
 {% set day = history('sensor.power') %}
-{% if day %}{{ sparkline(day, 'warning') }}{% endif %}
+{% if day %}{{ sparkline(day, 'warning') }} Peak {{ day.max }} W in the last {{ day.hours }} h{% endif %}
 {% for d in forecast('weather.home')[:3] %}{{ d.day }} {{ icon(d.icon, d.color) }} {{ d.temperature }}°{% endfor %}
 {% set snapshot = picture('camera.front_door') %}
 {% if snapshot %}<img src="{{ snapshot }}" style="width: 100%; height: 100%; object-fit: cover">{% endif %}
@@ -85,7 +92,7 @@ The built-in widgets' markup, so a custom cell sits next to them without looking
 | `icon('mdi:lock', color, size)` | A Material Design Icons glyph |
 | `color('warning')` | The colour itself, e.g. `rgb(255, 159, 10)`, for your own SVG or CSS |
 
-- **Colours** are theme roles: `primary`, `secondary`, `success`, `warning`, `error`, `info`, `muted`, `text-primary`, `text-secondary`, `text-tertiary`, `accent` (the cell's own accent, which gauges and sparklines use by default; an icon without a colour takes the text's) and `accent-0`…`accent-N`. `var(--warning)` works too. The helpers resolve them to the current theme's colour, which is what lets them paint SVG, where `var()` doesn't resolve. A literal CSS colour (`'#30d158'`, `'rgb(48, 209, 88)'`) is used as is, except on monochrome themes (Night), where it becomes the cell's accent, as colour options do on built-in widgets.
+- **Colours** are theme roles: `primary`, `secondary`, `success`, `warning`, `error`, `info`, `muted`, `text-primary`, `text-secondary`, `text-tertiary`, `accent` (the cell's own accent, which sparklines use by default, and `ring()`, `arc()` and `bar()` too unless it looks like the theme's error colour: then, like the Gauge widget, they take the next accent that doesn't; an icon without a colour takes the text's) and `accent-0`…`accent-N`. `var(--warning)` works too. The helpers resolve them to the current theme's colour, which is what lets them paint SVG, where `var()` doesn't resolve. A literal CSS colour (`'#30d158'`, `'rgb(48, 209, 88)'`) is used as is, except on monochrome themes (Night), where it becomes the cell's accent, as colour options do on built-in widgets.
 - **Sizes** are numbers (px) or CSS lengths (`'40%'`). `ring()`/`arc()` without `size`, and `sparkline()` without `width`/`height` (2:1), fill their parent's width.
 - **Values** can be state strings: `ring(states('sensor.battery'))` works, and `unavailable` reads as 0.
 - **Labels inside a ring:** wrap it with a `position: relative` box and lay an absolutely positioned label over it (see [Power trend](#power-trend)).
@@ -94,6 +101,7 @@ The built-in widgets' markup, so a custom cell sits next to them without looking
 
 - **Reference entities literally.** Only entity IDs written as quoted strings in `states('…')`, `state_attr('…', …)`, `is_state('…', …)` and the [data functions](#data-from-home-assistant) are fetched for the widget. `states(eid)` with a variable reads `unknown`, so to loop over entities, build the list from the calls themselves: `{% set rooms = [(states('sensor.living_temp'), 'Living'), …] %}`.
 - **Icons:** `{{ icon('mdi:thermometer', 'warning', 24) }}` draws any [Material Design Icons](https://pictogrammers.com/library/mdi/) glyph from the embedded font. By hand, the kit's `icon` class takes the codepoint: `<span class="icon">&#xF050F;</span>`.
+- **Fonts:** text inherits the theme's font stack, which includes embedded fonts for Chinese, Japanese, Korean, Thai, Arabic and Devanagari. A `font-family` of your own replaces that stack, so end it with `var(--script-fonts)` to keep those scripts from drawing as boxes: `font-family: "DejaVu Sans", var(--script-fonts);`.
 - **Numbers:** states are strings. Convert with `| float(0)` before doing math or comparisons; the `0` is the fallback for `unavailable`.
 - **Truncating:** `truncate` has a 5-character leeway by default, so pass all four arguments to cut exactly: `{{ name | truncate(12, true, '…', 0) }}`.
 - **SVG colours:** `var(--x)` doesn't resolve inside SVG `fill`/`stroke` attributes. Use the helpers, or `{{ color('warning') }}` for a concrete theme colour (or pick one in Jinja, as the [power dial](#power-dial-svg) does).
@@ -151,14 +159,14 @@ A nightstand clock: the time, whether the front door is locked, and the next thr
 
 #### Power trend
 
-The house's power now as a `ring()`, with the last 24 hours from `history()` as a `sparkline()` and the peak and average computed from the same series.
+The house's power now as a `ring()`, with the last 24 hours from `history()` as a `sparkline()`, the series' recorded peak (`.max`) and the average of its points.
 
 <img src="../samples/html/power_trend.png" alt="Power trend" width="200">
 
 ```html
 {% set kw = states('sensor.house_power') | float(0) %}
 {% set day = history('sensor.house_power', hours=24) %}
-{% set peak = day | max if day else 0 %}
+{% set peak = day.max if day else 0 %}
 {% set avg = (day | sum) / (day | length) if day else 0 %}
 <style>
 .pw { height: 100%; display: flex; flex-direction: column; justify-content: space-between;
@@ -834,7 +842,7 @@ Each cell is its own CSS viewport, so one template adapts to every cell size: `v
 | `.t-hero` | Primary value, scales with cell size, capped by width |
 | `.t-value` | Secondary emphasized value |
 | `.t-unit` | Unit suffix, secondary color |
-| `.t-label` | Caps caption, tertiary color |
+| `.t-label` | Small bold caption, secondary color (not uppercased: add `\| upper` in the template) |
 | `.hide-short` | Hidden when the cell is under 100px tall |
 | `.hide-narrow` | Hidden when the cell is under 100px wide |
 | `.hide-small` | Hidden when either dimension is under 130px |

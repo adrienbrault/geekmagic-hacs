@@ -169,19 +169,29 @@ def fit_picture(image: Image.Image, rect: tuple[int, int, int, int]) -> Image.Im
 
 
 def render_still(
-    renderer: Renderer, layout: Layout, widget_states: dict[int, WidgetState]
+    renderer: Renderer,
+    layout: Layout,
+    widget_states: dict[int, WidgetState],
+    problems: dict[int, list[str]] | None = None,
 ) -> Image.Image:
-    """Paint a layout's still frame (blocking: run in the executor)."""
+    """Paint a layout's still frame (blocking: run in the executor).
+
+    ``problems`` collects, by slot, what a widget could not draw.
+    """
     img, draw = renderer.create_canvas(background=layout.theme.background)
-    layout.render(renderer, draw, widget_states)
+    layout.render(renderer, draw, widget_states, problems)
     return img
 
 
 @dataclass(frozen=True)
 class Animation:
-    """A view's animation loop: its supersampled frames and their GIF."""
+    """A view's animation loop: its first frame and its GIF.
 
-    frames: list[Image.Image]
+    ``first_frame`` is the supersampled canvas at t=0, the still a device
+    gets when the GIF can't go out. The other frames live only in the GIF.
+    """
+
+    first_frame: Image.Image
     gif: bytes
 
     @property
@@ -195,6 +205,14 @@ class Animation:
         return len(self.gif) <= MAX_IMAGE_SIZE
 
 
+@dataclass(frozen=True)
+class AnimationMemo:
+    """A layout's last animation loop and the exact input it came from."""
+
+    key: tuple
+    animation: Animation
+
+
 def render_animated(
     renderer: Renderer,
     layout: Layout,
@@ -203,8 +221,22 @@ def render_animated(
 ) -> Animation | None:
     """Render a view's animation loop (blocking: run in the executor).
 
-    ``frames[0]`` is the animation at t=0. None when the
-    engine failed a frame: callers fall back to the still.
+    None when the engine failed a frame: callers fall back to the still.
+    Over the upload budget, the loop is drawn again from the cells'
+    lighter states (``Widget.lighter_animation``: a radar's stepped
+    frames) rather than giving the device a still.
+
+    Memoized per layout (``Layout.animation_memo``, one loop each), on
+    its exact input: the layers handed to the engine (every document,
+    rect and glow pass, ``Layout.animation_layers``) and those of the
+    lighter states, the frame times, the canvas size and background, and
+    the GIF's rate, rotation, kept colours and size. Renders are
+    deterministic, so a view whose documents did not change (a radar
+    between two snapshots) costs building them and one comparison, not
+    every frame and the encoding again; anything drawn differently
+    changes a document and renders anew. An over-budget loop is
+    remembered with its lighter fallback, so it is drawn twice once, then
+    not at all. A failed render is not remembered.
     """
     # The loop is the longest any animated widget asks for (ambient
     # animations want 2-4s; a short loop would visibly jump).
@@ -214,26 +246,41 @@ def render_animated(
         if slot.widget is not None and slot.widget.is_animated()
     ]
     timing = frame_timing(max((s for s in requested if s), default=None))
-    frames = layout.render_animation(renderer, widget_states, list(timing.times))
+    layers = layout.animation_layers(renderer, widget_states)
+    # What the over-budget fallback would draw is part of the input too
+    lighter = _lighter_states(layout, widget_states)
+    lighter_layers = layout.animation_layers(renderer, lighter) if lighter is not None else None
+    keep_colors = layout.animation_key_colors()
+    key = (
+        layers,
+        lighter_layers,
+        timing.times,
+        timing.fps,
+        rotation,
+        tuple(keep_colors),
+        (layout.width, layout.height, layout.theme.background),
+        (renderer.width, renderer.height, renderer.scale),
+    )
+    memo = layout.animation_memo
+    if memo is not None and memo.key == key:
+        return memo.animation
+    times = list(timing.times)
+    frames = layout.render_animation(renderer, widget_states, times, layers=layers)
     if not frames:
         return None
-    gif = renderer.to_gif(
-        frames, fps=timing.fps, rotation=rotation, keep_colors=layout.animation_key_colors()
-    )
-    if len(gif) > MAX_IMAGE_SIZE and (lighter := _lighter_states(layout, widget_states)):
-        # Over the budget: the cells' lighter loops (a radar's stepped
-        # frames) rather than a still
+    gif = renderer.to_gif(frames, fps=timing.fps, rotation=rotation, keep_colors=keep_colors)
+    if len(gif) > MAX_IMAGE_SIZE and lighter is not None:
+        # Over the budget: the cells' lighter loops rather than a still
         _LOGGER.debug("Animated GIF is %d bytes: rendering the lighter loop", len(gif))
-        fallback = layout.render_animation(renderer, lighter, list(timing.times))
+        fallback = layout.render_animation(renderer, lighter, times, layers=lighter_layers)
         if fallback:
             frames = fallback
             gif = renderer.to_gif(
-                frames,
-                fps=timing.fps,
-                rotation=rotation,
-                keep_colors=layout.animation_key_colors(),
+                frames, fps=timing.fps, rotation=rotation, keep_colors=keep_colors
             )
-    return Animation(frames, gif)
+    animation = Animation(frames[0], gif)
+    layout.animation_memo = AnimationMemo(key, animation)
+    return animation
 
 
 def _lighter_states(

@@ -12,12 +12,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.importlib import async_import_module
 
 from .const import CONF_FIRMWARE_VERSION, CONF_MODEL_NAME, CONF_PROFILE_ID, DOMAIN
 from .coordinator import GeekMagicCoordinator
 from .device import GeekMagicDevice
 from .engine_probe import async_engine_ready, async_start_engine_probe
 from .panel import async_register_panel
+from .services import async_register_services
 from .store import GeekMagicStore
 from .websocket import async_register_websocket_commands
 
@@ -72,6 +74,9 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # Register WebSocket commands
     async_register_websocket_commands(hass)
 
+    # Serve the AI tools' renders (the tools themselves are in llm.py)
+    await _async_setup_render_view(hass)
+
     # Register custom panel
     await async_register_panel(hass)
 
@@ -104,9 +109,33 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                             )
 
     hass.services.async_register(DOMAIN, "notify", async_handle_notify)
+    async_register_services(hass)
 
     _LOGGER.info("GeekMagic domain setup complete")
     return True
+
+
+async def _async_setup_render_view(hass: HomeAssistant) -> None:
+    """Serve the AI render tool's images, on cores that offer the tools.
+
+    Imported in the executor, and optional: on cores before 2025.6,
+    ``homeassistant.helpers.llm`` imports the conversation integration,
+    whose requirements (hassil) a minimal install may not have. Displays
+    must keep working there; those cores have no AI tools anyway.
+    """
+    try:
+        module = await async_import_module(hass, f"{__package__}.ai")
+    except ImportError as err:
+        _LOGGER.debug("GeekMagic AI tools unavailable on this Home Assistant: %s", err)
+        return
+    except Exception:
+        # The AI tools are optional: whatever breaks them must not cost the displays
+        _LOGGER.exception("GeekMagic AI tools failed to load")
+        return
+    try:
+        module.async_setup_render_view(hass)
+    except Exception:
+        _LOGGER.exception("GeekMagic AI tools' render links failed to set up")
 
 
 def _device_by_identifier(
@@ -298,6 +327,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Remove coordinator
     if unload_ok and entry.entry_id in hass.data.get(DOMAIN, {}):
+        hass.data[DOMAIN][entry.entry_id].cancel_hold()
         del hass.data[DOMAIN][entry.entry_id]
         _LOGGER.debug("GeekMagic integration unloaded for %s", host)
 

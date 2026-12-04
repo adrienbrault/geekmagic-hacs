@@ -4,7 +4,7 @@ Every widget is configured in the GeekMagic panel (**View Editor → Widgets**):
 
 Sizes read *rows × columns*: `1x2` is two cells side by side, `2x1` two stacked, `2x3` two rows of three.
 
-**Contents:** [Entity](#entity) · [Date / Time](#date--time) · [Gauge](#gauge) · [Progress](#progress) · [Multi Progress](#multi-progress) · [Clock](#clock) · [Weather](#weather) · [Status](#status) · [Status List](#status-list) · [Climate](#climate) · [Chart](#chart) · [Candlestick Chart](#candlestick-chart) · [Media Player](#media-player) · [Camera](#camera) · [Image](#image) · [Text](#text) · [Attribute List](#attribute-list) · [HTML](#html) · [Templates in labels](#templates-in-labels)
+**Contents:** [Entity](#entity) · [Date / Time](#date--time) · [Gauge](#gauge) · [Progress](#progress) · [Multi Progress](#multi-progress) · [Multi Entity](#multi-entity) · [Clock](#clock) · [Weather](#weather) · [Status](#status) · [Status List](#status-list) · [Climate](#climate) · [Chart](#chart) · [Candlestick Chart](#candlestick-chart) · [Media Player](#media-player) · [Camera](#camera) · [Image](#image) · [Text](#text) · [Attribute List](#attribute-list) · [HTML](#html) · [Templates in labels](#templates-in-labels)
 
 ## Entity
 
@@ -124,6 +124,18 @@ Options: Title, Progress Items.
 | **2x3** | **3x2** | **3x3** | |
 | <img src="../samples/widgets/multi_progress_2x3.png" alt="Multi Progress widget 2x3"> | <img src="../samples/widgets/multi_progress_3x2.png" alt="Multi Progress widget 3x2"> | <img src="../samples/widgets/multi_progress_3x3.png" alt="Multi Progress widget 3x3"> | |
 
+## Multi Entity
+
+`multi_entity` — several entities' values as a titled list: icon, name and value with its unit per row. Multi Progress without the bars.
+
+Options: Show Title, Title, Entities (entity, label and icon per row), Show Name, Show Icon, Show Unit, Decimal Places. A cell too narrow for a readable name drops the names on its own. A text reading too long for its row ends in "…" instead of shrinking the other rows or dropping their names; a long number shrinks on its own, then drops its unit, before it loses a digit.
+
+| 1x1 | 1x2 | 2x1 | 2x2 |
+|:-:|:-:|:-:|:-:|
+| <img src="../samples/widgets/multi_entity_1x1.png" alt="Multi Entity widget 1x1"> | <img src="../samples/widgets/multi_entity_1x2.png" alt="Multi Entity widget 1x2"> | <img src="../samples/widgets/multi_entity_2x1.png" alt="Multi Entity widget 2x1"> | <img src="../samples/widgets/multi_entity_2x2.png" alt="Multi Entity widget 2x2"> |
+| **2x3** | **3x2** | **3x3** | |
+| <img src="../samples/widgets/multi_entity_2x3.png" alt="Multi Entity widget 2x3"> | <img src="../samples/widgets/multi_entity_3x2.png" alt="Multi Entity widget 3x2"> | <img src="../samples/widgets/multi_entity_3x3.png" alt="Multi Entity widget 3x3"> | |
+
 ## Clock
 
 `clock` — the current time, optionally with the date and seconds, in any timezone.
@@ -141,6 +153,8 @@ Options: Show Date, Show Seconds, Time Format (`24h` / `12h`), Timezone.
 `weather` — current conditions from a `weather.*` entity with an optional daily forecast.
 
 Options: Show Forecast, Forecast Days, Forecast Starts Tomorrow, Show Humidity, Show High/Low.
+
+Show High/Low puts today's high and low under the temperature whenever no forecast strip is showing. They come from the same daily forecast, so this works with Show Forecast off. With a strip, each day shows its own high and low. A one-day strip that starts today would only repeat the current conditions, so the cell shows today's high and low instead. 3x3 tiles are too small for the pair and show the icon and temperature only.
 
 | 1x1 | 1x2 | 2x1 | 2x2 |
 |:-:|:-:|:-:|:-:|
@@ -256,6 +270,8 @@ Options: Show Name, Show Target Temp, Show Humidity, Show HVAC Mode.
 `chart` — a sparkline of an entity's history over a chosen period.
 
 Options: Period (5 min to 24 hours), Y-Axis Min/Max, Show Name, Show Current Value, Show Min/Max Range, Fill Area, Value Gradient.
+
+The line plots the period as 96 time-weighted averages (15 minutes each over 24 hours), so a short spike shows as a bump, not a peak. The range strip under it (Show Min/Max Range) gives the real extremes: `L` and `H` are the lowest and highest values recorded in the period, and `H` can sit above the line. Its middle tag is the period, or how much history there is when that's clearly less: a 24-hour chart of a sensor added 7 hours ago stretches those 7 hours over its full width and says `7h`.
 
 | 1x1 | 1x2 | 2x1 | 2x2 |
 |:-:|:-:|:-:|:-:|

@@ -12,8 +12,16 @@
 #   scripts/dev-ha reset    stop and wipe all state (next `up` starts fresh)
 #   scripts/dev-ha shell    shell inside the HA container
 #   scripts/dev-ha screenshot [args]  regenerate the README's panel, View Editor,
-#                           Layout & theme and Device info screenshots in docs/
+#                           Layout & theme, widget picker and Device info
+#                           screenshots in docs/
 #                           (args go to scripts/screenshot_panel.py)
+#   scripts/dev-ha mcp-check  check the AI tools over HA's MCP Server, as an MCP
+#                           client uses them (deterministic; CI runs it too)
+#   scripts/dev-ha agent-eval [scenario ...]  let a Claude Code agent do a task
+#                           over MCP, then judge what it left (dev/agent_evals/:
+#                           desk html home animated; AGENT_MODEL=sonnet, KEEP=1
+#                           keeps its views). Every run, newest first:
+#                           dev/.state/agent-runs/index.html
 #
 # Env:
 #   HA_PORT=8123  FAKE_PORT=8124   host ports (127.0.0.1 only). Default: the first
@@ -94,6 +102,60 @@ cmd_restart() {
   log "HA back up in $((SECONDS - start))s"
 }
 
+# A Claude Code agent does each scenario's task (dev/agent_evals/<name>.md)
+# over MCP; dev/agent_eval/ judges what it left. See its docstring (__init__.py).
+cmd_agent_eval() {
+  command -v claude >/dev/null || { echo "agent-eval needs Claude Code (claude) on PATH" >&2; exit 1; }
+  local model="${AGENT_MODEL:-sonnet}" failed=0 scenario
+  local scenarios=("$@")
+  [ ${#scenarios[@]} -gt 0 ] || scenarios=(desk html)
+  for scenario in "${scenarios[@]}"; do
+    local prompt="$DEV_DIR/agent_evals/$scenario.md"
+    [ -f "$prompt" ] || { echo "no scenario $scenario: dev/agent_evals/$scenario.md" >&2; exit 1; }
+    local name run work config status=0
+    name="$(date +%Y%m%d-%H%M%S)-$scenario-$model"
+    run="$STATE_DIR/agent-runs/$name"
+    log "agent-eval: $scenario with $model -> dev/.state/agent-runs/$name"
+    compose run --rm -T devtools -m agent_eval prepare "$scenario" "$name"
+
+    # Its MCP servers: the dev HA's, and the render viewer (in the HA image).
+    config="$run/mcp.json"
+    (
+      umask 077
+      cat >"$config" <<EOF
+{"mcpServers": {
+  "ha": {"type": "http", "url": "http://127.0.0.1:$HA_PORT/api/mcp",
+         "headers": {"Authorization": "Bearer $(cat "$STATE_DIR/token")"}},
+  "screen": {"type": "stdio", "command": "$(command -v docker)",
+             "args": ["compose", "-f", "$DEV_DIR/docker-compose.yml", "run", "--rm", "-T",
+                      "devtools", "/dev-tools/screen_mcp.py", "/state/agent-runs/$name/seen"],
+             "env": {"COMPOSE_PROJECT_NAME": "$COMPOSE_PROJECT_NAME", "HA_VERSION": "$HA_VERSION",
+                     "PATH": "$PATH", "HOME": "$HOME"}}
+}}
+EOF
+    )
+    # Sandboxed by what it is given: run outside this checkout (no CLAUDE.md
+    # or project settings to find), with no built-in tools (no shell, no
+    # files), none of your settings, hooks or memory, and only those servers.
+    work="$(mktemp -d)"
+    (cd "$work" && claude -p "$(cat "$prompt")" \
+      --model "$model" --tools "" \
+      --strict-mcp-config --mcp-config "$config" \
+      --allowedTools "mcp__ha" "mcp__screen" \
+      --permission-mode dontAsk --setting-sources project \
+      --settings '{"autoMemoryEnabled": false}' --no-session-persistence \
+      --output-format stream-json --verbose \
+      </dev/null >"$run/transcript.jsonl") || status=$?
+    rm -f "$config"
+    rmdir "$work" 2>/dev/null || true
+    [ "$status" = 0 ] || log "claude exited with $status"
+
+    compose run --rm -T devtools -m agent_eval check "$scenario" "$name" \
+      ${KEEP:+--keep} || failed=1
+  done
+  return "$failed"
+}
+
 usage() { awk 'NR > 2 && /^#/ { sub(/^# ?/, ""); print; next } NR > 2 { exit }' "${BASH_SOURCE[0]}"; }
 
 case "${1:-up}" in
@@ -120,6 +182,11 @@ case "${1:-up}" in
     shift
     # Host-side Playwright (uv fetches it; Chromium installs once).
     uv run "$REPO_ROOT/scripts/screenshot_panel.py" --url "http://127.0.0.1:$HA_PORT" "$@"
+    ;;
+  mcp-check) compose run --rm -T devtools -m mcp_check ;;
+  agent-eval)
+    shift
+    cmd_agent_eval "$@"
     ;;
   help | -h | --help) usage ;;
   *)

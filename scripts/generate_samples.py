@@ -60,6 +60,7 @@ from custom_components.geekmagic.widgets import (
     EntityWidget,
     GaugeWidget,
     MediaWidget,
+    MultiEntityWidget,
     MultiProgressWidget,
     ProgressWidget,
     StatusListWidget,
@@ -1111,6 +1112,19 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
             )
         )
 
+    def make_multi_entity(slot: int) -> MultiEntityWidget:
+        rows = [pick(sensor_states, slot + i) for i in range(4)]
+        return MultiEntityWidget(
+            WidgetConfig(
+                widget_type="multi_entity",
+                slot=slot,
+                options={
+                    "title": "Climate",
+                    "entities": [{"entity_id": eid} for eid, *_rest in rows],
+                },
+            )
+        )
+
     def make_status_list(slot: int) -> StatusListWidget:
         rows = [pick(status_variants, slot + i) for i in range(4)]
         return StatusListWidget(
@@ -1373,6 +1387,7 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
         ("text_multiline", make_text_multiline),
         ("progress", make_progress),
         ("multi_progress", make_multi_progress),
+        ("multi_entity", make_multi_entity),
         ("weather", make_weather),
         ("status", make_status),
         ("status_list", make_status_list),
@@ -2314,6 +2329,82 @@ def generate_security(renderer: Renderer, output_dir: Path) -> None:
     save_image(renderer, img, "12_security", output_dir)
 
 
+def generate_overview(renderer: Renderer, output_dir: Path) -> None:
+    """Generate an overview: a different kind of widget in every cell.
+
+    The README's device photo shows it (``generate_hero.py``): one frame
+    that shows the range, clock, weather, gauge, chart, camera and entity.
+    """
+    hass = MockHass()
+    create_weather_states(hass)
+    create_battery_states(hass)
+    hass.states.set("sensor.power", "2.4", {"unit_of_measurement": "kW", "friendly_name": "Power"})
+    hass.states.set("camera.front_door", "idle", {"friendly_name": "Front Door"})
+    hass.states.set("lock.front_door", "locked", {"friendly_name": "Front Door"})
+
+    layout = HeroCornerTL()
+    img, draw = renderer.create_canvas()
+
+    widgets = [
+        ClockWidget(WidgetConfig(widget_type="clock", slot=0, options={"show_date": True})),
+        WeatherWidget(
+            WidgetConfig(
+                widget_type="weather",
+                slot=1,
+                entity_id="weather.home",
+                options={"show_forecast": False},
+            )
+        ),
+        GaugeWidget(
+            WidgetConfig(
+                widget_type="gauge",
+                slot=2,
+                entity_id="sensor.phone_battery",
+                label="Phone",
+                color=COLOR_LIME,
+                options={"style": "ring", "max": 100},
+            )
+        ),
+        ChartWidget(
+            WidgetConfig(
+                widget_type="chart",
+                slot=3,
+                entity_id="sensor.power",
+                label="Power",
+                color=COLOR_ORANGE,
+            )
+        ),
+        CameraWidget(
+            WidgetConfig(
+                widget_type="camera",
+                slot=4,
+                entity_id="camera.front_door",
+            )
+        ),
+        EntityWidget(
+            WidgetConfig(
+                widget_type="entity",
+                slot=5,
+                entity_id="lock.front_door",
+                label="Door",
+                color=COLOR_LIME,
+            )
+        ),
+    ]
+    for widget in widgets:
+        layout.set_widget(widget.config.slot, widget)
+
+    power = [0.6, 0.8, 1.9, 1.2, 0.9, 2.8, 3.1, 1.4, 1.0, 1.6, 2.9, 2.4]
+    states = build_widget_states(
+        layout,
+        hass,
+        chart_history={3: power},
+        images={4: create_fake_camera_snapshot()},
+    )
+    layout.render(renderer, draw, states)
+    save_image(renderer, img, "21_overview", output_dir)
+
+
 def generate_binary_sensor_states(renderer: Renderer, output_dir: Path) -> None:
     """Generate sample showing binary sensor device class icons and state translations.
 
@@ -3031,6 +3122,9 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                 | StatusWidget
             )
 
+            # Gauges and progress bars keep the default fill a user gets: the
+            # theme's level accent, which skips accents that look like its
+            # error colour (Theme.get_level_accent).
             if widget_type == "gauge":
                 widget = GaugeWidget(
                     WidgetConfig(
@@ -3038,7 +3132,6 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                         slot=i,
                         entity_id=entity_id,
                         label=label,
-                        color=color,
                         options=options,
                     )
                 )
@@ -3073,7 +3166,6 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
                         slot=i,
                         entity_id=entity_id,
                         label=label,
-                        color=color,
                         options=options,
                     )
                 )
@@ -3261,6 +3353,7 @@ def main() -> None:
     generate_thermostat(renderer, output_dir)
     generate_batteries(renderer, output_dir)
     generate_security(renderer, output_dir)
+    generate_overview(renderer, output_dir)
     generate_binary_sensor_states(renderer, output_dir)
     generate_domain_icons(renderer, output_dir)
     generate_gauge_sizes_2x2(renderer, output_dir)

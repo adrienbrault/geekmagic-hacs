@@ -301,6 +301,7 @@ class TestCoordinatorWidgetRegistration:
             "image",
             "progress",
             "multi_progress",
+            "multi_entity",
             "radar",
             "status",
             "status_list",
@@ -310,7 +311,7 @@ class TestCoordinatorWidgetRegistration:
         for widget_type in expected_widgets:
             assert widget_type in WIDGET_CLASSES, f"Widget {widget_type} not registered"
 
-        assert len(WIDGET_CLASSES) == 20
+        assert len(WIDGET_CLASSES) == 21
 
 
 class MockState:
@@ -751,6 +752,166 @@ class TestResampleHistory:
 
         # 24 of 96 buckets precede the data point and are dropped.
         assert result == [50.0] * 72
+
+    def test_span_is_the_buckets_kept(self):
+        """``hours`` is what the values cover, not the window asked for.
+
+        A template drawing ``history()`` used to guess the span from the
+        point count; history starting 6 h into a 24 h window covers 18 h.
+        """
+        from custom_components.geekmagic.history import resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=24)
+
+        late = resample_history([MockTimedState("50", start + timedelta(hours=6))], start, end)
+        full = resample_history([MockTimedState("50", start)], start, end)
+
+        assert late.hours == 18.0
+        assert full.hours == 24.0
+
+    def test_span_of_a_short_window_is_rounded(self):
+        """A 15 min window's 9.375 s buckets add up without float noise."""
+        from custom_components.geekmagic.history import resample_history
+
+        end = datetime(2024, 1, 1, 12, 0, 0, 123456, tzinfo=UTC)
+        start = end - timedelta(minutes=15)
+
+        result = resample_history([MockTimedState("1.5", start)], start, end)
+
+        assert result.hours == 0.25
+
+    def test_extremes_are_the_recorded_values_not_the_averages(self):
+        """A spike shorter than a bucket is flattened in the line, not in ``max``.
+
+        The reported bug: statistics showed 16.3 to 30.0 while the chart said
+        L 19.4 H 26.3, the extremes of the 15-minute averages.
+        """
+        from custom_components.geekmagic.history import resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=24)
+        history = [
+            MockTimedState("20", start),
+            MockTimedState("30", start + timedelta(hours=12)),
+            MockTimedState("20", start + timedelta(hours=12, seconds=1)),
+            MockTimedState("16.3", start + timedelta(hours=18)),
+            MockTimedState("21", start + timedelta(hours=18, seconds=1)),
+        ]
+
+        result = resample_history(history, start, end, buckets=96)
+
+        # Each one-second excursion is 1/900 of its bucket: the line stays
+        # between the held values
+        assert (min(result), max(result)) == (pytest.approx(20.0), pytest.approx(21.0))
+        assert (result.min, result.max) == (16.3, 30.0)
+
+    def test_extremes_count_the_value_carried_in(self):
+        """The state at the window start counts; older ones don't."""
+        from custom_components.geekmagic.history import resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=24)
+        history = [
+            MockTimedState("99", start - timedelta(hours=3)),
+            MockTimedState("5", start - timedelta(hours=1)),
+            MockTimedState("12", start + timedelta(hours=12)),
+        ]
+
+        result = resample_history(history, start, end, buckets=96)
+
+        assert (result.min, result.max) == (5.0, 12.0)
+        assert result.hours == 24.0
+
+    def test_extremes_ignore_points_after_the_window(self):
+        from custom_components.geekmagic.history import resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=1)
+        history = [
+            MockTimedState("10", start),
+            MockTimedState("500", end + timedelta(minutes=1)),
+        ]
+
+        result = resample_history(history, start, end, buckets=4)
+
+        assert (result.min, result.max) == (10.0, 10.0)
+
+    def test_binary_extremes_keep_a_short_on(self):
+        """A door open for a second still says it opened (max 1)."""
+        from custom_components.geekmagic.history import resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=24)
+        history = [
+            MockTimedState("off", start),
+            MockTimedState("on", start + timedelta(hours=5)),
+            MockTimedState("off", start + timedelta(hours=5, seconds=1)),
+        ]
+
+        result = resample_history(history, start, end, buckets=96)
+
+        assert set(result) == {0.0}
+        assert (result.min, result.max) == (0.0, 1.0)
+
+    def test_every_path_returns_a_series(self):
+        """Empty, no-data and degenerate windows are Series too."""
+        from custom_components.geekmagic.history import Series, resample_history
+
+        start = datetime(2024, 1, 1, tzinfo=UTC)
+        end = start + timedelta(hours=24)
+
+        empty = resample_history([], start, end)
+        after = resample_history([MockTimedState("5", end + timedelta(hours=1))], start, end)
+        degenerate = resample_history(
+            [MockTimedState("3", start), MockTimedState("7", start)], end, start
+        )
+
+        for result in (empty, after):
+            assert isinstance(result, Series)
+            assert result == []
+            assert (result.hours, result.min, result.max) == (0.0, None, None)
+        assert isinstance(degenerate, Series)
+        assert degenerate == [3.0, 7.0]
+        assert (degenerate.hours, degenerate.min, degenerate.max) == (0.0, 3.0, 7.0)
+
+
+class TestSeries:
+    """The history series stays a plain list to everything but its readers."""
+
+    def test_is_a_list(self):
+        import pickle
+
+        from custom_components.geekmagic.history import Series
+
+        series = Series([1.0, 2.0, 3.0], hours=0.75, min=0.5, max=4.0)
+
+        assert series == [1.0, 2.0, 3.0]
+        assert len(series) == 3
+        assert series[-1] == 3.0
+        assert series[:2] == [1.0, 2.0]
+        restored = pickle.loads(pickle.dumps(series))  # noqa: S301
+        assert restored == series
+        assert (restored.hours, restored.min, restored.max) == (0.75, 0.5, 4.0)
+
+    def test_copy_keeps_span_and_extremes(self):
+        from custom_components.geekmagic.history import Series
+
+        series = Series([1.0, 2.0], hours=0.5, min=0.0, max=9.0)
+        copy = series.copy()
+        copy.append(5.0)
+
+        assert isinstance(copy, Series)
+        assert (copy.hours, copy.min, copy.max) == (0.5, 0.0, 9.0)
+        assert series == [1.0, 2.0]
+
+    def test_series_range_prefers_true_extremes(self):
+        from custom_components.geekmagic.history import Series, series_range
+
+        assert series_range(Series([2.0, 3.0], hours=1, min=1.0, max=8.0)) == (1.0, 8.0)
+        # No extremes recorded, or a plain list: the values' own
+        assert series_range(Series([2.0, 3.0])) == (2.0, 3.0)
+        assert series_range([4.0, 1.0, 2.0]) == (1.0, 4.0)
 
 
 class TestCoordinatorBackoff:
@@ -2374,6 +2535,29 @@ class TestAnimationUploadBudget:
         assert len(payload) <= MAX_IMAGE_SIZE
         assert payload[:3] == b"\xff\xd8\xff"  # JPEG magic
         assert png_data[:8] == b"\x89PNG\r\n\x1a\n"
+
+    def test_an_unchanged_animated_screen_renders_once(
+        self, hass, coordinator_device, animated_options
+    ):
+        """Every refresh re-renders; an unchanged loop costs no engine call.
+
+        The upload dedupe compares the encoded bytes, which spares the
+        flash but not the CPU: the loop itself is remembered per layout.
+        """
+        from custom_components.geekmagic.animation import frame_timing
+        from custom_components.geekmagic.htmldoc import render_layers_image
+
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, animated_options)
+        with patch(
+            "custom_components.geekmagic.layouts.base.render_layers_image",
+            wraps=render_layers_image,
+        ) as engine:
+            first = coordinator._render_display()
+            second = coordinator._render_display()
+
+        assert first[2] == "dashboard.gif"
+        assert second == first
+        assert engine.call_count == frame_timing(None).frame_count
 
     def test_animations_disabled_renders_still(self, hass, coordinator_device, animated_options):
         """With the Animations switch off, the still JPEG path is unchanged."""
