@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import re
+from contextvars import ContextVar
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -42,6 +43,11 @@ def is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+# Entity ids a draft stands in for (``drafts.make_draft``): they need not exist,
+# as their state is given. Per tool call, so parallel calls don't see each other's.
+STAND_IN_IDS: ContextVar[frozenset[str]] = ContextVar("geekmagic_stand_in_ids", default=frozenset())
+
+
 def options_arg(args: dict[str, Any], where: str, errors: list[str]) -> dict[str, Any]:
     """The ``options`` a write gives, or ``{}`` with an error when it isn't an object."""
     raw = args.get("options")
@@ -66,7 +72,7 @@ def check_entity(
     if not isinstance(entity_id, str) or not entity_id:
         errors.append(f"{where}: an entity id is required")
         return
-    if hass.states.get(entity_id) is None:
+    if hass.states.get(entity_id) is None and entity_id not in STAND_IN_IDS.get():
         errors.append(
             f"{where}: entity {entity_id} does not exist (find ids with geekmagic__find_entities)"
         )

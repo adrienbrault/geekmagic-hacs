@@ -122,3 +122,20 @@ async def test_stand_in_histories(api: Agent, store: GeekMagicStore) -> None:
         )  # fmt: skip
     with pytest.raises(HomeAssistantError, match=r"histories\.sensor\.temp: histories: expected"):
         await call(api, "geekmagic__render_view", view=view_id, histories={"sensor.temp": ["a"]})
+
+
+async def test_drafts_show_entities_that_only_stand_in(api: Agent, store: GeekMagicStore) -> None:
+    """A stand-in state is enough to try a widget: its entity needn't exist yet."""
+    view_id = await html_view(store)
+    draft = await call(
+        api, "geekmagic__render_view", view=view_id,
+        set_widgets=[{"slot": 1, "type": "gauge", "entity_id": "sensor.not_yet"}],
+        states={"sensor.not_yet": "42"},
+    )  # fmt: skip
+    assert draft["draft"].startswith("not saved:")
+    with pytest.raises(HomeAssistantError, match=r"sensor\.not_yet does not exist"):
+        await call(
+            api, "geekmagic__set_widget", view=view_id, slot=1, type="gauge",
+            entity_id="sensor.not_yet",
+        )  # fmt: skip
+

@@ -22,6 +22,7 @@ from ..widgets import stored_slot
 from ..widgets.chart import ChartWidget
 from ..widgets.html import HtmlWidget
 from .validation import (
+    STAND_IN_IDS,
     is_number,
     layout_theme_errors,
     patched_widget,
@@ -215,9 +216,10 @@ def _has_ha_templates(view: dict[str, Any]) -> bool:
     return False
 
 
-def make_draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> Draft:
-    """``view`` with the unsaved changes and stand-in values ``args`` give, or raise."""
-    errors = layout_theme_errors(args.get("layout"), args.get("theme"))
+def _draft_widgets(
+    hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any], errors: list[str]
+) -> tuple[dict[str, Any], list[str]]:
+    """A copy of ``view`` with the layout, theme and widget changes ``args`` give."""
     draft = copy.deepcopy(view)
     changes: list[str] = []
     for key in ("layout", "theme"):
@@ -241,9 +243,21 @@ def make_draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) 
         elif (widget := patched_widget(hass, draft, item, errors, where)) is not None:
             draft["widgets"] = with_widget(draft, widget)
             changes.append(f"slot {widget['slot']} edited")
+    return draft, changes
+
+
+def make_draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> Draft:
+    """``view`` with the unsaved changes and stand-in values ``args`` give, or raise."""
+    errors = layout_theme_errors(args.get("layout"), args.get("theme"))
+    # Stand-ins first: a widget may show an entity that only exists as a stand-in
     stand_ins = stand_in_states(hass, args["states"], errors) if "states" in args else {}
     forecasts = stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}
     histories = stand_in_histories(args["histories"], errors) if "histories" in args else {}
+    known = STAND_IN_IDS.set(frozenset(stand_ins))
+    try:
+        draft, changes = _draft_widgets(hass, view, args, errors)
+    finally:
+        STAND_IN_IDS.reset(known)
     if stand_ins:
         changes.append("stand-in states for " + ", ".join(stand_ins))
     if forecasts:
