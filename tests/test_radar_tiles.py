@@ -6,6 +6,7 @@ import ast
 import base64
 import io
 from pathlib import Path
+from typing import cast
 
 import pytest
 from PIL import Image
@@ -187,6 +188,21 @@ def test_select_frames_newest_then_every_second_back():
 def test_universal_blue_decodes_to_dbz(rgba, expected):
     tile = Image.new("RGBA", (1, 1), rgba)
     assert decode_field(tile, radar_tiles.SCHEME_UNIVERSAL_BLUE).getpixel((0, 0)) == expected
+
+
+def test_universal_blue_decodes_each_pixel_in_place():
+    """Every pixel of a tile decodes to its own colour's dBZ, at its own position."""
+    colors = [(136, 221, 238, 255), (255, 238, 0, 255), (0, 0, 0, 0), (242, 54, 0, 255)]
+    tile = Image.new("RGBA", (3, 2))
+    for i, xy in enumerate((x, y) for y in range(2) for x in range(3)):
+        tile.putpixel(xy, colors[i % len(colors)])
+    field = decode_field(tile, radar_tiles.SCHEME_UNIVERSAL_BLUE)
+    assert field.mode == "L"
+    assert field.size == tile.size
+    for y in range(2):
+        for x in range(3):
+            pixel = cast("tuple[int, int, int, int]", tile.getpixel((x, y)))
+            assert field.getpixel((x, y)) == radar_tiles._universal_blue_dbz(pixel), (x, y)
 
 
 def test_grey_decodes_to_dbz_and_fades_edges():

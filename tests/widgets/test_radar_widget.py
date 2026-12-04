@@ -508,7 +508,8 @@ def test_timeline_cursor_keeps_its_colour_in_the_gif(snapshot, theme, layout_cla
     gif = renderer.to_gif(frames, fps=timing.fps, keep_colors=layout.animation_key_colors())
     first = Image.open(BytesIO(gif)).convert("RGB")
     warning = tuple(layout.theme.warning[:3])
-    exact = sum(1 for pixel in first.getdata() if pixel == warning)
+    colors = first.getcolors(maxcolors=first.width * first.height) or []
+    exact = sum(count for count, color in colors if color == warning)
     assert exact >= 10, (warning, exact)
 
 

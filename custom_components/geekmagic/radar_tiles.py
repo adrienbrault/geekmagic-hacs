@@ -36,14 +36,14 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageChops
 
 from . import radar_motion
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -313,7 +313,10 @@ def decode_field(tile: Image.Image, scheme: str) -> Image.Image:
         return ImageChops.multiply(dbz, alpha)
     colors = rgba.getcolors(maxcolors=rgba.width * rgba.height) or []
     lut = {color: _universal_blue_dbz(color) for _, color in colors if isinstance(color, tuple)}
-    pixels = cast("Iterable[tuple[int, ...]]", rgba.getdata())
+    # The RGBA bytes, four at a time: the pixel tuples ``getcolors`` keys on
+    # (``getdata`` is deprecated, and Pillow 14 removes it)
+    data = iter(rgba.tobytes())
+    pixels = zip(data, data, data, data, strict=True)
     return Image.frombytes("L", rgba.size, bytes(map(lut.__getitem__, pixels)))
 
 
