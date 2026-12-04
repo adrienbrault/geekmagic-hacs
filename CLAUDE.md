@@ -368,6 +368,11 @@ text` and blur/drop-shadow `filter`, the rest is not re-verified):
 - Text measured for fitting must use the theme's real face and case —
   `widgets/_textfit.py` (`metrics_for(theme)`) is the canonical
   measurer; `_cardfit.py` builds card geometry on top of it.
+- A reused `Template` (`set_html` again) cascades its `<style>`
+  elements in the order of the engine's recycled node ids, not document
+  order: equal-specificity rules in two blocks swap from one call to the
+  next. `cellcheck._one_stylesheet` merges a document's blocks into one
+  first; any other reuse of a `Template` needs the same.
 - No container queries. `filter` does `blur()` and `drop-shadow()`
   only: the colour filters (`grayscale()`, `brightness()`...) are
   ignored, and only the first function of a list applies. `text-shadow`

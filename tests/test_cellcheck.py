@@ -143,6 +143,15 @@ class TestTextOverflow:
         assert cellcheck._TEMPLATES[(120, 90)] is first
         assert len(cellcheck._TEMPLATES) == 1
 
+    def test_a_later_style_block_wins(self) -> None:
+        """Every time, though one template is reused (it cascades blocks by node id)."""
+        for size in (90, 100, 110, 120):
+            doc = (
+                f"<style>.a {{ font-size: {size}px; white-space: nowrap; }}</style>"
+                "<style>.a { font-size: 10px; }</style><div class='a'>unavailable</div>"
+            )
+            assert text_overflow(doc, 114, 114) == [], size
+
     def test_probe_ignores_styles_aimed_at_spans(self) -> None:
         doc = "<style>span { padding: 0 200px }</style><div><span>fits</span></div>"
         assert text_overflow(doc, 240, 240) == []
