@@ -250,6 +250,35 @@ export interface PreviewResponse {
   gif_bytes: number | null;
   /** The device's upload budget. */
   max_bytes: number;
+  /** What is wrong with each cell: asked for (``problems``), with a still. */
+  problems?: PreviewProblem[];
+}
+
+/**
+ * One thing wrong with one cell (backend: problems.py), as the AI tools
+ * report it: its kind, that kind's fields, and the agents' wording.
+ */
+export interface PreviewProblem {
+  slot: number;
+  kind: string;
+  /** How the AI tools word it; shown for a kind the panel doesn't phrase. */
+  message: string;
+  entity_id?: string;
+  state?: string;
+  /** The widget type a number is missing for (not_numeric). */
+  widget?: string;
+  /** A widget type that doesn't exist (unknown_type). */
+  type?: string;
+  option?: string;
+  value?: unknown;
+  accepted?: unknown[];
+  min?: number | null;
+  max?: number | null;
+  /** Names a template uses that don't exist here. */
+  names?: string[];
+  /** Text the cell cuts off, and how many px past its edge (when measured). */
+  texts?: string[];
+  px?: number[];
 }
 
 export interface EntitiesListResponse {

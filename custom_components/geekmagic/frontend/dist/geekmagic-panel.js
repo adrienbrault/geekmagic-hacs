@@ -3,18 +3,18 @@
  * Copyright 2019 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const se = globalThis, _e = se.ShadowRoot && (se.ShadyCSS === void 0 || se.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, be = Symbol(), xe = /* @__PURE__ */ new WeakMap();
-let Be = class {
+const ae = globalThis, $e = ae.ShadowRoot && (ae.ShadyCSS === void 0 || ae.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, xe = Symbol(), Se = /* @__PURE__ */ new WeakMap();
+let Ke = class {
   constructor(e, i, s) {
-    if (this._$cssResult$ = !0, s !== be) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
+    if (this._$cssResult$ = !0, s !== xe) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
     this.cssText = e, this.t = i;
   }
   get styleSheet() {
     let e = this.o;
     const i = this.t;
-    if (_e && e === void 0) {
+    if ($e && e === void 0) {
       const s = i !== void 0 && i.length === 1;
-      s && (e = xe.get(i)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), s && xe.set(i, e));
+      s && (e = Se.get(i)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), s && Se.set(i, e));
     }
     return e;
   }
@@ -22,33 +22,33 @@ let Be = class {
     return this.cssText;
   }
 };
-const at = (t) => new Be(typeof t == "string" ? t : t + "", void 0, be), M = (t, ...e) => {
-  const i = t.length === 1 ? t[0] : e.reduce((s, a, r) => s + ((n) => {
-    if (n._$cssResult$ === !0) return n.cssText;
-    if (typeof n == "number") return n;
-    throw Error("Value passed to 'css' function must be a 'css' function result: " + n + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
-  })(a) + t[r + 1], t[0]);
-  return new Be(i, t, be);
-}, rt = (t, e) => {
-  if (_e) t.adoptedStyleSheets = e.map((i) => i instanceof CSSStyleSheet ? i : i.styleSheet);
+const ct = (t) => new Ke(typeof t == "string" ? t : t + "", void 0, xe), O = (t, ...e) => {
+  const i = t.length === 1 ? t[0] : e.reduce((s, a, n) => s + ((r) => {
+    if (r._$cssResult$ === !0) return r.cssText;
+    if (typeof r == "number") return r;
+    throw Error("Value passed to 'css' function must be a 'css' function result: " + r + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
+  })(a) + t[n + 1], t[0]);
+  return new Ke(i, t, xe);
+}, ht = (t, e) => {
+  if ($e) t.adoptedStyleSheets = e.map((i) => i instanceof CSSStyleSheet ? i : i.styleSheet);
   else for (const i of e) {
-    const s = document.createElement("style"), a = se.litNonce;
+    const s = document.createElement("style"), a = ae.litNonce;
     a !== void 0 && s.setAttribute("nonce", a), s.textContent = i.cssText, t.appendChild(s);
   }
-}, we = _e ? (t) => t : (t) => t instanceof CSSStyleSheet ? ((e) => {
+}, Ee = $e ? (t) => t : (t) => t instanceof CSSStyleSheet ? ((e) => {
   let i = "";
   for (const s of e.cssRules) i += s.cssText;
-  return at(i);
+  return ct(i);
 })(t) : t;
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: nt, defineProperty: ot, getOwnPropertyDescriptor: lt, getOwnPropertyNames: ct, getOwnPropertySymbols: ht, getPrototypeOf: dt } = Object, z = globalThis, ke = z.trustedTypes, pt = ke ? ke.emptyScript : "", ce = z.reactiveElementPolyfillSupport, Z = (t, e) => t, ae = { toAttribute(t, e) {
+const { is: dt, defineProperty: pt, getOwnPropertyDescriptor: ut, getOwnPropertyNames: gt, getOwnPropertySymbols: mt, getPrototypeOf: ft } = Object, P = globalThis, Ce = P.trustedTypes, vt = Ce ? Ce.emptyScript : "", he = P.reactiveElementPolyfillSupport, K = (t, e) => t, ne = { toAttribute(t, e) {
   switch (e) {
     case Boolean:
-      t = t ? pt : null;
+      t = t ? vt : null;
       break;
     case Object:
     case Array:
@@ -73,44 +73,44 @@ const { is: nt, defineProperty: ot, getOwnPropertyDescriptor: lt, getOwnProperty
       }
   }
   return i;
-} }, ye = (t, e) => !nt(t, e), Ae = { attribute: !0, type: String, converter: ae, reflect: !1, useDefault: !1, hasChanged: ye };
-Symbol.metadata ?? (Symbol.metadata = Symbol("metadata")), z.litPropertyMetadata ?? (z.litPropertyMetadata = /* @__PURE__ */ new WeakMap());
-let I = class extends HTMLElement {
+} }, we = (t, e) => !dt(t, e), Te = { attribute: !0, type: String, converter: ne, reflect: !1, useDefault: !1, hasChanged: we };
+Symbol.metadata ?? (Symbol.metadata = Symbol("metadata")), P.litPropertyMetadata ?? (P.litPropertyMetadata = /* @__PURE__ */ new WeakMap());
+let q = class extends HTMLElement {
   static addInitializer(e) {
     this._$Ei(), (this.l ?? (this.l = [])).push(e);
   }
   static get observedAttributes() {
     return this.finalize(), this._$Eh && [...this._$Eh.keys()];
   }
-  static createProperty(e, i = Ae) {
+  static createProperty(e, i = Te) {
     if (i.state && (i.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((i = Object.create(i)).wrapped = !0), this.elementProperties.set(e, i), !i.noAccessor) {
       const s = Symbol(), a = this.getPropertyDescriptor(e, s, i);
-      a !== void 0 && ot(this.prototype, e, a);
+      a !== void 0 && pt(this.prototype, e, a);
     }
   }
   static getPropertyDescriptor(e, i, s) {
-    const { get: a, set: r } = lt(this.prototype, e) ?? { get() {
+    const { get: a, set: n } = ut(this.prototype, e) ?? { get() {
       return this[i];
-    }, set(n) {
-      this[i] = n;
+    }, set(r) {
+      this[i] = r;
     } };
-    return { get: a, set(n) {
+    return { get: a, set(r) {
       const l = a == null ? void 0 : a.call(this);
-      r == null || r.call(this, n), this.requestUpdate(e, l, s);
+      n == null || n.call(this, r), this.requestUpdate(e, l, s);
     }, configurable: !0, enumerable: !0 };
   }
   static getPropertyOptions(e) {
-    return this.elementProperties.get(e) ?? Ae;
+    return this.elementProperties.get(e) ?? Te;
   }
   static _$Ei() {
-    if (this.hasOwnProperty(Z("elementProperties"))) return;
-    const e = dt(this);
+    if (this.hasOwnProperty(K("elementProperties"))) return;
+    const e = ft(this);
     e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
   }
   static finalize() {
-    if (this.hasOwnProperty(Z("finalized"))) return;
-    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(Z("properties"))) {
-      const i = this.properties, s = [...ct(i), ...ht(i)];
+    if (this.hasOwnProperty(K("finalized"))) return;
+    if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(K("properties"))) {
+      const i = this.properties, s = [...gt(i), ...mt(i)];
       for (const a of s) this.createProperty(a, i[a]);
     }
     const e = this[Symbol.metadata];
@@ -129,8 +129,8 @@ let I = class extends HTMLElement {
     const i = [];
     if (Array.isArray(e)) {
       const s = new Set(e.flat(1 / 0).reverse());
-      for (const a of s) i.unshift(we(a));
-    } else e !== void 0 && i.push(we(e));
+      for (const a of s) i.unshift(Ee(a));
+    } else e !== void 0 && i.push(Ee(e));
     return i;
   }
   static _$Eu(e, i) {
@@ -159,7 +159,7 @@ let I = class extends HTMLElement {
   }
   createRenderRoot() {
     const e = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
-    return rt(e, this.constructor.elementStyles), e;
+    return ht(e, this.constructor.elementStyles), e;
   }
   connectedCallback() {
     var e;
@@ -181,34 +181,34 @@ let I = class extends HTMLElement {
     this._$AK(e, s);
   }
   _$ET(e, i) {
-    var r;
+    var n;
     const s = this.constructor.elementProperties.get(e), a = this.constructor._$Eu(e, s);
     if (a !== void 0 && s.reflect === !0) {
-      const n = (((r = s.converter) == null ? void 0 : r.toAttribute) !== void 0 ? s.converter : ae).toAttribute(i, s.type);
-      this._$Em = e, n == null ? this.removeAttribute(a) : this.setAttribute(a, n), this._$Em = null;
+      const r = (((n = s.converter) == null ? void 0 : n.toAttribute) !== void 0 ? s.converter : ne).toAttribute(i, s.type);
+      this._$Em = e, r == null ? this.removeAttribute(a) : this.setAttribute(a, r), this._$Em = null;
     }
   }
   _$AK(e, i) {
-    var r, n;
+    var n, r;
     const s = this.constructor, a = s._$Eh.get(e);
     if (a !== void 0 && this._$Em !== a) {
-      const l = s.getPropertyOptions(a), h = typeof l.converter == "function" ? { fromAttribute: l.converter } : ((r = l.converter) == null ? void 0 : r.fromAttribute) !== void 0 ? l.converter : ae;
+      const l = s.getPropertyOptions(a), c = typeof l.converter == "function" ? { fromAttribute: l.converter } : ((n = l.converter) == null ? void 0 : n.fromAttribute) !== void 0 ? l.converter : ne;
       this._$Em = a;
-      const c = h.fromAttribute(i, l.type);
-      this[a] = c ?? ((n = this._$Ej) == null ? void 0 : n.get(a)) ?? c, this._$Em = null;
+      const h = c.fromAttribute(i, l.type);
+      this[a] = h ?? ((r = this._$Ej) == null ? void 0 : r.get(a)) ?? h, this._$Em = null;
     }
   }
   requestUpdate(e, i, s) {
     var a;
     if (e !== void 0) {
-      const r = this.constructor, n = this[e];
-      if (s ?? (s = r.getPropertyOptions(e)), !((s.hasChanged ?? ye)(n, i) || s.useDefault && s.reflect && n === ((a = this._$Ej) == null ? void 0 : a.get(e)) && !this.hasAttribute(r._$Eu(e, s)))) return;
+      const n = this.constructor, r = this[e];
+      if (s ?? (s = n.getPropertyOptions(e)), !((s.hasChanged ?? we)(r, i) || s.useDefault && s.reflect && r === ((a = this._$Ej) == null ? void 0 : a.get(e)) && !this.hasAttribute(n._$Eu(e, s)))) return;
       this.C(e, i, s);
     }
     this.isUpdatePending === !1 && (this._$ES = this._$EP());
   }
-  C(e, i, { useDefault: s, reflect: a, wrapped: r }, n) {
-    s && !(this._$Ej ?? (this._$Ej = /* @__PURE__ */ new Map())).has(e) && (this._$Ej.set(e, n ?? i ?? this[e]), r !== !0 || n !== void 0) || (this._$AL.has(e) || (this.hasUpdated || s || (i = void 0), this._$AL.set(e, i)), a === !0 && this._$Em !== e && (this._$Eq ?? (this._$Eq = /* @__PURE__ */ new Set())).add(e));
+  C(e, i, { useDefault: s, reflect: a, wrapped: n }, r) {
+    s && !(this._$Ej ?? (this._$Ej = /* @__PURE__ */ new Map())).has(e) && (this._$Ej.set(e, r ?? i ?? this[e]), n !== !0 || r !== void 0) || (this._$AL.has(e) || (this.hasUpdated || s || (i = void 0), this._$AL.set(e, i)), a === !0 && this._$Em !== e && (this._$Eq ?? (this._$Eq = /* @__PURE__ */ new Set())).add(e));
   }
   async _$EP() {
     this.isUpdatePending = !0;
@@ -228,21 +228,21 @@ let I = class extends HTMLElement {
     if (!this.isUpdatePending) return;
     if (!this.hasUpdated) {
       if (this.renderRoot ?? (this.renderRoot = this.createRenderRoot()), this._$Ep) {
-        for (const [r, n] of this._$Ep) this[r] = n;
+        for (const [n, r] of this._$Ep) this[n] = r;
         this._$Ep = void 0;
       }
       const a = this.constructor.elementProperties;
-      if (a.size > 0) for (const [r, n] of a) {
-        const { wrapped: l } = n, h = this[r];
-        l !== !0 || this._$AL.has(r) || h === void 0 || this.C(r, void 0, n, h);
+      if (a.size > 0) for (const [n, r] of a) {
+        const { wrapped: l } = r, c = this[n];
+        l !== !0 || this._$AL.has(n) || c === void 0 || this.C(n, void 0, r, c);
       }
     }
     let e = !1;
     const i = this._$AL;
     try {
       e = this.shouldUpdate(i), e ? (this.willUpdate(i), (s = this._$EO) == null || s.forEach((a) => {
-        var r;
-        return (r = a.hostUpdate) == null ? void 0 : r.call(a);
+        var n;
+        return (n = a.hostUpdate) == null ? void 0 : n.call(a);
       }), this.update(i)) : this._$EM();
     } catch (a) {
       throw e = !1, this._$EM(), a;
@@ -278,76 +278,76 @@ let I = class extends HTMLElement {
   firstUpdated(e) {
   }
 };
-I.elementStyles = [], I.shadowRootOptions = { mode: "open" }, I[Z("elementProperties")] = /* @__PURE__ */ new Map(), I[Z("finalized")] = /* @__PURE__ */ new Map(), ce == null || ce({ ReactiveElement: I }), (z.reactiveElementVersions ?? (z.reactiveElementVersions = [])).push("2.1.1");
+q.elementStyles = [], q.shadowRootOptions = { mode: "open" }, q[K("elementProperties")] = /* @__PURE__ */ new Map(), q[K("finalized")] = /* @__PURE__ */ new Map(), he == null || he({ ReactiveElement: q }), (P.reactiveElementVersions ?? (P.reactiveElementVersions = [])).push("2.1.1");
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const K = globalThis, re = K.trustedTypes, Se = re ? re.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, Fe = "$lit$", T = `lit$${Math.random().toFixed(9).slice(2)}$`, Ge = "?" + T, ut = `<${Ge}>`, R = document, J = () => R.createComment(""), Y = (t) => t === null || typeof t != "object" && typeof t != "function", $e = Array.isArray, gt = (t) => $e(t) || typeof (t == null ? void 0 : t[Symbol.iterator]) == "function", he = `[ 	
-\f\r]`, W = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Ee = /-->/g, Ce = />/g, O = RegExp(`>|${he}(?:([^\\s"'>=/]+)(${he}*=${he}*(?:[^ 	
-\f\r"'\`<>=]|("|')|))|$)`, "g"), Te = /'/g, ze = /"/g, We = /^(?:script|style|textarea|title)$/i, Ze = (t) => (e, ...i) => ({ _$litType$: t, strings: e, values: i }), o = Ze(1), mt = Ze(2), B = Symbol.for("lit-noChange"), d = Symbol.for("lit-nothing"), Me = /* @__PURE__ */ new WeakMap(), P = R.createTreeWalker(R, 129);
-function Ke(t, e) {
-  if (!$e(t) || !t.hasOwnProperty("raw")) throw Error("invalid template strings array");
-  return Se !== void 0 ? Se.createHTML(e) : e;
+const J = globalThis, re = J.trustedTypes, ze = re ? re.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, Je = "$lit$", z = `lit$${Math.random().toFixed(9).slice(2)}$`, Ye = "?" + z, _t = `<${Ye}>`, D = document, Y = () => D.createComment(""), Q = (t) => t === null || typeof t != "object" && typeof t != "function", ke = Array.isArray, bt = (t) => ke(t) || typeof (t == null ? void 0 : t[Symbol.iterator]) == "function", de = `[ 	
+\f\r]`, Z = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, Me = /-->/g, Pe = />/g, L = RegExp(`>|${de}(?:([^\\s"'>=/]+)(${de}*=${de}*(?:[^ 	
+\f\r"'\`<>=]|("|')|))|$)`, "g"), Oe = /'/g, Le = /"/g, Qe = /^(?:script|style|textarea|title)$/i, Xe = (t) => (e, ...i) => ({ _$litType$: t, strings: e, values: i }), o = Xe(1), yt = Xe(2), F = Symbol.for("lit-noChange"), d = Symbol.for("lit-nothing"), Ne = /* @__PURE__ */ new WeakMap(), N = D.createTreeWalker(D, 129);
+function et(t, e) {
+  if (!ke(t) || !t.hasOwnProperty("raw")) throw Error("invalid template strings array");
+  return ze !== void 0 ? ze.createHTML(e) : e;
 }
-const ft = (t, e) => {
+const $t = (t, e) => {
   const i = t.length - 1, s = [];
-  let a, r = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", n = W;
+  let a, n = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", r = Z;
   for (let l = 0; l < i; l++) {
-    const h = t[l];
-    let c, u, p = -1, f = 0;
-    for (; f < h.length && (n.lastIndex = f, u = n.exec(h), u !== null); ) f = n.lastIndex, n === W ? u[1] === "!--" ? n = Ee : u[1] !== void 0 ? n = Ce : u[2] !== void 0 ? (We.test(u[2]) && (a = RegExp("</" + u[2], "g")), n = O) : u[3] !== void 0 && (n = O) : n === O ? u[0] === ">" ? (n = a ?? W, p = -1) : u[1] === void 0 ? p = -2 : (p = n.lastIndex - u[2].length, c = u[1], n = u[3] === void 0 ? O : u[3] === '"' ? ze : Te) : n === ze || n === Te ? n = O : n === Ee || n === Ce ? n = W : (n = O, a = void 0);
-    const y = n === O && t[l + 1].startsWith("/>") ? " " : "";
-    r += n === W ? h + ut : p >= 0 ? (s.push(c), h.slice(0, p) + Fe + h.slice(p) + T + y) : h + T + (p === -2 ? l : y);
+    const c = t[l];
+    let h, u, p = -1, v = 0;
+    for (; v < c.length && (r.lastIndex = v, u = r.exec(c), u !== null); ) v = r.lastIndex, r === Z ? u[1] === "!--" ? r = Me : u[1] !== void 0 ? r = Pe : u[2] !== void 0 ? (Qe.test(u[2]) && (a = RegExp("</" + u[2], "g")), r = L) : u[3] !== void 0 && (r = L) : r === L ? u[0] === ">" ? (r = a ?? Z, p = -1) : u[1] === void 0 ? p = -2 : (p = r.lastIndex - u[2].length, h = u[1], r = u[3] === void 0 ? L : u[3] === '"' ? Le : Oe) : r === Le || r === Oe ? r = L : r === Me || r === Pe ? r = Z : (r = L, a = void 0);
+    const y = r === L && t[l + 1].startsWith("/>") ? " " : "";
+    n += r === Z ? c + _t : p >= 0 ? (s.push(h), c.slice(0, p) + Je + c.slice(p) + z + y) : c + z + (p === -2 ? l : y);
   }
-  return [Ke(t, r + (t[i] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), s];
+  return [et(t, n + (t[i] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), s];
 };
-class Q {
+class X {
   constructor({ strings: e, _$litType$: i }, s) {
     let a;
     this.parts = [];
-    let r = 0, n = 0;
-    const l = e.length - 1, h = this.parts, [c, u] = ft(e, i);
-    if (this.el = Q.createElement(c, s), P.currentNode = this.el.content, i === 2 || i === 3) {
+    let n = 0, r = 0;
+    const l = e.length - 1, c = this.parts, [h, u] = $t(e, i);
+    if (this.el = X.createElement(h, s), N.currentNode = this.el.content, i === 2 || i === 3) {
       const p = this.el.content.firstChild;
       p.replaceWith(...p.childNodes);
     }
-    for (; (a = P.nextNode()) !== null && h.length < l; ) {
+    for (; (a = N.nextNode()) !== null && c.length < l; ) {
       if (a.nodeType === 1) {
-        if (a.hasAttributes()) for (const p of a.getAttributeNames()) if (p.endsWith(Fe)) {
-          const f = u[n++], y = a.getAttribute(p).split(T), k = /([.?@])?(.*)/.exec(f);
-          h.push({ type: 1, index: r, name: k[2], strings: y, ctor: k[1] === "." ? _t : k[1] === "?" ? bt : k[1] === "@" ? yt : ne }), a.removeAttribute(p);
-        } else p.startsWith(T) && (h.push({ type: 6, index: r }), a.removeAttribute(p));
-        if (We.test(a.tagName)) {
-          const p = a.textContent.split(T), f = p.length - 1;
-          if (f > 0) {
+        if (a.hasAttributes()) for (const p of a.getAttributeNames()) if (p.endsWith(Je)) {
+          const v = u[r++], y = a.getAttribute(p).split(z), $ = /([.?@])?(.*)/.exec(v);
+          c.push({ type: 1, index: n, name: $[2], strings: y, ctor: $[1] === "." ? wt : $[1] === "?" ? kt : $[1] === "@" ? At : oe }), a.removeAttribute(p);
+        } else p.startsWith(z) && (c.push({ type: 6, index: n }), a.removeAttribute(p));
+        if (Qe.test(a.tagName)) {
+          const p = a.textContent.split(z), v = p.length - 1;
+          if (v > 0) {
             a.textContent = re ? re.emptyScript : "";
-            for (let y = 0; y < f; y++) a.append(p[y], J()), P.nextNode(), h.push({ type: 2, index: ++r });
-            a.append(p[f], J());
+            for (let y = 0; y < v; y++) a.append(p[y], Y()), N.nextNode(), c.push({ type: 2, index: ++n });
+            a.append(p[v], Y());
           }
         }
-      } else if (a.nodeType === 8) if (a.data === Ge) h.push({ type: 2, index: r });
+      } else if (a.nodeType === 8) if (a.data === Ye) c.push({ type: 2, index: n });
       else {
         let p = -1;
-        for (; (p = a.data.indexOf(T, p + 1)) !== -1; ) h.push({ type: 7, index: r }), p += T.length - 1;
+        for (; (p = a.data.indexOf(z, p + 1)) !== -1; ) c.push({ type: 7, index: n }), p += z.length - 1;
       }
-      r++;
+      n++;
     }
   }
   static createElement(e, i) {
-    const s = R.createElement("template");
+    const s = D.createElement("template");
     return s.innerHTML = e, s;
   }
 }
-function F(t, e, i = t, s) {
-  var n, l;
-  if (e === B) return e;
-  let a = s !== void 0 ? (n = i._$Co) == null ? void 0 : n[s] : i._$Cl;
-  const r = Y(e) ? void 0 : e._$litDirective$;
-  return (a == null ? void 0 : a.constructor) !== r && ((l = a == null ? void 0 : a._$AO) == null || l.call(a, !1), r === void 0 ? a = void 0 : (a = new r(t), a._$AT(t, i, s)), s !== void 0 ? (i._$Co ?? (i._$Co = []))[s] = a : i._$Cl = a), a !== void 0 && (e = F(t, a._$AS(t, e.values), a, s)), e;
+function G(t, e, i = t, s) {
+  var r, l;
+  if (e === F) return e;
+  let a = s !== void 0 ? (r = i._$Co) == null ? void 0 : r[s] : i._$Cl;
+  const n = Q(e) ? void 0 : e._$litDirective$;
+  return (a == null ? void 0 : a.constructor) !== n && ((l = a == null ? void 0 : a._$AO) == null || l.call(a, !1), n === void 0 ? a = void 0 : (a = new n(t), a._$AT(t, i, s)), s !== void 0 ? (i._$Co ?? (i._$Co = []))[s] = a : i._$Cl = a), a !== void 0 && (e = G(t, a._$AS(t, e.values), a, s)), e;
 }
-class vt {
+class xt {
   constructor(e, i) {
     this._$AV = [], this._$AN = void 0, this._$AD = e, this._$AM = i;
   }
@@ -358,24 +358,24 @@ class vt {
     return this._$AM._$AU;
   }
   u(e) {
-    const { el: { content: i }, parts: s } = this._$AD, a = ((e == null ? void 0 : e.creationScope) ?? R).importNode(i, !0);
-    P.currentNode = a;
-    let r = P.nextNode(), n = 0, l = 0, h = s[0];
-    for (; h !== void 0; ) {
-      if (n === h.index) {
-        let c;
-        h.type === 2 ? c = new ee(r, r.nextSibling, this, e) : h.type === 1 ? c = new h.ctor(r, h.name, h.strings, this, e) : h.type === 6 && (c = new $t(r, this, e)), this._$AV.push(c), h = s[++l];
+    const { el: { content: i }, parts: s } = this._$AD, a = ((e == null ? void 0 : e.creationScope) ?? D).importNode(i, !0);
+    N.currentNode = a;
+    let n = N.nextNode(), r = 0, l = 0, c = s[0];
+    for (; c !== void 0; ) {
+      if (r === c.index) {
+        let h;
+        c.type === 2 ? h = new te(n, n.nextSibling, this, e) : c.type === 1 ? h = new c.ctor(n, c.name, c.strings, this, e) : c.type === 6 && (h = new St(n, this, e)), this._$AV.push(h), c = s[++l];
       }
-      n !== (h == null ? void 0 : h.index) && (r = P.nextNode(), n++);
+      r !== (c == null ? void 0 : c.index) && (n = N.nextNode(), r++);
     }
-    return P.currentNode = R, a;
+    return N.currentNode = D, a;
   }
   p(e) {
     let i = 0;
     for (const s of this._$AV) s !== void 0 && (s.strings !== void 0 ? (s._$AI(e, s, i), i += s.strings.length - 2) : s._$AI(e[i])), i++;
   }
 }
-class ee {
+class te {
   get _$AU() {
     var e;
     return ((e = this._$AM) == null ? void 0 : e._$AU) ?? this._$Cv;
@@ -395,7 +395,7 @@ class ee {
     return this._$AB;
   }
   _$AI(e, i = this) {
-    e = F(this, e, i), Y(e) ? e === d || e == null || e === "" ? (this._$AH !== d && this._$AR(), this._$AH = d) : e !== this._$AH && e !== B && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : gt(e) ? this.k(e) : this._(e);
+    e = G(this, e, i), Q(e) ? e === d || e == null || e === "" ? (this._$AH !== d && this._$AR(), this._$AH = d) : e !== this._$AH && e !== F && this._(e) : e._$litType$ !== void 0 ? this.$(e) : e.nodeType !== void 0 ? this.T(e) : bt(e) ? this.k(e) : this._(e);
   }
   O(e) {
     return this._$AA.parentNode.insertBefore(e, this._$AB);
@@ -404,26 +404,26 @@ class ee {
     this._$AH !== e && (this._$AR(), this._$AH = this.O(e));
   }
   _(e) {
-    this._$AH !== d && Y(this._$AH) ? this._$AA.nextSibling.data = e : this.T(R.createTextNode(e)), this._$AH = e;
+    this._$AH !== d && Q(this._$AH) ? this._$AA.nextSibling.data = e : this.T(D.createTextNode(e)), this._$AH = e;
   }
   $(e) {
-    var r;
-    const { values: i, _$litType$: s } = e, a = typeof s == "number" ? this._$AC(e) : (s.el === void 0 && (s.el = Q.createElement(Ke(s.h, s.h[0]), this.options)), s);
-    if (((r = this._$AH) == null ? void 0 : r._$AD) === a) this._$AH.p(i);
+    var n;
+    const { values: i, _$litType$: s } = e, a = typeof s == "number" ? this._$AC(e) : (s.el === void 0 && (s.el = X.createElement(et(s.h, s.h[0]), this.options)), s);
+    if (((n = this._$AH) == null ? void 0 : n._$AD) === a) this._$AH.p(i);
     else {
-      const n = new vt(a, this), l = n.u(this.options);
-      n.p(i), this.T(l), this._$AH = n;
+      const r = new xt(a, this), l = r.u(this.options);
+      r.p(i), this.T(l), this._$AH = r;
     }
   }
   _$AC(e) {
-    let i = Me.get(e.strings);
-    return i === void 0 && Me.set(e.strings, i = new Q(e)), i;
+    let i = Ne.get(e.strings);
+    return i === void 0 && Ne.set(e.strings, i = new X(e)), i;
   }
   k(e) {
-    $e(this._$AH) || (this._$AH = [], this._$AR());
+    ke(this._$AH) || (this._$AH = [], this._$AR());
     const i = this._$AH;
     let s, a = 0;
-    for (const r of e) a === i.length ? i.push(s = new ee(this.O(J()), this.O(J()), this, this.options)) : s = i[a], s._$AI(r), a++;
+    for (const n of e) a === i.length ? i.push(s = new te(this.O(Y()), this.O(Y()), this, this.options)) : s = i[a], s._$AI(n), a++;
     a < i.length && (this._$AR(s && s._$AB.nextSibling, a), i.length = a);
   }
   _$AR(e = this._$AA.nextSibling, i) {
@@ -438,32 +438,32 @@ class ee {
     this._$AM === void 0 && (this._$Cv = e, (i = this._$AP) == null || i.call(this, e));
   }
 }
-class ne {
+class oe {
   get tagName() {
     return this.element.tagName;
   }
   get _$AU() {
     return this._$AM._$AU;
   }
-  constructor(e, i, s, a, r) {
-    this.type = 1, this._$AH = d, this._$AN = void 0, this.element = e, this.name = i, this._$AM = a, this.options = r, s.length > 2 || s[0] !== "" || s[1] !== "" ? (this._$AH = Array(s.length - 1).fill(new String()), this.strings = s) : this._$AH = d;
+  constructor(e, i, s, a, n) {
+    this.type = 1, this._$AH = d, this._$AN = void 0, this.element = e, this.name = i, this._$AM = a, this.options = n, s.length > 2 || s[0] !== "" || s[1] !== "" ? (this._$AH = Array(s.length - 1).fill(new String()), this.strings = s) : this._$AH = d;
   }
   _$AI(e, i = this, s, a) {
-    const r = this.strings;
-    let n = !1;
-    if (r === void 0) e = F(this, e, i, 0), n = !Y(e) || e !== this._$AH && e !== B, n && (this._$AH = e);
+    const n = this.strings;
+    let r = !1;
+    if (n === void 0) e = G(this, e, i, 0), r = !Q(e) || e !== this._$AH && e !== F, r && (this._$AH = e);
     else {
       const l = e;
-      let h, c;
-      for (e = r[0], h = 0; h < r.length - 1; h++) c = F(this, l[s + h], i, h), c === B && (c = this._$AH[h]), n || (n = !Y(c) || c !== this._$AH[h]), c === d ? e = d : e !== d && (e += (c ?? "") + r[h + 1]), this._$AH[h] = c;
+      let c, h;
+      for (e = n[0], c = 0; c < n.length - 1; c++) h = G(this, l[s + c], i, c), h === F && (h = this._$AH[c]), r || (r = !Q(h) || h !== this._$AH[c]), h === d ? e = d : e !== d && (e += (h ?? "") + n[c + 1]), this._$AH[c] = h;
     }
-    n && !a && this.j(e);
+    r && !a && this.j(e);
   }
   j(e) {
     e === d ? this.element.removeAttribute(this.name) : this.element.setAttribute(this.name, e ?? "");
   }
 }
-class _t extends ne {
+class wt extends oe {
   constructor() {
     super(...arguments), this.type = 3;
   }
@@ -471,7 +471,7 @@ class _t extends ne {
     this.element[this.name] = e === d ? void 0 : e;
   }
 }
-class bt extends ne {
+class kt extends oe {
   constructor() {
     super(...arguments), this.type = 4;
   }
@@ -479,21 +479,21 @@ class bt extends ne {
     this.element.toggleAttribute(this.name, !!e && e !== d);
   }
 }
-class yt extends ne {
-  constructor(e, i, s, a, r) {
-    super(e, i, s, a, r), this.type = 5;
+class At extends oe {
+  constructor(e, i, s, a, n) {
+    super(e, i, s, a, n), this.type = 5;
   }
   _$AI(e, i = this) {
-    if ((e = F(this, e, i, 0) ?? d) === B) return;
-    const s = this._$AH, a = e === d && s !== d || e.capture !== s.capture || e.once !== s.once || e.passive !== s.passive, r = e !== d && (s === d || a);
-    a && this.element.removeEventListener(this.name, this, s), r && this.element.addEventListener(this.name, this, e), this._$AH = e;
+    if ((e = G(this, e, i, 0) ?? d) === F) return;
+    const s = this._$AH, a = e === d && s !== d || e.capture !== s.capture || e.once !== s.once || e.passive !== s.passive, n = e !== d && (s === d || a);
+    a && this.element.removeEventListener(this.name, this, s), n && this.element.addEventListener(this.name, this, e), this._$AH = e;
   }
   handleEvent(e) {
     var i;
     typeof this._$AH == "function" ? this._$AH.call(((i = this.options) == null ? void 0 : i.host) ?? this.element, e) : this._$AH.handleEvent(e);
   }
 }
-class $t {
+class St {
   constructor(e, i, s) {
     this.element = e, this.type = 6, this._$AN = void 0, this._$AM = i, this.options = s;
   }
@@ -501,17 +501,17 @@ class $t {
     return this._$AM._$AU;
   }
   _$AI(e) {
-    F(this, e);
+    G(this, e);
   }
 }
-const de = K.litHtmlPolyfillSupport;
-de == null || de(Q, ee), (K.litHtmlVersions ?? (K.litHtmlVersions = [])).push("3.3.1");
-const xt = (t, e, i) => {
+const pe = J.litHtmlPolyfillSupport;
+pe == null || pe(X, te), (J.litHtmlVersions ?? (J.litHtmlVersions = [])).push("3.3.1");
+const Et = (t, e, i) => {
   const s = (i == null ? void 0 : i.renderBefore) ?? e;
   let a = s._$litPart$;
   if (a === void 0) {
-    const r = (i == null ? void 0 : i.renderBefore) ?? null;
-    s._$litPart$ = a = new ee(e.insertBefore(J(), r), r, void 0, i ?? {});
+    const n = (i == null ? void 0 : i.renderBefore) ?? null;
+    s._$litPart$ = a = new te(e.insertBefore(Y(), n), n, void 0, i ?? {});
   }
   return a._$AI(t), a;
 };
@@ -520,8 +520,8 @@ const xt = (t, e, i) => {
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const L = globalThis;
-class E extends I {
+const U = globalThis;
+class C extends q {
   constructor() {
     super(...arguments), this.renderOptions = { host: this }, this._$Do = void 0;
   }
@@ -532,7 +532,7 @@ class E extends I {
   }
   update(e) {
     const i = this.render();
-    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = xt(i, this.renderRoot, this.renderOptions);
+    this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = Et(i, this.renderRoot, this.renderOptions);
   }
   connectedCallback() {
     var e;
@@ -543,20 +543,20 @@ class E extends I {
     super.disconnectedCallback(), (e = this._$Do) == null || e.setConnected(!1);
   }
   render() {
-    return B;
+    return F;
   }
 }
-var qe;
-E._$litElement$ = !0, E.finalized = !0, (qe = L.litElementHydrateSupport) == null || qe.call(L, { LitElement: E });
-const pe = L.litElementPolyfillSupport;
-pe == null || pe({ LitElement: E });
-(L.litElementVersions ?? (L.litElementVersions = [])).push("4.2.1");
+var Ze;
+C._$litElement$ = !0, C.finalized = !0, (Ze = U.litElementHydrateSupport) == null || Ze.call(U, { LitElement: C });
+const ue = U.litElementPolyfillSupport;
+ue == null || ue({ LitElement: C });
+(U.litElementVersions ?? (U.litElementVersions = [])).push("4.2.1");
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const H = (t) => (e, i) => {
+const V = (t) => (e, i) => {
   i !== void 0 ? i.addInitializer(() => {
     customElements.define(t, e);
   }) : customElements.define(t, e);
@@ -566,31 +566,31 @@ const H = (t) => (e, i) => {
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const wt = { attribute: !0, type: String, converter: ae, reflect: !1, hasChanged: ye }, kt = (t = wt, e, i) => {
+const Ct = { attribute: !0, type: String, converter: ne, reflect: !1, hasChanged: we }, Tt = (t = Ct, e, i) => {
   const { kind: s, metadata: a } = i;
-  let r = globalThis.litPropertyMetadata.get(a);
-  if (r === void 0 && globalThis.litPropertyMetadata.set(a, r = /* @__PURE__ */ new Map()), s === "setter" && ((t = Object.create(t)).wrapped = !0), r.set(i.name, t), s === "accessor") {
-    const { name: n } = i;
+  let n = globalThis.litPropertyMetadata.get(a);
+  if (n === void 0 && globalThis.litPropertyMetadata.set(a, n = /* @__PURE__ */ new Map()), s === "setter" && ((t = Object.create(t)).wrapped = !0), n.set(i.name, t), s === "accessor") {
+    const { name: r } = i;
     return { set(l) {
-      const h = e.get.call(this);
-      e.set.call(this, l), this.requestUpdate(n, h, t);
+      const c = e.get.call(this);
+      e.set.call(this, l), this.requestUpdate(r, c, t);
     }, init(l) {
-      return l !== void 0 && this.C(n, void 0, t, l), l;
+      return l !== void 0 && this.C(r, void 0, t, l), l;
     } };
   }
   if (s === "setter") {
-    const { name: n } = i;
+    const { name: r } = i;
     return function(l) {
-      const h = this[n];
-      e.call(this, l), this.requestUpdate(n, h, t);
+      const c = this[r];
+      e.call(this, l), this.requestUpdate(r, c, t);
     };
   }
   throw Error("Unsupported decorator location: " + s);
 };
 function m(t) {
-  return (e, i) => typeof i == "object" ? kt(t, e, i) : ((s, a, r) => {
-    const n = a.hasOwnProperty(r);
-    return a.constructor.createProperty(r, s), n ? Object.getOwnPropertyDescriptor(a, r) : void 0;
+  return (e, i) => typeof i == "object" ? Tt(t, e, i) : ((s, a, n) => {
+    const r = a.hasOwnProperty(n);
+    return a.constructor.createProperty(n, s), r ? Object.getOwnPropertyDescriptor(a, n) : void 0;
   })(t, e, i);
 }
 /**
@@ -606,24 +606,24 @@ function g(t) {
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const At = (t, e, i) => (i.configurable = !0, i.enumerable = !0, Reflect.decorate && typeof e != "object" && Object.defineProperty(t, e, i), i);
+const zt = (t, e, i) => (i.configurable = !0, i.enumerable = !0, Reflect.decorate && typeof e != "object" && Object.defineProperty(t, e, i), i);
 /**
  * @license
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-function St(t, e) {
+function Mt(t, e) {
   return (i, s, a) => {
-    const r = (n) => {
+    const n = (r) => {
       var l;
-      return ((l = n.renderRoot) == null ? void 0 : l.querySelector(t)) ?? null;
+      return ((l = r.renderRoot) == null ? void 0 : l.querySelector(t)) ?? null;
     };
-    return At(i, s, { get() {
-      return r(this);
+    return zt(i, s, { get() {
+      return n(this);
     } });
   };
 }
-class Et {
+class Pt {
   constructor(e) {
     this.hass = e;
   }
@@ -683,26 +683,31 @@ class Et {
   showView(e, i) {
     return this.send({ type: "geekmagic/devices/show_view", entry_id: e, view_id: i });
   }
-  /** The view as the device shows it; ``animate`` plays an animated view (a GIF). */
-  render(e, { animate: i = !1 } = {}) {
+  /**
+   * The view as the device shows it; ``animate`` plays an animated view (a
+   * GIF). ``problems`` also says what is wrong with each cell: for the
+   * editor's preview only, as the checks lay HTML cells out again.
+   */
+  render(e, { animate: i = !1, problems: s = !1 } = {}) {
     return this.send({
       type: "geekmagic/preview/render",
       view_config: { layout: e.layout, theme: e.theme, widgets: e.widgets },
-      ...i ? { animate: !0 } : {}
+      ...i ? { animate: !0 } : {},
+      ...s ? { problems: !0 } : {}
     });
   }
   callService(e, i, s) {
     return this.hass().callService(e, i, s);
   }
 }
-async function ge(t, e, i) {
+async function ve(t, e, i) {
   const s = [...t], a = Array.from({ length: Math.min(e, s.length) }, async () => {
     for (; s.length; ) await i(s.shift());
   });
   await Promise.all(a);
 }
-const me = (t) => `data:image/png;base64,${t}`, Oe = (t) => `data:${t.content_type};base64,${t.image}`;
-class Ct {
+const _e = (t) => `data:image/png;base64,${t}`, Re = (t) => `data:${t.content_type};base64,${t.image}`;
+class Ot {
   constructor(e, i, s = 250) {
     this.fetch = e, this.onChange = i, this.delay = s, this.seq = 0, this.state = { result: null, loading: !1, error: null };
   }
@@ -745,90 +750,90 @@ class Ct {
       this.set({ result: s, loading: !1, error: null });
     } catch (s) {
       if (i !== this.seq) return;
-      this.set({ loading: !1, error: S(s) });
+      this.set({ loading: !1, error: E(s) });
     }
   }
 }
-function S(t) {
+function E(t) {
   return t && typeof t == "object" && "message" in t ? String(t.message) : String(t);
 }
-function Pe(t) {
+function Ue(t) {
   return JSON.parse(JSON.stringify(t));
 }
-function q(t, e) {
+function R(t, e) {
   return t.widgets.find((i) => i.slot === e);
 }
-function fe(t, e, i) {
-  const a = q(t, e) ? t.widgets.map((r) => r.slot === e ? { ...r, ...i, slot: e } : r) : [...t.widgets, { type: "", ...i, slot: e }];
+function be(t, e, i) {
+  const a = R(t, e) ? t.widgets.map((n) => n.slot === e ? { ...n, ...i, slot: e } : n) : [...t.widgets, { type: "", ...i, slot: e }];
   return { ...t, widgets: a };
 }
-function Tt(t, e, i, s = {}) {
-  const a = q(t, e), r = { slot: e, type: i, options: { ...s } };
-  a != null && a.entity_id && (r.entity_id = a.entity_id), a != null && a.label && (r.label = a.label);
-  const n = a ? t.widgets.map((l) => l.slot === e ? r : l) : [...t.widgets, r];
-  return { ...t, widgets: n };
+function Lt(t, e, i, s = {}) {
+  const a = R(t, e), n = { slot: e, type: i, options: { ...s } };
+  a != null && a.entity_id && (n.entity_id = a.entity_id), a != null && a.label && (n.label = a.label);
+  const r = a ? t.widgets.map((l) => l.slot === e ? n : l) : [...t.widgets, n];
+  return { ...t, widgets: r };
 }
-function zt(t, e, i, s) {
-  const a = q(t, e), r = { ...(a == null ? void 0 : a.options) ?? {} };
-  return s === void 0 ? delete r[i] : r[i] = s, fe(t, e, { options: r });
+function Nt(t, e, i, s) {
+  const a = R(t, e), n = { ...(a == null ? void 0 : a.options) ?? {} };
+  return s === void 0 ? delete n[i] : n[i] = s, be(t, e, { options: n });
 }
-function Le(t, e, i) {
+function De(t, e, i) {
   if (e === i) return t;
   const s = t.widgets.map(
     (a) => a.slot === e ? { ...a, slot: i } : a.slot === i ? { ...a, slot: e } : a
   );
   return { ...t, widgets: s };
 }
-function Mt(t, e) {
+function Rt(t, e) {
   return { ...t, widgets: t.widgets.filter((i) => i.slot !== e) };
 }
-function Ot(t, e) {
+function Ut(t, e) {
   return t.widgets.filter((i) => i.slot >= e && i.type);
 }
-function Pt(t, e) {
+function Dt(t, e) {
   return { ...t, widgets: t.widgets.filter((i) => i.slot < e) };
 }
-function Lt(t, e) {
+function Ht(t, e) {
   return t.widgets.filter((i) => i.type && i.slot < e).length;
 }
-function N(t, e, i = `${e}s`) {
+function M(t, e, i = `${e}s`) {
   return `${t} ${t === 1 ? e : i}`;
 }
-function Ne(t) {
+function He(t) {
   return `${Math.ceil(t / 1024)} KB`;
 }
-function ve(t, e) {
+function ye(t, e) {
   var i;
   return ((i = t == null ? void 0 : t.layout_types[e]) == null ? void 0 : i.slots) ?? 4;
 }
-function Nt(t, e) {
-  var r;
-  const i = ((r = t == null ? void 0 : t.layout_types[e.layout]) == null ? void 0 : r.name) ?? e.layout, s = (t == null ? void 0 : t.themes[e.theme]) ?? e.theme, a = Lt(e, ve(t, e.layout));
-  return `${i} · ${s} · ${N(a, "widget")}`;
+function jt(t, e) {
+  var n;
+  const i = ((n = t == null ? void 0 : t.layout_types[e.layout]) == null ? void 0 : n.name) ?? e.layout, s = (t == null ? void 0 : t.themes[e.theme]) ?? e.theme, a = Ht(e, ye(t, e.layout));
+  return `${i} · ${s} · ${M(a, "widget")}`;
 }
-function Rt(t, e, i) {
+function Vt(t, e, i) {
   return t.label ? t.label : t.entity_id ? e(t.entity_id) ?? t.entity_id : i;
 }
-function Ut(t) {
+function It(t) {
   const e = [5, 10, 15, 30, 60, 120, 300];
-  return (e.includes(t) || t <= 0 ? e : [...e, t].sort((s, a) => s - a)).map((s) => ({ value: s, label: Je(s) }));
+  return (e.includes(t) || t <= 0 ? e : [...e, t].sort((s, a) => s - a)).map((s) => ({ value: s, label: tt(s) }));
 }
-function Je(t) {
+function tt(t) {
   return t < 60 ? `${t} s` : t % 60 === 0 ? `${t / 60} min` : `${Math.floor(t / 60)} min ${t % 60} s`;
 }
-function Dt(t, e) {
+function qt(t, e) {
   if (!t) return null;
   const i = t.includes("?") ? "&" : "?";
   return e ? `${t}${i}v=${encodeURIComponent(e)}` : t;
 }
-function Ht(t, e = "New view") {
+function Bt(t, e = "New view") {
   const i = new Set(t.map((a) => a.name));
   if (!i.has(e)) return e;
   let s = 2;
   for (; i.has(`${e} ${s}`); ) s += 1;
   return `${e} ${s}`;
 }
-const oe = M`
+const le = O`
   :host {
     --gm-radius: var(--ha-card-border-radius, 12px);
     --gm-bezel: #121212;
@@ -943,21 +948,21 @@ const oe = M`
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-`, Re = {
+`, je = {
   values: "#0a84ff",
   home: "#30a14e",
   time: "#ff9f0a",
   history: "#8e5cf6",
   pictures: "#e0436b",
   custom: "#5f6b7a"
-}, jt = {
+}, Ft = {
   values: "Values",
   home: "Home",
   time: "Time & weather",
   history: "History",
   pictures: "Pictures",
   custom: "Custom"
-}, x = {
+}, w = {
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   dots: "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z",
   prev: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
@@ -969,28 +974,28 @@ const oe = M`
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
   play: "M8,5.14V19.14L19,12.14L8,5.14Z"
 };
-function Vt(t, e = 1500) {
+function Gt(t, e = 1500) {
   const s = 6e4 - t % 6e4 + e;
   return s > 6e4 ? s - 6e4 : s;
 }
-function Ye(t, e = 1500) {
+function it(t, e = 1500) {
   let i;
   const s = () => {
     i = setTimeout(() => {
       s(), t();
-    }, Vt(Date.now(), e));
+    }, Gt(Date.now(), e));
   };
   return s(), () => clearTimeout(i);
 }
-const Ue = "Settings → Devices & services";
-function Qe(t) {
+const Ve = "Settings → Devices & services";
+function st(t) {
   const e = t.state ?? "loaded";
   return e === "loaded" ? t.online ? { kind: "online", live: !0, label: "Online" } : { kind: "offline", live: !0, label: "Offline" } : t.disabled ? {
     kind: "disabled",
     live: !1,
     label: "Disabled",
     title: "This display is disabled",
-    hint: `Enable it in ${Ue} to show your views on it again.`,
+    hint: `Enable it in ${Ve} to show your views on it again.`,
     alert: "info"
   } : e === "setup_retry" ? {
     kind: "retrying",
@@ -1010,59 +1015,59 @@ function Qe(t) {
     live: !1,
     label: "Not loaded",
     title: "Home Assistant couldn't set up this display",
-    hint: `Check the Home Assistant logs, then reload it from ${Ue}.`,
+    hint: `Check the Home Assistant logs, then reload it from ${Ve}.`,
     alert: "error"
   };
 }
-function It(t) {
+function Wt(t) {
   return t.some((e) => {
-    const i = Qe(e).kind;
+    const i = st(e).kind;
     return i === "retrying" || i === "starting";
   });
 }
-function X(t, e, i) {
+function ee(t, e, i) {
   const s = e + i;
   if (e < 0 || e >= t.length || s < 0 || s >= t.length)
     return t;
-  const a = [...t], [r] = a.splice(e, 1);
-  return a.splice(s, 0, r), a;
+  const a = [...t], [n] = a.splice(e, 1);
+  return a.splice(s, 0, n), a;
 }
-function qt(t, e, i) {
-  return X(t, e, i - e);
+function Zt(t, e, i) {
+  return ee(t, e, i - e);
 }
-function Bt(t, e) {
+function Kt(t, e) {
   return [...t, ...e.filter((i) => !t.includes(i))];
 }
-function Ft(t, e) {
+function Jt(t, e) {
   return t.filter((i) => i !== e);
 }
-function Xe(t, e = []) {
+function at(t, e = []) {
   return t.filter((i) => !e.includes(i));
 }
-function De(t, e, i, s = []) {
-  const a = Xe(t, s), r = e ? t.indexOf(e) : -1;
-  if (r < 0) {
-    const n = a.length ? a : t;
-    return n.length ? n[i === 1 ? 0 : n.length - 1] : null;
+function Ie(t, e, i, s = []) {
+  const a = at(t, s), n = e ? t.indexOf(e) : -1;
+  if (n < 0) {
+    const r = a.length ? a : t;
+    return r.length ? r[i === 1 ? 0 : r.length - 1] : null;
   }
-  for (let n = 1; n < t.length; n++) {
-    const l = t[(r + i * n + t.length * n) % t.length];
+  for (let r = 1; r < t.length; r++) {
+    const l = t[(n + i * r + t.length * r) % t.length];
     if (!s.includes(l)) return l;
   }
   return e;
 }
-function et(t, e) {
+function nt(t, e) {
   if (t.value !== void 0 && t.value !== null)
     return t.value;
   if (t.index !== void 0 && t.index !== null)
     return e[t.index];
 }
-var Gt = Object.defineProperty, Wt = Object.getOwnPropertyDescriptor, le = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? Wt(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && Gt(e, i, a), a;
+var Yt = Object.defineProperty, Qt = Object.getOwnPropertyDescriptor, ce = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? Qt(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && Yt(e, i, a), a;
 };
-let G = class extends E {
+let W = class extends C {
   constructor() {
     super(...arguments), this.heading = "", this.open = !1;
   }
@@ -1091,7 +1096,7 @@ let G = class extends E {
     `;
   }
 };
-G.styles = M`
+W.styles = O`
     dialog {
       padding: 0;
       border: 0;
@@ -1125,29 +1130,29 @@ G.styles = M`
       margin-top: 24px;
     }
   `;
-le([
+ce([
   m()
-], G.prototype, "heading", 2);
-le([
+], W.prototype, "heading", 2);
+ce([
   m({ type: Boolean, reflect: !0 })
-], G.prototype, "open", 2);
-le([
-  St("dialog")
-], G.prototype, "_dialog", 2);
-G = le([
-  H("gm-dialog")
-], G);
-const Zt = 8;
-function Kt(t, e, i, s = Zt) {
-  const a = Math.max(s, i.width - t.right), r = Math.max(0, i.height - t.bottom - s), n = Math.max(0, t.top - s);
-  return e <= r || r >= n ? { top: t.bottom, right: a, maxHeight: r } : { bottom: i.height - t.top, right: a, maxHeight: n };
+], W.prototype, "open", 2);
+ce([
+  Mt("dialog")
+], W.prototype, "_dialog", 2);
+W = ce([
+  V("gm-dialog")
+], W);
+const Xt = 8;
+function ei(t, e, i, s = Xt) {
+  const a = Math.max(s, i.width - t.right), n = Math.max(0, i.height - t.bottom - s), r = Math.max(0, t.top - s);
+  return e <= n || n >= r ? { top: t.bottom, right: a, maxHeight: n } : { bottom: i.height - t.top, right: a, maxHeight: r };
 }
-var Jt = Object.defineProperty, Yt = Object.getOwnPropertyDescriptor, te = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? Yt(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && Jt(e, i, a), a;
+var ti = Object.defineProperty, ii = Object.getOwnPropertyDescriptor, ie = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? ii(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && ti(e, i, a), a;
 };
-let U = class extends E {
+let H = class extends C {
   constructor() {
     super(...arguments), this.items = [], this.label = "More actions", this._open = !1, this._at = { top: 0, right: 0, maxHeight: 0 }, this._outside = (t) => {
       t.composedPath().includes(this) || (this._open = !1);
@@ -1171,7 +1176,7 @@ let U = class extends E {
       const i = this.renderRoot.querySelector(".menu");
       if (i) {
         const s = { width: window.innerWidth, height: window.innerHeight };
-        this._at = Kt(this.getBoundingClientRect(), i.scrollHeight, s);
+        this._at = ei(this.getBoundingClientRect(), i.scrollHeight, s);
       }
       (e = this.renderRoot.querySelector("[role=menuitem]:not([disabled])")) == null || e.focus();
     }
@@ -1189,7 +1194,7 @@ let U = class extends E {
   render() {
     return o`
       <ha-icon-button
-        .path=${x.dots}
+        .path=${w.dots}
         .label=${this.label}
         aria-haspopup="menu"
         aria-expanded=${this._open ? "true" : "false"}
@@ -1216,7 +1221,7 @@ let U = class extends E {
     `;
   }
 };
-U.styles = M`
+H.styles = O`
     :host {
       position: relative;
       display: inline-block;
@@ -1266,27 +1271,27 @@ U.styles = M`
       color: inherit;
     }
   `;
-te([
+ie([
   m({ attribute: !1 })
-], U.prototype, "items", 2);
-te([
+], H.prototype, "items", 2);
+ie([
   m()
-], U.prototype, "label", 2);
-te([
+], H.prototype, "label", 2);
+ie([
   g()
-], U.prototype, "_open", 2);
-te([
+], H.prototype, "_open", 2);
+ie([
   g()
-], U.prototype, "_at", 2);
-U = te([
-  H("gm-menu")
-], U);
-var Qt = Object.defineProperty, Xt = Object.getOwnPropertyDescriptor, j = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? Xt(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && Qt(e, i, a), a;
+], H.prototype, "_at", 2);
+H = ie([
+  V("gm-menu")
+], H);
+var si = Object.defineProperty, ai = Object.getOwnPropertyDescriptor, I = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? ai(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && si(e, i, a), a;
 };
-let C = class extends E {
+let T = class extends C {
   constructor() {
     super(...arguments), this.src = null, this.alt = "", this.size = 240, this.imgClass = "", this.busy = !1, this.dim = !1;
   }
@@ -1309,7 +1314,7 @@ let C = class extends E {
     `;
   }
 };
-C.styles = M`
+T.styles = O`
     :host {
       display: inline-block;
     }
@@ -1382,33 +1387,33 @@ C.styles = M`
       }
     }
   `;
-j([
+I([
   m()
-], C.prototype, "src", 2);
-j([
+], T.prototype, "src", 2);
+I([
   m()
-], C.prototype, "alt", 2);
-j([
+], T.prototype, "alt", 2);
+I([
   m({ type: Number })
-], C.prototype, "size", 2);
-j([
+], T.prototype, "size", 2);
+I([
   m({ attribute: "img-class" })
-], C.prototype, "imgClass", 2);
-j([
+], T.prototype, "imgClass", 2);
+I([
   m({ type: Boolean, reflect: !0 })
-], C.prototype, "busy", 2);
-j([
+], T.prototype, "busy", 2);
+I([
   m({ type: Boolean, reflect: !0 })
-], C.prototype, "dim", 2);
-C = j([
-  H("gm-screen")
-], C);
-var ei = Object.defineProperty, ti = Object.getOwnPropertyDescriptor, A = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? ti(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && ei(e, i, a), a;
+], T.prototype, "dim", 2);
+T = I([
+  V("gm-screen")
+], T);
+var ni = Object.defineProperty, ri = Object.getOwnPropertyDescriptor, S = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? ri(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && ni(e, i, a), a;
 };
-let w = class extends E {
+let A = class extends C {
   constructor() {
     super(...arguments), this.views = [], this.thumbs = /* @__PURE__ */ new Map(), this.narrow = !1, this._rotation = [], this._skipped = [], this._addOpen = !1, this._adding = /* @__PURE__ */ new Set(), this._brightness = null;
   }
@@ -1433,7 +1438,7 @@ let w = class extends E {
     try {
       await this.api.callService(t, e, i);
     } catch (a) {
-      this._notify(`Couldn't ${s}: ${S(a)}`);
+      this._notify(`Couldn't ${s}: ${E(a)}`);
     }
     this._changed();
   }
@@ -1443,7 +1448,7 @@ let w = class extends E {
       try {
         await this.api.showView(this.device.entry_id, t);
       } catch (e) {
-        this._notify(`Couldn't show that view: ${S(e)}`);
+        this._notify(`Couldn't show that view: ${E(e)}`);
       }
       this._changed();
     }
@@ -1454,7 +1459,7 @@ let w = class extends E {
     try {
       await this.api.assignViews(this.device.entry_id, t);
     } catch (s) {
-      this._rotation = i, this._notify(`Couldn't ${e}: ${S(s)}`);
+      this._rotation = i, this._notify(`Couldn't ${e}: ${E(s)}`);
     }
     this._changed();
   }
@@ -1464,7 +1469,7 @@ let w = class extends E {
     try {
       this._skipped = (await this.api.setViewCycling(this.device.entry_id, t, e)).skipped_views;
     } catch (s) {
-      this._skipped = i, this._notify(`Couldn't ${e ? "include" : "skip"} the view: ${S(s)}`);
+      this._skipped = i, this._notify(`Couldn't ${e ? "include" : "skip"} the view: ${E(s)}`);
     }
     this._changed();
   }
@@ -1477,13 +1482,13 @@ let w = class extends E {
         this.dispatchEvent(new CustomEvent("edit-view", { detail: t, bubbles: !0, composed: !0 }));
         break;
       case "earlier":
-        this._setRotation(X(this._rotation, e, -1), "reorder the rotation");
+        this._setRotation(ee(this._rotation, e, -1), "reorder the rotation");
         break;
       case "later":
-        this._setRotation(X(this._rotation, e, 1), "reorder the rotation");
+        this._setRotation(ee(this._rotation, e, 1), "reorder the rotation");
         break;
       case "remove":
-        this._setRotation(Ft(this._rotation, t), "remove the view");
+        this._setRotation(Jt(this._rotation, t), "remove the view");
         break;
       case "skip":
         this._setCycling(t, !1);
@@ -1495,7 +1500,7 @@ let w = class extends E {
   }
   // ---- render --------------------------------------------------------------------
   render() {
-    const t = this.device, e = Qe(t), i = this._state("preview"), s = this._state("active"), a = (s == null ? void 0 : s.state) === "off", r = t.display_mode === "builtin", n = i && i.state !== "unavailable" ? Dt(i.attributes.entity_picture, i.state) : null, l = n && this.hass.hassUrl ? this.hass.hassUrl(n) : n, h = this.views.find((c) => c.id === t.current_view_id);
+    const t = this.device, e = st(t), i = this._state("preview"), s = this._state("active"), a = (s == null ? void 0 : s.state) === "off", n = t.display_mode === "builtin", r = i && i.state !== "unavailable" ? qt(i.attributes.entity_picture, i.state) : null, l = r && this.hass.hassUrl ? this.hass.hassUrl(r) : r, c = this.views.find((h) => h.id === t.current_view_id);
     return o`
       <ha-card outlined>
         <div class="top ${this.narrow ? "narrow" : ""}">
@@ -1523,16 +1528,16 @@ let w = class extends E {
             ${e.live ? t.online ? a ? o`<div class="now">
                     <span class="now-label">Paused</span>
                     <ha-button size="s" appearance="filled" @click=${() => this._service("switch", "turn_on", { entity_id: s.entity_id }, "resume")}>Resume</ha-button>
-                  </div>` : r ? o`<div class="now">
+                  </div>` : n ? o`<div class="now">
                       <ha-icon icon="mdi:television-classic"></ha-icon>
                       <span class="now-label">Built-in: <strong>${t.builtin_mode ?? "firmware screen"}</strong></span>
-                      ${this._rotation.length ? o`<ha-button size="s" appearance="filled" @click=${() => this._show(Xe(this._rotation, this._skipped)[0] ?? this._rotation[0])}>Show my views</ha-button>` : d}
+                      ${this._rotation.length ? o`<ha-button size="s" appearance="filled" @click=${() => this._show(at(this._rotation, this._skipped)[0] ?? this._rotation[0])}>Show my views</ha-button>` : d}
                     </div>` : o`<div class="now">
                       <span class="now-label">Now showing</span>
-                      <strong class="ellipsis now-view">${(h == null ? void 0 : h.name) ?? (this._rotation.length ? "—" : "Welcome screen")}</strong>
+                      <strong class="ellipsis now-view">${(c == null ? void 0 : c.name) ?? (this._rotation.length ? "—" : "Welcome screen")}</strong>
                       ${this._rotation.length > 1 ? o`<span class="stepper">
-                            <ha-icon-button .path=${x.prev} label="Previous view" @click=${() => this._show(De(this._rotation, t.current_view_id ?? null, -1, this._skipped))}></ha-icon-button>
-                            <ha-icon-button .path=${x.next} label="Next view" @click=${() => this._show(De(this._rotation, t.current_view_id ?? null, 1, this._skipped))}></ha-icon-button>
+                            <ha-icon-button .path=${w.prev} label="Previous view" @click=${() => this._show(Ie(this._rotation, t.current_view_id ?? null, -1, this._skipped))}></ha-icon-button>
+                            <ha-icon-button .path=${w.next} label="Next view" @click=${() => this._show(Ie(this._rotation, t.current_view_id ?? null, 1, this._skipped))}></ha-icon-button>
                           </span>` : d}
                     </div>` : o`<ha-alert alert-type="warning">Can't reach the display at ${t.host}.</ha-alert>` : this._renderNotLoaded(e)}
             ${e.live ? this._renderControls(!t.online) : d}
@@ -1551,7 +1556,7 @@ let w = class extends E {
     </ha-alert>`;
   }
   _renderControls(t) {
-    const e = this._state("brightness"), i = this._state("view_cycling"), s = this._state("cycle_interval"), a = this._brightness ?? Number((e == null ? void 0 : e.state) ?? NaN), r = Number((s == null ? void 0 : s.state) ?? NaN), n = Ut(Number.isFinite(r) ? r : 30);
+    const e = this._state("brightness"), i = this._state("view_cycling"), s = this._state("cycle_interval"), a = this._brightness ?? Number((e == null ? void 0 : e.state) ?? NaN), n = Number((s == null ? void 0 : s.state) ?? NaN), r = It(Number.isFinite(n) ? n : 30);
     return o`<div class="controls">
       ${e && Number.isFinite(a) ? o`<div class="control">
             <ha-icon icon="mdi:brightness-6" title="Brightness"></ha-icon>
@@ -1565,8 +1570,8 @@ let w = class extends E {
               aria-label="Brightness"
               @input=${(l) => this._brightness = Number(l.target.value)}
               @change=${async (l) => {
-      const h = Number(l.target.value);
-      await this._service("number", "set_value", { entity_id: e.entity_id, value: h }, "set the brightness"), this._brightness = null;
+      const c = Number(l.target.value);
+      await this._service("number", "set_value", { entity_id: e.entity_id, value: c }, "set the brightness"), this._brightness = null;
     }}
             ></ha-slider>
             <span class="value">${Math.round(a)}%</span>
@@ -1574,19 +1579,19 @@ let w = class extends E {
       ${i && this._rotation.length > 1 ? o`<div class="control">
             <ha-icon icon="mdi:rotate-right" title="Rotate views"></ha-icon>
             <label class="grow switch-label" for="cycle-${this.device.entry_id}">Rotate views</label>
-            ${i.state === "on" && s && Number.isFinite(r) ? o`<ha-select
+            ${i.state === "on" && s && Number.isFinite(n) ? o`<ha-select
                   class="interval"
                   label="Every"
-                  .value=${String(r)}
-                  .options=${n.map((l) => ({ value: String(l.value), label: l.label }))}
+                  .value=${String(n)}
+                  .options=${r.map((l) => ({ value: String(l.value), label: l.label }))}
                   ?disabled=${t}
                   @selected=${(l) => {
-      const h = et(l.detail, n.map((c) => String(c.value)));
-      h && Number(h) !== r && this._service("number", "set_value", { entity_id: s.entity_id, value: Number(h) }, "change the interval");
+      const c = nt(l.detail, r.map((h) => String(h.value)));
+      c && Number(c) !== n && this._service("number", "set_value", { entity_id: s.entity_id, value: Number(c) }, "change the interval");
     }}
                   @closed=${(l) => l.stopPropagation()}
                 >
-                  ${n.map((l) => o`<mwc-list-item value=${String(l.value)}>${l.label}</mwc-list-item>`)}
+                  ${r.map((l) => o`<mwc-list-item value=${String(l.value)}>${l.label}</mwc-list-item>`)}
                 </ha-select>` : d}
             <ha-switch
               id="cycle-${this.device.entry_id}"
@@ -1599,35 +1604,35 @@ let w = class extends E {
   }
   /** ``live``: the display runs, so a view can be shown now. */
   _renderRotation(t) {
-    var l, h;
-    const e = new Map(this.views.map((c) => [c.id, c])), i = this._rotation.filter((c) => e.has(c)), s = ((l = this._state("view_cycling")) == null ? void 0 : l.state) === "on", a = this.views.filter((c) => !this._rotation.includes(c.id)), r = this.device.display_mode === "builtin" ? null : this.device.current_view_id, n = i.filter((c) => this._skipped.includes(c)).length;
+    var l, c;
+    const e = new Map(this.views.map((h) => [h.id, h])), i = this._rotation.filter((h) => e.has(h)), s = ((l = this._state("view_cycling")) == null ? void 0 : l.state) === "on", a = this.views.filter((h) => !this._rotation.includes(h.id)), n = this.device.display_mode === "builtin" ? null : this.device.current_view_id, r = i.filter((h) => this._skipped.includes(h)).length;
     return o`<div class="rotation">
       <div class="rotation-head">
         <span class="caption">Rotation</span>
-        <span class="muted">${N(i.length, "view")}${n ? ` · ${n} skipped` : ""}</span>
-        ${t ? i.length > 1 && !s ? o`<span class="muted hint">Rotation is off: tap a view to show it.</span>` : i.length > 1 ? o`<span class="muted hint">Every ${Je(Number(((h = this._state("cycle_interval")) == null ? void 0 : h.state) ?? 0))}</span>` : d : o`<span class="muted hint">Changes apply once the display is back.</span>`}
+        <span class="muted">${M(i.length, "view")}${r ? ` · ${r} skipped` : ""}</span>
+        ${t ? i.length > 1 && !s ? o`<span class="muted hint">Rotation is off: tap a view to show it.</span>` : i.length > 1 ? o`<span class="muted hint">Every ${tt(Number(((c = this._state("cycle_interval")) == null ? void 0 : c.state) ?? 0))}</span>` : d : o`<span class="muted hint">Changes apply once the display is back.</span>`}
       </div>
       <div class="strip-row">
         <ha-sortable
           draggable-selector=".thumb"
           .disabled=${this.narrow}
-          @item-moved=${(c) => {
-      c.stopPropagation(), this._setRotation(qt(i, c.detail.oldIndex, c.detail.newIndex), "reorder the rotation");
+          @item-moved=${(h) => {
+      h.stopPropagation(), this._setRotation(Zt(i, h.detail.oldIndex, h.detail.newIndex), "reorder the rotation");
     }}
         >
           <div class="strip" role="list">
-            ${i.map((c, u) => {
-      const p = e.get(c), f = c === r, y = this._skipped.includes(c), k = y ? `${p.name} (skipped when cycling)` : p.name;
-      return o`<div class="thumb ${f ? "current" : ""} ${y ? "skipped" : ""}" role="listitem" data-view-id=${c}>
+            ${i.map((h, u) => {
+      const p = e.get(h), v = h === n, y = this._skipped.includes(h), $ = y ? `${p.name} (skipped when cycling)` : p.name;
+      return o`<div class="thumb ${v ? "current" : ""} ${y ? "skipped" : ""}" role="listitem" data-view-id=${h}>
                 <button
                   class="reset thumb-button focus-ring"
-                  aria-current=${f ? "true" : "false"}
-                  aria-label=${t ? `Show ${k} now` : k}
-                  title=${f ? `${k} (on screen)` : t ? `Show ${k} now` : k}
+                  aria-current=${v ? "true" : "false"}
+                  aria-label=${t ? `Show ${$} now` : $}
+                  title=${v ? `${$} (on screen)` : t ? `Show ${$} now` : $}
                   aria-disabled=${t ? "false" : "true"}
-                  @click=${() => t && this._show(c)}
+                  @click=${() => t && this._show(h)}
                 >
-                  ${this.thumbs.get(c) ? o`<img src=${this.thumbs.get(c)} alt="" draggable="false" />` : o`<span class="skeleton"></span>`}
+                  ${this.thumbs.get(h) ? o`<img src=${this.thumbs.get(h)} alt="" draggable="false" />` : o`<span class="skeleton"></span>`}
                   <span class="thumb-name ellipsis">${p.name}</span>
                 </button>
                 ${y ? o`<span class="skip-badge" title="Skipped when cycling"><ha-icon icon="mdi:debug-step-over"></ha-icon></span>` : d}
@@ -1635,14 +1640,14 @@ let w = class extends E {
                   class="thumb-menu"
                   label="${p.name} actions"
                   .items=${[
-        { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: f || !t },
+        { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: v || !t },
         { key: "edit", label: "Edit view", icon: "mdi:pencil" },
         { key: "earlier", label: "Move earlier", icon: "mdi:arrow-left", disabled: u === 0 },
         { key: "later", label: "Move later", icon: "mdi:arrow-right", disabled: u === i.length - 1 },
         y ? { key: "cycle", label: "Include when cycling", icon: "mdi:sync" } : { key: "skip", label: "Skip when cycling", icon: "mdi:debug-step-over" },
         { key: "remove", label: "Remove from this display", icon: "mdi:playlist-remove", danger: !0 }
       ]}
-                  @action=${(V) => this._thumbAction(c, this._rotation.indexOf(c), V.detail)}
+                  @action=${(k) => this._thumbAction(h, this._rotation.indexOf(h), k.detail)}
                 ></gm-menu>
               </div>`;
     })}
@@ -1655,7 +1660,7 @@ let w = class extends E {
     }}
               ?disabled=${!a.length}
             >
-              <ha-svg-icon .path=${x.plus}></ha-svg-icon>
+              <ha-svg-icon .path=${w.plus}></ha-svg-icon>
               <span>${i.length ? "Add" : "Add views to show on this display"}</span>
               ${i.length ? d : o`<span class="muted">Until then it shows the welcome screen.</span>`}
             </button>` : d}
@@ -1686,16 +1691,16 @@ let w = class extends E {
         @click=${() => {
       this._addOpen = !1;
       const i = t.filter((s) => this._adding.has(s.id)).map((s) => s.id);
-      this._setRotation(Bt(this._rotation, i), "add the views");
+      this._setRotation(Kt(this._rotation, i), "add the views");
     }}
-        >Add ${this._adding.size ? N(this._adding.size, "view") : ""}</ha-button
+        >Add ${this._adding.size ? M(this._adding.size, "view") : ""}</ha-button
       >
     </gm-dialog>`;
   }
 };
-w.styles = [
-  oe,
-  M`
+A.styles = [
+  le,
+  O`
       :host {
         display: block;
         min-width: 0;
@@ -2045,54 +2050,54 @@ w.styles = [
       }
     `
 ];
-A([
+S([
   m({ attribute: !1 })
-], w.prototype, "hass", 2);
-A([
+], A.prototype, "hass", 2);
+S([
   m({ attribute: !1 })
-], w.prototype, "api", 2);
-A([
+], A.prototype, "api", 2);
+S([
   m({ attribute: !1 })
-], w.prototype, "device", 2);
-A([
+], A.prototype, "device", 2);
+S([
   m({ attribute: !1 })
-], w.prototype, "views", 2);
-A([
+], A.prototype, "views", 2);
+S([
   m({ attribute: !1 })
-], w.prototype, "thumbs", 2);
-A([
+], A.prototype, "thumbs", 2);
+S([
   m({ type: Boolean })
-], w.prototype, "narrow", 2);
-A([
+], A.prototype, "narrow", 2);
+S([
   g()
-], w.prototype, "_rotation", 2);
-A([
+], A.prototype, "_rotation", 2);
+S([
   g()
-], w.prototype, "_skipped", 2);
-A([
+], A.prototype, "_skipped", 2);
+S([
   g()
-], w.prototype, "_addOpen", 2);
-A([
+], A.prototype, "_addOpen", 2);
+S([
   g()
-], w.prototype, "_adding", 2);
-A([
+], A.prototype, "_adding", 2);
+S([
   g()
-], w.prototype, "_brightness", 2);
-w = A([
-  H("gm-device-card")
-], w);
-function ii(t, e, i) {
+], A.prototype, "_brightness", 2);
+A = S([
+  V("gm-device-card")
+], A);
+function oi(t, e, i) {
   return t.filter((s) => s.assigned_views.includes(e)).filter((s) => {
-    var r, n;
-    const a = (r = s.entities) == null ? void 0 : r.animations;
-    return a !== void 0 && ((n = i[a]) == null ? void 0 : n.state) === "off";
+    var n, r;
+    const a = (n = s.entities) == null ? void 0 : n.animations;
+    return a !== void 0 && ((r = i[a]) == null ? void 0 : r.state) === "off";
   }).map((s) => s.name);
 }
-function si(t, e) {
+function li(t, e) {
   return t ? "Rendering the animation…" : e ? "Playing the animation." : "";
 }
-const ai = (t) => JSON.stringify([t.layout, t.theme, t.widgets]), ri = (t) => t.animated || t.too_large;
-class ni {
+const ci = (t) => JSON.stringify([t.layout, t.theme, t.widgets]), hi = (t) => t.animated || t.too_large;
+class di {
   constructor(e = 4, i = 12e4, s = Date.now) {
     this.max = e, this.ttlMs = i, this.now = s, this.entries = /* @__PURE__ */ new Map();
   }
@@ -2120,7 +2125,7 @@ class ni {
     this.entries.clear();
   }
 }
-class oi {
+class pi {
   constructor(e) {
     this.opts = e, this.draft = null, this.animatable = null, this.inFlight = !1, this.wanted = !1, this.disposed = !1, this.state = { result: null, loading: !1, error: null };
   }
@@ -2169,10 +2174,10 @@ class oi {
       return;
     }
     this.inFlight = !0, this.set({ loading: !0, error: null }), this.opts.fetch(i).then(
-      (r) => {
-        this.opts.keep(r) && this.opts.cache.set(s, r), this.settle(s, { result: r });
+      (n) => {
+        this.opts.keep(n) && this.opts.cache.set(s, n), this.settle(s, { result: n });
       },
-      (r) => this.settle(s, { error: S(r) })
+      (n) => this.settle(s, { error: E(n) })
     );
   }
   settle(e, i) {
@@ -2184,7 +2189,86 @@ class oi {
     this.state = { ...this.state, ...e }, this.opts.onChange(this.state);
   }
 }
-const li = {
+const ui = /* @__PURE__ */ new Set(["empty", "html_empty", "unknown_option"]), B = (t) => `“${String(t)}”`;
+function qe(t) {
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function ge(t) {
+  return (t.texts ?? []).map((i, s) => {
+    var n;
+    const a = (n = t.px) == null ? void 0 : n[s];
+    return a ? `${B(i)} (${a}px over)` : B(i);
+  }).join(", ");
+}
+function me(t, e) {
+  var s;
+  const i = t.option ?? "";
+  return ((s = e == null ? void 0 : e.options.find((a) => a.key === i)) == null ? void 0 : s.label) ?? i;
+}
+function gi(t, e) {
+  return t == null ? `above the maximum (${e})` : e == null ? `below the minimum (${t})` : `outside ${t} to ${e}`;
+}
+function mi(t, e = {}) {
+  if (ui.has(t.kind)) return null;
+  const { schema: i } = e, s = (n = "") => {
+    var r;
+    return ((r = e.entityName) == null ? void 0 : r.call(e, n)) ?? n;
+  }, a = (n) => ({ severity: "warning", text: n });
+  switch (t.kind) {
+    case "text_overflow":
+      return a(`Text runs off the side of the cell: ${ge(t)}`);
+    case "text_cut":
+      return a(`Text is cut off at the top or bottom of the cell: ${ge(t)}`);
+    case "text_ellipsis":
+      return a(
+        `Text doesn't fit even at the smallest size, so the display cuts it short: ${ge(t)}`
+      );
+    case "template_names":
+      return a(
+        `The template uses names that don't exist here: ${(t.names ?? []).join(", ")}. Home Assistant's own template extensions aren't available in HTML widgets.`
+      );
+    case "keyframes_still":
+      return a("The template has @keyframes, but Animate is off: the display shows a still.");
+    case "entity_missing":
+      return a(`${t.entity_id} doesn't exist.`);
+    case "entity_unavailable":
+      return { severity: "info", text: `${s(t.entity_id)} is ${t.state}.` };
+    case "not_numeric":
+      return a(
+        `${(i == null ? void 0 : i.name) ?? qe(t.widget ?? "This widget")} needs a number, but ${s(t.entity_id)} is ${B(t.state)}.`
+      );
+    case "option_value":
+      return a(`${me(t, i)}: ${B(t.value)} isn't one of its choices.`);
+    case "option_not_number":
+      return a(`${me(t, i)}: ${B(t.value)} isn't a number.`);
+    case "option_out_of_range":
+      return a(
+        `${me(t, i)}: ${t.value} is ${gi(t.min, t.max)}.`
+      );
+    case "unknown_type":
+      return t.type ? a(`There is no ${B(t.type)} widget: the display leaves this cell empty.`) : null;
+    case "invalid_options":
+      return a("This widget's settings can't be read: the cell shows an error.");
+    default:
+      return a(`${qe(t.message)}${/[.!?]$/.test(t.message) ? "" : "."}`);
+  }
+}
+function fi(t, e = () => ({})) {
+  const i = /* @__PURE__ */ new Map();
+  for (const s of t ?? []) {
+    const a = mi(s, e(s.slot));
+    if (!a) continue;
+    const n = i.get(s.slot) ?? [];
+    n.some((r) => r.text === a.text) || n.push(a), i.set(s.slot, n);
+  }
+  for (const s of i.values())
+    s.sort((a, n) => +(a.severity === "info") - +(n.severity === "info"));
+  return i;
+}
+function vi(t) {
+  return t != null && t.length ? t.some((e) => e.severity === "warning") ? "warning" : "info" : null;
+}
+const _i = {
   "1x1": [
     224,
     216
@@ -2213,7 +2297,7 @@ const li = {
     72,
     72
   ]
-}, ci = {
+}, bi = {
   attribute_list: "attribute_list",
   camera: "camera",
   candlestick: "candlestick",
@@ -2232,86 +2316,86 @@ const li = {
   status_list: "status_list",
   text: "text",
   weather: "weather"
-}, tt = {
-  sizes: li,
-  samples: ci
-}, it = tt.sizes, hi = tt.samples;
-function He(t, e) {
+}, rt = {
+  sizes: _i,
+  samples: bi
+}, ot = rt.sizes, yi = rt.samples;
+function Be(t, e) {
   return [t < 100, e < 100, Math.min(t, e) < 130];
 }
-function st(t, e) {
-  const i = He(t, e);
+function lt(t, e) {
+  const i = Be(t, e);
   let s = "", a = 1 / 0;
-  for (const [r, [n, l]] of Object.entries(it)) {
-    const c = He(n, l).filter((u, p) => u !== i[p]).length * 10 + Math.abs(Math.log(t / n)) + Math.abs(Math.log(e / l));
-    c < a && (s = r, a = c);
+  for (const [n, [r, l]] of Object.entries(ot)) {
+    const h = Be(r, l).filter((u, p) => u !== i[p]).length * 10 + Math.abs(Math.log(t / r)) + Math.abs(Math.log(e / l));
+    h < a && (s = n, a = h);
   }
   return s;
 }
-function di(t, e, i, s, a) {
-  const r = hi[i];
-  return !r || !(s > 0) || !(a > 0) ? null : `${t}/${r}_${st(s, a)}.png?v=${encodeURIComponent(e)}`;
+function $i(t, e, i, s, a) {
+  const n = yi[i];
+  return !n || !(s > 0) || !(a > 0) ? null : `${t}/${n}_${lt(s, a)}.png?v=${encodeURIComponent(e)}`;
 }
-function pi(t) {
-  return it[t];
+function xi(t) {
+  return ot[t];
 }
-function ui(t) {
+function wi(t) {
   if (!t || t.length !== 3) return "#000000";
   const [e, i, s] = t;
   return `#${[e, i, s].map((a) => Math.max(0, Math.min(255, a)).toString(16).padStart(2, "0")).join("")}`;
 }
-function je(t) {
+function Fe(t) {
   const e = t.trim();
   if (!e) return null;
   const i = e.match(/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
   if (i) {
-    let r = i[1];
-    return r.length === 3 && (r = r[0] + r[0] + r[1] + r[1] + r[2] + r[2]), [
-      parseInt(r.slice(0, 2), 16),
-      parseInt(r.slice(2, 4), 16),
-      parseInt(r.slice(4, 6), 16)
+    let n = i[1];
+    return n.length === 3 && (n = n[0] + n[0] + n[1] + n[1] + n[2] + n[2]), [
+      parseInt(n.slice(0, 2), 16),
+      parseInt(n.slice(2, 4), 16),
+      parseInt(n.slice(4, 6), 16)
     ];
   }
   const s = e.match(/^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/);
   if (s) {
-    const r = Math.min(255, parseInt(s[1], 10)), n = Math.min(255, parseInt(s[2], 10)), l = Math.min(255, parseInt(s[3], 10));
-    return [r, n, l];
+    const n = Math.min(255, parseInt(s[1], 10)), r = Math.min(255, parseInt(s[2], 10)), l = Math.min(255, parseInt(s[3], 10));
+    return [n, r, l];
   }
   const a = e.match(
     /^rgb\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i
   );
   if (a) {
-    const r = Math.min(255, parseInt(a[1], 10)), n = Math.min(255, parseInt(a[2], 10)), l = Math.min(255, parseInt(a[3], 10));
-    return [r, n, l];
+    const n = Math.min(255, parseInt(a[1], 10)), r = Math.min(255, parseInt(a[2], 10)), l = Math.min(255, parseInt(a[3], 10));
+    return [n, r, l];
   }
   return null;
 }
-const gi = () => ({ value: 0, color: [255, 255, 0] }), mi = () => ({ entity_id: "", target: 100 }), fi = () => ({ entity_id: "" });
-function vi(t, e, i) {
+const ki = () => ({ value: 0, color: [255, 255, 0] }), Ai = () => ({ entity_id: "", target: 100 }), Si = () => ({ entity_id: "" });
+function Ei(t, e, i) {
   const s = t.visible_when;
-  return s ? Object.entries(s).every(([a, r]) => {
-    const n = e.find((h) => h.key === a);
-    if (!n) return !0;
-    const l = (i == null ? void 0 : i[a]) ?? n.default;
-    return r.some((h) => h === l);
+  return s ? Object.entries(s).every(([a, n]) => {
+    const r = e.find((c) => c.key === a);
+    if (!r) return !0;
+    const l = (i == null ? void 0 : i[a]) ?? r.default;
+    return n.some((c) => c === l);
   }) : !0;
 }
-function _i(t, e) {
-  return t.filter((i) => vi(i, t, e));
+function Ci(t, e) {
+  return t.filter((i) => Ei(i, t, e));
 }
-var bi = Object.defineProperty, yi = Object.getOwnPropertyDescriptor, ie = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? yi(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && bi(e, i, a), a;
+var Ti = Object.defineProperty, zi = Object.getOwnPropertyDescriptor, se = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? zi(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && Ti(e, i, a), a;
 };
-const $i = (() => {
+const Mi = (() => {
   try {
     return Intl.supportedValuesOf("timeZone");
   } catch {
     return ["UTC", "Europe/London", "Europe/Paris", "America/New_York", "Asia/Tokyo"];
   }
-})(), Ve = (t) => Array.isArray(t) && t.length === 3 && t.every((e) => typeof e == "number");
-let D = class extends E {
+})(), Ge = (t) => Array.isArray(t) && t.length === 3 && t.every((e) => typeof e == "number");
+let j = class extends C {
   constructor() {
     super(...arguments), this._expanded = /* @__PURE__ */ new Set(), this._friendly = (t) => {
       var e;
@@ -2322,7 +2406,7 @@ let D = class extends E {
     this.dispatchEvent(new CustomEvent("option-change", { detail: { key: t, value: e } }));
   }
   render() {
-    const t = _i(this.schema.options ?? [], this.widget.options), e = t.filter((s) => s.type === "boolean"), i = t.filter((s) => s.type !== "boolean");
+    const t = Ci(this.schema.options ?? [], this.widget.options), e = t.filter((s) => s.type === "boolean"), i = t.filter((s) => s.type !== "boolean");
     return o`
       ${i.map((s) => this._field(s))}
       ${e.length ? o`<div class="toggles" role="group" aria-label="Show">
@@ -2346,18 +2430,18 @@ let D = class extends E {
     </label>`;
   }
   _select(t, e, i, s) {
-    const a = i.map((r) => r.value);
+    const a = i.map((n) => n.value);
     return o`<ha-select
       .label=${t}
       .value=${e}
       .options=${i}
-      @selected=${(r) => {
-      const n = et(r.detail, a);
-      n !== void 0 && n !== e && s(n);
+      @selected=${(n) => {
+      const r = nt(n.detail, a);
+      r !== void 0 && r !== e && s(r);
     }}
-      @closed=${(r) => r.stopPropagation()}
+      @closed=${(n) => n.stopPropagation()}
     >
-      ${i.map((r) => o`<mwc-list-item value=${r.value}>${r.label}</mwc-list-item>`)}
+      ${i.map((n) => o`<mwc-list-item value=${n.value}>${n.label}</mwc-list-item>`)}
     </ha-select>`;
   }
   _field(t) {
@@ -2424,12 +2508,12 @@ let D = class extends E {
         </div>`;
       case "color":
         return o`<div class="field">
-          ${this._color(t.label, Ve(e) ? e : void 0, (i) => this._emit(t.key, i), !0)}
+          ${this._color(t.label, Ge(e) ? e : void 0, (i) => this._emit(t.key, i), !0)}
         </div>`;
       case "timezone": {
         const i = [
           { value: "", label: "Home Assistant default" },
-          ...$i.map((s) => ({ value: s, label: s }))
+          ...Mi.map((s) => ({ value: s, label: s }))
         ];
         return o`<div class="field">
           ${this._select(t.label, String(e ?? ""), i, (s) => this._emit(t.key, s))}
@@ -2450,27 +2534,27 @@ let D = class extends E {
    * semantic colour, so it shows hatched as "Theme default" (issue #170).
    */
   _color(t, e, i, s) {
-    const a = e ? ui(e) : "", r = (n) => {
-      const l = je(n.target.value);
+    const a = e ? wi(e) : "", n = (r) => {
+      const l = Fe(r.target.value);
       l && i(l);
     };
     return o`<div class="color">
       <label class="swatch ${a ? "" : "unset"}" style=${a ? `background:${a}` : ""} title="Pick a colour">
-        <input type="color" .value=${a || "#ffffff"} @input=${r} aria-label="${t} colour" />
+        <input type="color" .value=${a || "#ffffff"} @input=${n} aria-label="${t} colour" />
       </label>
       <ha-input
         class="grow"
         .label=${t}
         .value=${a}
         placeholder="Theme default"
-        @change=${(n) => {
-      const l = n.target.value.trim();
+        @change=${(r) => {
+      const l = r.target.value.trim();
       if (!l) return s ? i(void 0) : void 0;
-      const h = je(l);
-      h && i(h);
+      const c = Fe(l);
+      c && i(c);
     }}
       ></ha-input>
-      ${s && a ? o`<ha-icon-button .path=${x.close} label="Use the theme's colour" @click=${() => i(void 0)}></ha-icon-button>` : d}
+      ${s && a ? o`<ha-icon-button .path=${w.close} label="Use the theme's colour" @click=${() => i(void 0)}></ha-icon-button>` : d}
     </div>`;
   }
   _thresholds(t, e) {
@@ -2484,56 +2568,56 @@ let D = class extends E {
             type="number"
             label="From"
             .value=${String(s.value)}
-            @input=${(r) => {
-        const n = [...e];
-        n[a] = { ...s, value: parseFloat(r.target.value) || 0 }, i(n);
+            @input=${(n) => {
+        const r = [...e];
+        r[a] = { ...s, value: parseFloat(n.target.value) || 0 }, i(r);
       }}
           ></ha-input>
-          ${this._color("Colour", s.color, (r) => {
-        const n = [...e];
-        n[a] = { ...s, color: r ?? s.color }, i(n);
+          ${this._color("Colour", s.color, (n) => {
+        const r = [...e];
+        r[a] = { ...s, color: n ?? s.color }, i(r);
       }, !1)}
-          <ha-icon-button .path=${x.delete} label="Remove" @click=${() => i(e.filter((r, n) => n !== a))}></ha-icon-button>
+          <ha-icon-button .path=${w.delete} label="Remove" @click=${() => i(e.filter((n, r) => r !== a))}></ha-icon-button>
         </div>`
     )}
-      <ha-button appearance="plain" size="s" @click=${() => i([...e, gi()])}>
-        <ha-svg-icon slot="start" .path=${x.plus}></ha-svg-icon>Add Threshold
+      <ha-button appearance="plain" size="s" @click=${() => i([...e, ki()])}>
+        <ha-svg-icon slot="start" .path=${w.plus}></ha-svg-icon>Add Threshold
       </ha-button>
     </div>`;
   }
-  _rows(t, e, i, s, a, r) {
-    const n = (h) => this._emit(t.key, h), l = (h) => {
-      const c = new Set(this._expanded);
-      c.has(h) ? c.delete(h) : c.add(h), this._expanded = c;
+  _rows(t, e, i, s, a, n) {
+    const r = (c) => this._emit(t.key, c), l = (c) => {
+      const h = new Set(this._expanded);
+      h.has(c) ? h.delete(c) : h.add(c), this._expanded = h;
     };
     return o`<div class="array">
       <div class="array-title">${t.label}</div>
-      ${e.map((h, c) => {
-      const u = `${i}-${c}`, p = this._expanded.has(u), f = (k) => {
-        const V = [...e];
-        V[c] = { ...h, ...k }, n(V);
-      }, y = Rt(h, this._friendly, "New entity");
+      ${e.map((c, h) => {
+      const u = `${i}-${h}`, p = this._expanded.has(u), v = ($) => {
+        const k = [...e];
+        k[h] = { ...c, ...$ }, r(k);
+      }, y = Vt(c, this._friendly, "New entity");
       return o`<div class="array-item ${p ? "open" : ""}">
           <div class="array-item-header">
             <button class="reset grow row" aria-expanded=${p ? "true" : "false"} @click=${() => l(u)}>
-              ${h.entity_id ? o`<ha-state-icon .hass=${this.hass} .stateObj=${this.hass.states[h.entity_id]}></ha-state-icon>` : o`<ha-icon icon="mdi:plus-circle-outline"></ha-icon>`}
-              <span class="array-item-title ellipsis grow ${h.entity_id ? "" : "muted"}">${y}</span>
+              ${c.entity_id ? o`<ha-state-icon .hass=${this.hass} .stateObj=${this.hass.states[c.entity_id]}></ha-state-icon>` : o`<ha-icon icon="mdi:plus-circle-outline"></ha-icon>`}
+              <span class="array-item-title ellipsis grow ${c.entity_id ? "" : "muted"}">${y}</span>
             </button>
-            <ha-icon-button .path=${x.up} label="Move up" .disabled=${c === 0} @click=${() => n(X(e, c, -1))}></ha-icon-button>
-            <ha-icon-button .path=${x.down} label="Move down" .disabled=${c === e.length - 1} @click=${() => n(X(e, c, 1))}></ha-icon-button>
-            <ha-icon-button .path=${x.delete} label="Remove" @click=${() => n(e.filter((k, V) => V !== c))}></ha-icon-button>
+            <ha-icon-button .path=${w.up} label="Move up" .disabled=${h === 0} @click=${() => r(ee(e, h, -1))}></ha-icon-button>
+            <ha-icon-button .path=${w.down} label="Move down" .disabled=${h === e.length - 1} @click=${() => r(ee(e, h, 1))}></ha-icon-button>
+            <ha-icon-button .path=${w.delete} label="Remove" @click=${() => r(e.filter(($, k) => k !== h))}></ha-icon-button>
           </div>
-          <div class="array-item-content ${p ? "" : "collapsed"}">${r(h, f)}</div>
+          <div class="array-item-content ${p ? "" : "collapsed"}">${n(c, v)}</div>
         </div>`;
     })}
       <ha-button
         appearance="plain"
         size="s"
         @click=${() => {
-      n([...e, a()]), this._expanded = /* @__PURE__ */ new Set([...this._expanded, `${i}-${e.length}`]);
+      r([...e, a()]), this._expanded = /* @__PURE__ */ new Set([...this._expanded, `${i}-${e.length}`]);
     }}
       >
-        <ha-svg-icon slot="start" .path=${x.plus}></ha-svg-icon>${s}
+        <ha-svg-icon slot="start" .path=${w.plus}></ha-svg-icon>${s}
       </ha-button>
     </div>`;
   }
@@ -2547,25 +2631,25 @@ let D = class extends E {
     ></ha-selector>`;
   }
   _statusEntities(t, e) {
-    return this._rows(t, e, "status", "Add Status Entity", fi, (i, s) => o`
+    return this._rows(t, e, "status", "Add Status Entity", Si, (i, s) => o`
       ${this._entity(i.entity_id, (a) => s({ entity_id: a }))}
       <ha-input label="Label" .value=${i.label ?? ""} @input=${(a) => s({ label: a.target.value })}></ha-input>
       <ha-icon-picker .hass=${this.hass} label="Icon" .value=${i.icon ?? ""} @value-changed=${(a) => s({ icon: a.detail.value || void 0 })}></ha-icon-picker>
     `);
   }
   _progressItems(t, e) {
-    return this._rows(t, e, "progress", "Add Progress Item", mi, (i, s) => o`
+    return this._rows(t, e, "progress", "Add Progress Item", Ai, (i, s) => o`
       ${this._entity(i.entity_id, (a) => s({ entity_id: a }))}
       <ha-input label="Label" .value=${i.label ?? ""} @input=${(a) => s({ label: a.target.value })}></ha-input>
       <ha-input type="number" label="Target" .value=${i.target !== void 0 ? String(i.target) : "100"} @input=${(a) => s({ target: parseFloat(a.target.value) || 100 })}></ha-input>
       <ha-icon-picker .hass=${this.hass} label="Icon" .value=${i.icon ?? ""} @value-changed=${(a) => s({ icon: a.detail.value || void 0 })}></ha-icon-picker>
-      ${this._color("Colour", Ve(i.color) ? i.color : void 0, (a) => s({ color: a }), !0)}
+      ${this._color("Colour", Ge(i.color) ? i.color : void 0, (a) => s({ color: a }), !0)}
     `);
   }
 };
-D.styles = [
-  oe,
-  M`
+j.styles = [
+  le,
+  O`
       :host {
         display: flex;
         flex-direction: column;
@@ -2702,28 +2786,28 @@ D.styles = [
       }
     `
 ];
-ie([
+se([
   m({ attribute: !1 })
-], D.prototype, "hass", 2);
-ie([
+], j.prototype, "hass", 2);
+se([
   m({ attribute: !1 })
-], D.prototype, "schema", 2);
-ie([
+], j.prototype, "schema", 2);
+se([
   m({ attribute: !1 })
-], D.prototype, "widget", 2);
-ie([
+], j.prototype, "widget", 2);
+se([
   g()
-], D.prototype, "_expanded", 2);
-D = ie([
-  H("gm-widget-options")
-], D);
-var xi = Object.defineProperty, wi = Object.getOwnPropertyDescriptor, b = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? wi(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && xi(e, i, a), a;
+], j.prototype, "_expanded", 2);
+j = se([
+  V("gm-widget-options")
+], j);
+var Pi = Object.defineProperty, Oi = Object.getOwnPropertyDescriptor, b = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? Oi(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && Pi(e, i, a), a;
 };
-const Ie = ["values", "home", "time", "history", "pictures", "custom"];
-let v = class extends E {
+const We = ["values", "home", "time", "history", "pictures", "custom"];
+let f = class extends C {
   constructor() {
     super(...arguments), this.devices = [], this.previews = {
       url: "/geekmagic_previews",
@@ -2736,21 +2820,21 @@ let v = class extends E {
       result: null,
       loading: !1,
       error: null
-    }, this._stillUrl = null, this._animationUrl = null, this._themeTiles = /* @__PURE__ */ new Map(), this._width = 1200, this._dragFrom = null, this._queue = new Ct(
-      (t) => this.api.render(t),
+    }, this._stillUrl = null, this._animationUrl = null, this._themeTiles = /* @__PURE__ */ new Map(), this._width = 1200, this._dragFrom = null, this._queue = new Ot(
+      (t) => this.api.render(t, { problems: !0 }),
       (t) => {
         const e = t.result !== this._preview.result;
-        e && (this._stillUrl = t.result ? Oe(t.result) : null), this._preview = t, e && t.result && this._autoplay.still(t.result.animatable);
+        e && (this._stillUrl = t.result ? Re(t.result) : null), this._preview = t, e && t.result && this._autoplay.still(t.result.animatable);
       }
-    ), this._animations = new ni(), this._autoplay = new oi({
+    ), this._animations = new di(), this._autoplay = new pi({
       fetch: (t) => this.api.render(t, { animate: !0 }),
       onChange: (t) => {
         var e;
-        t.result !== this._animation.result && (this._animationUrl = (e = t.result) != null && e.animated ? Oe(t.result) : null), this._animation = t;
+        t.result !== this._animation.result && (this._animationUrl = (e = t.result) != null && e.animated ? Re(t.result) : null), this._animation = t;
       },
-      key: ai,
+      key: ci,
       cache: this._animations,
-      keep: ri
+      keep: hi
     }), this._resize = new ResizeObserver((t) => {
       var e;
       this._width = ((e = t[0]) == null ? void 0 : e.contentRect.width) ?? this._width;
@@ -2766,10 +2850,10 @@ let v = class extends E {
   }
   willUpdate(t) {
     var e;
-    t.has("view") && this.view && this.view.id !== ((e = this._draft) == null ? void 0 : e.id) && (this._draft = Pe(this.view), this._saved = JSON.stringify(this._draft), this._slot = 0, this._autoplay.edit(this._draft), this._queue.now(this._draft));
+    t.has("view") && this.view && this.view.id !== ((e = this._draft) == null ? void 0 : e.id) && (this._draft = Ue(this.view), this._saved = JSON.stringify(this._draft), this._slot = 0, this._autoplay.edit(this._draft), this._queue.now(this._draft));
   }
   connectedCallback() {
-    super.connectedCallback(), this._stopMinute = Ye(() => {
+    super.connectedCallback(), this._stopMinute = it(() => {
       if (document.visibilityState !== "visible") return;
       this._queue.refresh(this._draft);
       const t = this._animation.result;
@@ -2785,7 +2869,7 @@ let v = class extends E {
   }
   // ---- edits ---------------------------------------------------------------
   get _slotCount() {
-    return ve(this.config, this._draft.layout);
+    return ye(this.config, this._draft.layout);
   }
   _edit(t, { render: e = !0 } = {}) {
     this._draft = t, e && (this._autoplay.edit(t), this._queue.request(t)), this._tab === "view" && this._scheduleThemeTiles();
@@ -2795,11 +2879,11 @@ let v = class extends E {
   }
   _pickType(t) {
     const e = t === "clock" ? { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } : {};
-    this._edit(Tt(this._draft, this._slot, t, e)), this._changingType = !1;
+    this._edit(Lt(this._draft, this._slot, t, e)), this._changingType = !1;
   }
   _setLayout(t) {
     const e = { ...this._draft, layout: t };
-    this._edit(e), this._slot = Math.min(this._slot, ve(this.config, t) - 1);
+    this._edit(e), this._slot = Math.min(this._slot, ye(this.config, t) - 1);
   }
   // ---- animation ---------------------------------------------------------------
   // ---- save / leave ----------------------------------------------------------
@@ -2813,9 +2897,9 @@ let v = class extends E {
     const t = this._draft;
     this._saving = !0;
     try {
-      await this.api.updateView(t), this._saved = JSON.stringify(t), this._notify(`Saved "${t.name}"`), this.dispatchEvent(new CustomEvent("saved", { detail: Pe(t) }));
+      await this.api.updateView(t), this._saved = JSON.stringify(t), this._notify(`Saved "${t.name}"`), this.dispatchEvent(new CustomEvent("saved", { detail: Ue(t) }));
     } catch (e) {
-      this._notify(`Couldn't save "${t.name}": ${S(e)}`);
+      this._notify(`Couldn't save "${t.name}": ${E(e)}`);
     } finally {
       this._saving = !1;
     }
@@ -2830,12 +2914,12 @@ let v = class extends E {
   /** Render the draft in every theme (lazily, two at a time). */
   async _renderThemeTiles() {
     const t = ++this._themeGeneration, e = this._draft, i = (a) => `${a}|${e.layout}|${JSON.stringify(e.widgets)}`, s = Object.keys(this.config.themes).filter((a) => !this._themeTiles.has(i(a)));
-    await ge(s, 2, async (a) => {
+    await ve(s, 2, async (a) => {
       if (t === this._themeGeneration)
         try {
-          const r = await this.api.render({ ...e, theme: a });
+          const n = await this.api.render({ ...e, theme: a });
           if (t !== this._themeGeneration) return;
-          this._themeTiles = new Map(this._themeTiles).set(i(a), me(r.image));
+          this._themeTiles = new Map(this._themeTiles).set(i(a), _e(n.image));
         } catch {
         }
     });
@@ -2850,7 +2934,7 @@ let v = class extends E {
     const t = this._width < 900;
     return o`
       <div class="toolbar editor-header">
-        <ha-icon-button .path=${x.back} label="Back" @click=${() => this.requestLeave()}></ha-icon-button>
+        <ha-icon-button .path=${w.back} label="Back" @click=${() => this.requestLeave()}></ha-icon-button>
         <input
           class="title-input"
           aria-label="View name"
@@ -2892,11 +2976,38 @@ let v = class extends E {
   _rects() {
     var i, s;
     const t = this._slotCount, e = (i = this._preview.result) == null ? void 0 : i.slots;
-    return e && e.length === t ? e.map(([a, r, n, l]) => [a / 240, r / 240, (n - a) / 240, (l - r) / 240]) : (((s = this.config.layout_types[this._draft.layout]) == null ? void 0 : s.rects) ?? []).slice(0, t);
+    return e && e.length === t ? e.map(([a, n, r, l]) => [a / 240, n / 240, (r - a) / 240, (l - n) / 240]) : (((s = this.config.layout_types[this._draft.layout]) == null ? void 0 : s.rects) ?? []).slice(0, t);
   }
   _slotName(t) {
-    const e = q(this._draft, t), i = e != null && e.type ? this.config.widget_types[e.type] : void 0, s = i ? [i.name, e == null ? void 0 : e.label].filter(Boolean).join(", ") : "Empty";
+    const e = R(this._draft, t), i = e != null && e.type ? this.config.widget_types[e.type] : void 0, s = i ? [i.name, e == null ? void 0 : e.label].filter(Boolean).join(", ") : "Empty";
     return `Slot ${t + 1}: ${s}`;
+  }
+  /** What the last still found wrong with each cell, phrased for the editor. */
+  _cellProblems() {
+    var t;
+    return fi((t = this._preview.result) == null ? void 0 : t.problems, (e) => {
+      var s;
+      const i = (s = R(this._draft, e)) == null ? void 0 : s.type;
+      return {
+        schema: i ? this.config.widget_types[i] : void 0,
+        entityName: (a) => {
+          var r;
+          const n = (r = this.hass.states[a]) == null ? void 0 : r.attributes.friendly_name;
+          return typeof n == "string" && n ? n : void 0;
+        }
+      };
+    });
+  }
+  /** The selected cell's problems, one alert per severity. */
+  _renderProblems(t) {
+    return t != null && t.length ? ["warning", "info"].map((e) => {
+      const i = t.filter((s) => s.severity === e);
+      return i.length ? o`<ha-alert class="cell-problems" alert-type=${e}>
+        ${i.length === 1 ? i[0].text : o`<ul>
+              ${i.map((s) => o`<li>${s.text}</li>`)}
+            </ul>`}
+      </ha-alert>` : d;
+    }) : d;
   }
   _overlayKeys(t) {
     const e = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[t.key];
@@ -2917,9 +3028,9 @@ let v = class extends E {
     const { result: t, loading: e } = this._animation;
     return o`
       ${t != null && t.animated ? o`<span class="anim-badge" aria-hidden="true"
-            ><ha-svg-icon .path=${x.play}></ha-svg-icon>Animated</span
+            ><ha-svg-icon .path=${w.play}></ha-svg-icon>Animated</span
           >` : d}
-      <span class="sr-only" aria-live="polite">${si(e, !!(t != null && t.animated))}</span>
+      <span class="sr-only" aria-live="polite">${li(e, !!(t != null && t.animated))}</span>
     `;
   }
   /** What the display does with the animation, only when it matters. */
@@ -2927,14 +3038,14 @@ let v = class extends E {
     var a;
     const { result: t, loading: e, error: i } = this._animation;
     if (!((a = this._preview.result) != null && a.animatable)) return d;
-    const s = ii(this.devices, this._draft.id, this.hass.states);
+    const s = oi(this.devices, this._draft.id, this.hass.states);
     return o`
       ${i && !e ? o`<ha-alert alert-type="error" title="Animation failed">
             ${i}
             <ha-button slot="action" appearance="plain" size="s" @click=${() => this._autoplay.refresh()}>Retry</ha-button>
           </ha-alert>` : d}
       ${t && t.animatable && !t.animated ? o`<ha-alert alert-type="warning">
-            ${t.too_large && t.gif_bytes !== null ? `The animation is ${Ne(t.gif_bytes)}, over the display's ${Ne(t.max_bytes)} upload limit, so the display shows this still frame instead. A shorter loop or less movement makes it smaller.` : "The animation couldn't be rendered, so the display shows this still frame instead."}
+            ${t.too_large && t.gif_bytes !== null ? `The animation is ${He(t.gif_bytes)}, over the display's ${He(t.max_bytes)} upload limit, so the display shows this still frame instead. A shorter loop or less movement makes it smaller.` : "The animation couldn't be rendered, so the display shows this still frame instead."}
             ${t.too_large ? d : o`<ha-button slot="action" appearance="plain" size="s" @click=${() => this._autoplay.refresh()}>Retry</ha-button>`}
           </ha-alert>` : d}
       ${s.length ? o`<ha-alert alert-type="info">
@@ -2944,7 +3055,7 @@ let v = class extends E {
     `;
   }
   _renderStage(t) {
-    const e = this._screenSize(t), i = Ot(this._draft, this._slotCount), s = this._animationUrl || this._stillUrl, a = this._draft.widgets.every((r) => !r.type);
+    const e = this._screenSize(t), i = Ut(this._draft, this._slotCount), s = this._animationUrl || this._stillUrl, a = this._draft.widgets.every((r) => !r.type), n = this._cellProblems();
     return o`
       <div class="stage-inner">
         <gm-screen
@@ -2955,28 +3066,35 @@ let v = class extends E {
           ?busy=${this._preview.loading || this._animation.loading}
         >
           <div class="overlay" role="listbox" aria-label="Slots" @keydown=${this._overlayKeys}>
-            ${this._rects().map(([r, n, l, h], c) => {
-      const u = q(this._draft, c), p = c === this._slot;
+            ${this._rects().map(([r, l, c, h], u) => {
+      const p = R(this._draft, u), v = u === this._slot, y = n.get(u) ?? [], $ = vi(y);
       return o`<button
-                class="slot-hit ${p ? "selected" : ""} ${u != null && u.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== c ? "drop" : ""}"
-                style="left:${r * 100}%;top:${n * 100}%;width:${l * 100}%;height:${h * 100}%"
+                class="slot-hit ${v ? "selected" : ""} ${p != null && p.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== u ? "drop" : ""}"
+                style="left:${r * 100}%;top:${l * 100}%;width:${c * 100}%;height:${h * 100}%"
                 role="option"
-                aria-selected=${p ? "true" : "false"}
-                aria-label=${this._slotName(c)}
-                tabindex=${p ? 0 : -1}
-                draggable=${u != null && u.type ? "true" : "false"}
-                @click=${() => this._select(c)}
-                @dragstart=${(f) => {
-        var y;
-        this._dragFrom = c, (y = f.dataTransfer) == null || y.setData("text/plain", String(c));
+                aria-selected=${v ? "true" : "false"}
+                aria-label=${$ ? `${this._slotName(u)}, ${M(y.length, "problem")}` : this._slotName(u)}
+                title=${$ ? y.map((k) => k.text).join(`
+`) : d}
+                tabindex=${v ? 0 : -1}
+                draggable=${p != null && p.type ? "true" : "false"}
+                @click=${() => this._select(u)}
+                @dragstart=${(k) => {
+        var Ae;
+        this._dragFrom = u, (Ae = k.dataTransfer) == null || Ae.setData("text/plain", String(u));
       }}
                 @dragend=${() => this._dragFrom = null}
-                @dragover=${(f) => f.preventDefault()}
-                @drop=${(f) => {
-        f.preventDefault(), this._dragFrom !== null && this._dragFrom !== c && (this._edit(Le(this._draft, this._dragFrom, c)), this._slot = c), this._dragFrom = null;
+                @dragover=${(k) => k.preventDefault()}
+                @drop=${(k) => {
+        k.preventDefault(), this._dragFrom !== null && this._dragFrom !== u && (this._edit(De(this._draft, this._dragFrom, u)), this._slot = u), this._dragFrom = null;
       }}
               >
-                ${u != null && u.type ? d : o`<ha-svg-icon .path=${x.plus}></ha-svg-icon>`}
+                ${p != null && p.type ? d : o`<ha-svg-icon .path=${w.plus}></ha-svg-icon>`}
+                ${$ ? o`<span class="slot-problem ${$}" aria-hidden="true"
+                      ><ha-icon
+                        .icon=${$ === "warning" ? "mdi:exclamation-thick" : "mdi:information-variant"}
+                      ></ha-icon
+                    ></span>` : d}
               </button>`;
     })}
           </div>
@@ -2997,13 +3115,13 @@ let v = class extends E {
               <ha-button slot="action" appearance="plain" size="s" @click=${() => this._queue.now(this._draft)}>Retry</ha-button>
             </ha-alert>` : d}
         ${i.length ? o`<ha-alert alert-type="warning">
-              ${N(i.length, "widget")} ${i.length === 1 ? "doesn't" : "don't"} fit
+              ${M(i.length, "widget")} ${i.length === 1 ? "doesn't" : "don't"} fit
               this layout and ${i.length === 1 ? "is" : "are"} hidden.
               <ha-button
                 slot="action"
                 appearance="plain"
                 size="s"
-                @click=${() => this._edit(Pt(this._draft, this._slotCount))}
+                @click=${() => this._edit(Dt(this._draft, this._slotCount))}
                 >Remove hidden widgets</ha-button
               >
             </ha-alert>` : d}
@@ -3033,22 +3151,26 @@ let v = class extends E {
     `;
   }
   _renderWidgetTab() {
-    const t = q(this._draft, this._slot), e = t != null && t.type ? this.config.widget_types[t.type] : void 0;
-    return !(t != null && t.type) || !e || this._changingType ? this._renderPicker(t == null ? void 0 : t.type) : this._renderWidget(t, e);
+    const t = R(this._draft, this._slot), e = t != null && t.type ? this.config.widget_types[t.type] : void 0;
+    if (!(t != null && t.type) || !e || this._changingType) {
+      const i = this._changingType ? void 0 : this._cellProblems().get(this._slot);
+      return o`${this._renderProblems(i)}${this._renderPicker(t == null ? void 0 : t.type)}`;
+    }
+    return this._renderWidget(t, e);
   }
   _badge(t, e = 40) {
-    const i = Re[(t == null ? void 0 : t.category) ?? "custom"] ?? Re.custom;
+    const i = je[(t == null ? void 0 : t.category) ?? "custom"] ?? je.custom;
     return o`<span class="icon-badge" style="--size:${e}px;--badge-color:${i}"
       ><ha-icon .icon=${(t == null ? void 0 : t.icon) ?? "mdi:widgets"}></ha-icon
     ></span>`;
   }
   _renderPicker(t) {
-    const e = Object.entries(this.config.widget_types), i = Ie.map((c) => ({
-      category: c,
-      items: e.filter(([, u]) => (u.category ?? "custom") === c)
-    })).filter((c) => c.items.length), s = e.filter(([, c]) => c.category && !Ie.includes(c.category));
+    const e = Object.entries(this.config.widget_types), i = We.map((h) => ({
+      category: h,
+      items: e.filter(([, u]) => (u.category ?? "custom") === h)
+    })).filter((h) => h.items.length), s = e.filter(([, h]) => h.category && !We.includes(h.category));
     s.length && i.push({ category: "custom", items: s });
-    const [, , a, r] = this._rects()[this._slot] ?? [0, 0, 1, 1], [n, l] = [a * 240, r * 240], h = pi(st(n, l));
+    const [, , a, n] = this._rects()[this._slot] ?? [0, 0, 1, 1], [r, l] = [a * 240, n * 240], c = xi(lt(r, l));
     return o`
       <div class="picker-head">
         <div>
@@ -3058,16 +3180,16 @@ let v = class extends E {
         ${t ? o`<ha-button appearance="plain" @click=${() => this._changingType = !1}>Cancel</ha-button>` : d}
       </div>
       ${i.map(
-      (c) => o`<div class="group">
-          <div class="group-title">${jt[c.category] ?? "Other"}</div>
+      (h) => o`<div class="group">
+          <div class="group-title">${Ft[h.category] ?? "Other"}</div>
           <div class="tiles">
-            ${c.items.map(
+            ${h.items.map(
         ([u, p]) => o`<button
                 class="reset tile focus-ring ${u === t ? "current" : ""}"
                 aria-label=${p.name}
                 @click=${() => this._pickType(u)}
               >
-                ${this._renderTilePreview(u, p, n, l, h)}
+                ${this._renderTilePreview(u, p, r, l, c)}
                 <span class="tile-text">
                   <span class="tile-name">${p.name}</span>
                   <span class="tile-desc">${p.description ?? ""}</span>
@@ -3080,14 +3202,14 @@ let v = class extends E {
     `;
   }
   _renderTilePreview(t, e, i, s, a) {
-    const r = di(this.previews.url, this.previews.version, t, i, s), n = r && !this._brokenPreviews.has(r);
+    const n = $i(this.previews.url, this.previews.version, t, i, s), r = n && !this._brokenPreviews.has(n);
     return o`<span class="tile-preview">
-      ${n ? o`<img
-            src=${r}
+      ${r ? o`<img
+            src=${n}
             alt=""
             loading="lazy"
             style=${a ? `aspect-ratio:${a[0]}/${a[1]}` : ""}
-            @error=${() => this._brokenPreviews = new Set(this._brokenPreviews).add(r)}
+            @error=${() => this._brokenPreviews = new Set(this._brokenPreviews).add(n)}
           />` : this._badge(e, 40)}
     </span>`;
   }
@@ -3097,13 +3219,13 @@ let v = class extends E {
       <span class="caption">Position</span>
       <div class="minimap" role="group" aria-label="Move to slot">
         ${t.map(
-      ([e, i, s, a], r) => o`<button
-            class="reset mini ${r === this._slot ? "here" : ""}"
+      ([e, i, s, a], n) => o`<button
+            class="reset mini ${n === this._slot ? "here" : ""}"
             style="left:${e * 100}%;top:${i * 100}%;width:${s * 100}%;height:${a * 100}%"
-            aria-label=${r === this._slot ? `Slot ${r + 1} (here)` : `Move to slot ${r + 1}`}
-            title=${r === this._slot ? "Here" : `Move to slot ${r + 1} (swaps)`}
+            aria-label=${n === this._slot ? `Slot ${n + 1} (here)` : `Move to slot ${n + 1}`}
+            title=${n === this._slot ? "Here" : `Move to slot ${n + 1} (swaps)`}
             @click=${() => {
-        r !== this._slot && (this._edit(Le(this._draft, this._slot, r)), this._slot = r);
+        n !== this._slot && (this._edit(De(this._draft, this._slot, n)), this._slot = n);
       }}
           ></button>`
     )}
@@ -3123,9 +3245,10 @@ let v = class extends E {
         <ha-button appearance="plain" size="s" @click=${() => this._changingType = !0}>Change</ha-button>
         <gm-menu
           .items=${[{ key: "clear", label: "Clear slot", icon: "mdi:close-circle-outline", danger: !0 }]}
-          @action=${() => this._edit(Mt(this._draft, i))}
+          @action=${() => this._edit(Rt(this._draft, i))}
         ></gm-menu>
       </div>
+      ${this._renderProblems(this._cellProblems().get(i))}
       ${this._renderMiniMap()}
       ${e.needs_entity ? o`<ha-selector
             class="entity-field"
@@ -3134,20 +3257,20 @@ let v = class extends E {
             .value=${t.entity_id ?? ""}
             .label=${"Entity"}
             .required=${!0}
-            @value-changed=${(a) => this._edit(fe(this._draft, i, { entity_id: a.detail.value || void 0 }))}
+            @value-changed=${(a) => this._edit(be(this._draft, i, { entity_id: a.detail.value || void 0 }))}
           ></ha-selector>` : d}
       ${e.uses_label === !1 ? d : o`<ha-input
             class="label-input"
             label="Label"
             hint="Optional. Supports templates."
             .value=${t.label ?? ""}
-            @input=${(a) => this._edit(fe(this._draft, i, { label: a.target.value }))}
+            @input=${(a) => this._edit(be(this._draft, i, { label: a.target.value }))}
           ></ha-input>`}
       ${(s = e.options) != null && s.length ? o`<gm-widget-options
             .hass=${this.hass}
             .schema=${e}
             .widget=${t}
-            @option-change=${(a) => this._edit(zt(this._draft, i, a.detail.key, a.detail.value))}
+            @option-change=${(a) => this._edit(Nt(this._draft, i, a.detail.key, a.detail.value))}
           ></gm-widget-options>` : d}
     `;
   }
@@ -3163,16 +3286,16 @@ let v = class extends E {
               role="radio"
               aria-checked=${this._draft.layout === e ? "true" : "false"}
               aria-label=${i.name}
-              title="${i.name} · ${N(i.slots, "slot")}"
+              title="${i.name} · ${M(i.slots, "slot")}"
               @click=${() => this._setLayout(e)}
             >
               <svg viewBox="0 0 1 1" aria-hidden="true">
                 ${i.rects.map(
-        ([s, a, r, n]) => mt`<rect x=${s + 0.01} y=${a + 0.01} width=${Math.max(r - 0.02, 0.01)} height=${Math.max(n - 0.02, 0.01)} rx="0.04"></rect>`
+        ([s, a, n, r]) => yt`<rect x=${s + 0.01} y=${a + 0.01} width=${Math.max(n - 0.02, 0.01)} height=${Math.max(r - 0.02, 0.01)} rx="0.04"></rect>`
       )}
               </svg>
               <span class="tile-name">${i.name}</span>
-              <span class="tile-desc">${N(i.slots, "slot")}</span>
+              <span class="tile-desc">${M(i.slots, "slot")}</span>
             </button>`
     )}
         </div>
@@ -3198,9 +3321,9 @@ let v = class extends E {
     `;
   }
 };
-v.styles = [
-  oe,
-  M`
+f.styles = [
+  le,
+  O`
       :host {
         display: flex;
         flex-direction: column;
@@ -3374,6 +3497,36 @@ v.styles = [
       .slot-hit:focus-visible {
         outline: 2px solid #fff;
         outline-offset: -6px;
+      }
+      /* A cell with a problem: a badge in its corner, over the picture. */
+      .slot-problem {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
+        pointer-events: none;
+        --mdc-icon-size: 14px;
+      }
+      .slot-problem.warning {
+        background: var(--warning-color, #ffa600);
+        color: rgba(0, 0, 0, 0.87);
+      }
+      .slot-problem.info {
+        background: var(--info-color, #039be5);
+        color: #fff;
+      }
+      .cell-problems ul {
+        margin: 0;
+        padding-inline-start: 18px;
+      }
+      .cell-problems li + li {
+        margin-top: 4px;
       }
       .screen-empty {
         display: flex;
@@ -3600,73 +3753,73 @@ v.styles = [
 ];
 b([
   m({ attribute: !1 })
-], v.prototype, "hass", 2);
+], f.prototype, "hass", 2);
 b([
   m({ attribute: !1 })
-], v.prototype, "config", 2);
+], f.prototype, "config", 2);
 b([
   m({ attribute: !1 })
-], v.prototype, "api", 2);
+], f.prototype, "api", 2);
 b([
   m({ attribute: !1 })
-], v.prototype, "view", 2);
+], f.prototype, "view", 2);
 b([
   m({ attribute: !1 })
-], v.prototype, "devices", 2);
+], f.prototype, "devices", 2);
 b([
   m({ attribute: !1 })
-], v.prototype, "previews", 2);
+], f.prototype, "previews", 2);
 b([
   g()
-], v.prototype, "_draft", 2);
+], f.prototype, "_draft", 2);
 b([
   g()
-], v.prototype, "_saved", 2);
+], f.prototype, "_saved", 2);
 b([
   g()
-], v.prototype, "_slot", 2);
+], f.prototype, "_slot", 2);
 b([
   g()
-], v.prototype, "_tab", 2);
+], f.prototype, "_tab", 2);
 b([
   g()
-], v.prototype, "_changingType", 2);
+], f.prototype, "_changingType", 2);
 b([
   g()
-], v.prototype, "_brokenPreviews", 2);
+], f.prototype, "_brokenPreviews", 2);
 b([
   g()
-], v.prototype, "_saving", 2);
+], f.prototype, "_saving", 2);
 b([
   g()
-], v.prototype, "_discardOpen", 2);
+], f.prototype, "_discardOpen", 2);
 b([
   g()
-], v.prototype, "_preview", 2);
+], f.prototype, "_preview", 2);
 b([
   g()
-], v.prototype, "_animation", 2);
+], f.prototype, "_animation", 2);
 b([
   g()
-], v.prototype, "_themeTiles", 2);
+], f.prototype, "_themeTiles", 2);
 b([
   g()
-], v.prototype, "_width", 2);
+], f.prototype, "_width", 2);
 b([
   g()
-], v.prototype, "_dragFrom", 2);
-v = b([
-  H("gm-view-editor")
-], v);
-var ki = Object.defineProperty, Ai = Object.getOwnPropertyDescriptor, $ = (t, e, i, s) => {
-  for (var a = s > 1 ? void 0 : s ? Ai(e, i) : e, r = t.length - 1, n; r >= 0; r--)
-    (n = t[r]) && (a = (s ? n(e, i, a) : n(a)) || a);
-  return s && a && ki(e, i, a), a;
+], f.prototype, "_dragFrom", 2);
+f = b([
+  V("gm-view-editor")
+], f);
+var Li = Object.defineProperty, Ni = Object.getOwnPropertyDescriptor, x = (t, e, i, s) => {
+  for (var a = s > 1 ? void 0 : s ? Ni(e, i) : e, n = t.length - 1, r; n >= 0; n--)
+    (r = t[n]) && (a = (s ? r(e, i, a) : r(a)) || a);
+  return s && a && Li(e, i, a), a;
 };
-const ue = (t) => JSON.stringify([t.layout, t.theme, t.widgets]), Si = 3e4;
-let _ = class extends E {
+const fe = (t) => JSON.stringify([t.layout, t.theme, t.widgets]), Ri = 3e4;
+let _ = class extends C {
   constructor() {
-    super(...arguments), this.narrow = !1, this._config = null, this._views = [], this._devices = [], this._loadError = null, this._editing = null, this._thumbs = /* @__PURE__ */ new Map(), this._failedThumbs = /* @__PURE__ */ new Set(), this._createOpen = !1, this._newName = "", this._creating = !1, this._createError = null, this._deleting = null, this._width = 1200, this._api = new Et(() => this.hass), this._thumbKeys = /* @__PURE__ */ new Map(), this._watched = /* @__PURE__ */ new Map(), this._thumbsRefreshing = !1, this._resize = new ResizeObserver((t) => {
+    super(...arguments), this.narrow = !1, this._config = null, this._views = [], this._devices = [], this._loadError = null, this._editing = null, this._thumbs = /* @__PURE__ */ new Map(), this._failedThumbs = /* @__PURE__ */ new Set(), this._createOpen = !1, this._newName = "", this._creating = !1, this._createError = null, this._deleting = null, this._width = 1200, this._api = new Pt(() => this.hass), this._thumbKeys = /* @__PURE__ */ new Map(), this._watched = /* @__PURE__ */ new Map(), this._thumbsRefreshing = !1, this._resize = new ResizeObserver((t) => {
       var e;
       this._width = ((e = t[0]) == null ? void 0 : e.contentRect.width) ?? this._width;
     }), this._warnBeforeUnload = (t) => {
@@ -3678,7 +3831,7 @@ let _ = class extends E {
   }
   // ---- lifecycle -----------------------------------------------------------------
   connectedCallback() {
-    super.connectedCallback(), window.addEventListener("beforeunload", this._warnBeforeUnload), document.addEventListener("visibilitychange", this._onVisible), this._resize.observe(this), this._stopMinute = Ye(() => this._refreshThumbs());
+    super.connectedCallback(), window.addEventListener("beforeunload", this._warnBeforeUnload), document.addEventListener("visibilitychange", this._onVisible), this._resize.observe(this), this._stopMinute = it(() => this._refreshThumbs());
   }
   disconnectedCallback() {
     var t;
@@ -3692,10 +3845,10 @@ let _ = class extends E {
     if (t.has("hass") && this.hass) {
       let s = !1;
       for (const a of this._devices)
-        for (const r of [(e = a.entities) == null ? void 0 : e.preview, (i = a.entities) == null ? void 0 : i.display]) {
-          if (!r) continue;
-          const n = this.hass.states[r];
-          this._watched.has(r) && this._watched.get(r) !== n && (s = !0), this._watched.set(r, n);
+        for (const n of [(e = a.entities) == null ? void 0 : e.preview, (i = a.entities) == null ? void 0 : i.display]) {
+          if (!n) continue;
+          const r = this.hass.states[n];
+          this._watched.has(n) && this._watched.get(n) !== r && (s = !0), this._watched.set(n, r);
         }
       s && this._refreshDevices();
     }
@@ -3705,10 +3858,10 @@ let _ = class extends E {
   }
   /** Re-check devices/list periodically, only while a display isn't loaded. */
   _syncRecheck() {
-    const t = this.isConnected && It(this._devices);
+    const t = this.isConnected && Wt(this._devices);
     t && !this._recheck ? this._recheck = setInterval(() => {
       document.visibilityState === "visible" && this._refreshDevices();
-    }, Si) : !t && this._recheck && (clearInterval(this._recheck), this._recheck = void 0);
+    }, Ri) : !t && this._recheck && (clearInterval(this._recheck), this._recheck = void 0);
   }
   get _editor() {
     var t;
@@ -3729,7 +3882,7 @@ let _ = class extends E {
       ]);
       this._config = t, this._views = e, this._devices = i, this._loadError = null, this._renderThumbs();
     } catch (t) {
-      this._loadError = S(t);
+      this._loadError = E(t);
     }
   }
   _refreshDevices() {
@@ -3742,12 +3895,12 @@ let _ = class extends E {
   }
   /** Render thumbnails for views that are new or changed (3 at a time). */
   async _renderThumbs() {
-    const t = this._views.filter((e) => this._thumbKeys.get(e.id) !== ue(e));
-    for (const e of t) this._thumbKeys.set(e.id, ue(e));
-    await ge(t, 3, async (e) => {
+    const t = this._views.filter((e) => this._thumbKeys.get(e.id) !== fe(e));
+    for (const e of t) this._thumbKeys.set(e.id, fe(e));
+    await ve(t, 3, async (e) => {
       try {
         const i = await this._api.render(e);
-        if (this._thumbs = new Map(this._thumbs).set(e.id, me(i.image)), this._failedThumbs.has(e.id)) {
+        if (this._thumbs = new Map(this._thumbs).set(e.id, _e(i.image)), this._failedThumbs.has(e.id)) {
           const s = new Set(this._failedThumbs);
           s.delete(e.id), this._failedThumbs = s;
         }
@@ -3761,18 +3914,18 @@ let _ = class extends E {
    * one arrives). Only while the list is on screen and the tab visible.
    */
   _refreshThumbs() {
-    document.visibilityState !== "visible" || this._editing || this._thumbsRefreshing || (this._thumbsRefreshing = !0, ge([...this._views], 3, async (t) => {
-      const e = ue(t);
+    document.visibilityState !== "visible" || this._editing || this._thumbsRefreshing || (this._thumbsRefreshing = !0, ve([...this._views], 3, async (t) => {
+      const e = fe(t);
       try {
         const i = await this._api.render(t);
-        this._thumbKeys.get(t.id) === e && (this._thumbs = new Map(this._thumbs).set(t.id, me(i.image)));
+        this._thumbKeys.get(t.id) === e && (this._thumbs = new Map(this._thumbs).set(t.id, _e(i.image)));
       } catch {
       }
     }).finally(() => this._thumbsRefreshing = !1));
   }
   // ---- view actions -------------------------------------------------------------------
   _openCreate() {
-    this._newName = Ht(this._views), this._createError = null, this._createOpen = !0, this.updateComplete.then(
+    this._newName = Bt(this._views), this._createError = null, this._createOpen = !0, this.updateComplete.then(
       () => {
         var t;
         return (t = this.renderRoot.querySelector(".create-view-name")) == null ? void 0 : t.focus();
@@ -3787,7 +3940,7 @@ let _ = class extends E {
         const e = await this._api.createView(t);
         this._views = [...this._views, e], this._createOpen = !1, this._editing = e;
       } catch (e) {
-        this._createError = `Couldn't create the view: ${S(e)}`;
+        this._createError = `Couldn't create the view: ${E(e)}`;
       } finally {
         this._creating = !1;
       }
@@ -3798,7 +3951,7 @@ let _ = class extends E {
       const e = await this._api.duplicateView(t.id);
       this._views = [...this._views, e], this._renderThumbs();
     } catch (e) {
-      this._notify(`Couldn't duplicate "${t.name}": ${S(e)}`);
+      this._notify(`Couldn't duplicate "${t.name}": ${E(e)}`);
     }
   }
   async _delete(t) {
@@ -3806,7 +3959,7 @@ let _ = class extends E {
     try {
       await this._api.deleteView(t.id), this._views = this._views.filter((e) => e.id !== t.id), this._notify(`Deleted "${t.name}"`), this._refreshDevices();
     } catch (e) {
-      this._notify(`Couldn't delete "${t.name}": ${S(e)}`);
+      this._notify(`Couldn't delete "${t.name}": ${E(e)}`);
     }
   }
   _onSaved(t) {
@@ -3837,7 +3990,7 @@ let _ = class extends E {
       </div>
       <div class="content">${this._renderMain()}</div>
       ${this._config ? o`<ha-button class="fab" variant="brand" appearance="accent" size="l" @click=${this._openCreate}>
-            <ha-svg-icon slot="start" .path=${x.plus}></ha-svg-icon>Add view
+            <ha-svg-icon slot="start" .path=${w.plus}></ha-svg-icon>Add view
           </ha-button>` : d}
       ${this._renderCreateDialog()} ${this._renderDeleteDialog()}
     `;
@@ -3901,9 +4054,9 @@ let _ = class extends E {
       <div class="view-info">
         <div class="grow">
           <h3 class="ellipsis">${t.name}</h3>
-          <div class="meta ellipsis">${Nt(this._config, t)}</div>
+          <div class="meta ellipsis">${jt(this._config, t)}</div>
           <div class="meta ellipsis on ${i.length ? "assigned" : ""}">
-            ${i.length ? o`<ha-icon icon="mdi:monitor"></ha-icon>${i.length === 1 ? i[0].name : N(i.length, "display")}` : "Not on any display"}
+            ${i.length ? o`<ha-icon icon="mdi:monitor"></ha-icon>${i.length === 1 ? i[0].name : M(i.length, "display")}` : "Not on any display"}
           </div>
         </div>
         <gm-menu
@@ -3961,8 +4114,8 @@ let _ = class extends E {
   }
 };
 _.styles = [
-  oe,
-  M`
+  le,
+  O`
       :host {
         display: flex;
         flex-direction: column;
@@ -4128,59 +4281,59 @@ _.styles = [
       }
     `
 ];
-$([
+x([
   m({ attribute: !1 })
 ], _.prototype, "hass", 2);
-$([
+x([
   m({ type: Boolean })
 ], _.prototype, "narrow", 2);
-$([
+x([
   m({ attribute: !1 })
 ], _.prototype, "route", 2);
-$([
+x([
   m({ attribute: !1 })
 ], _.prototype, "panel", 2);
-$([
+x([
   g()
 ], _.prototype, "_config", 2);
-$([
+x([
   g()
 ], _.prototype, "_views", 2);
-$([
+x([
   g()
 ], _.prototype, "_devices", 2);
-$([
+x([
   g()
 ], _.prototype, "_loadError", 2);
-$([
+x([
   g()
 ], _.prototype, "_editing", 2);
-$([
+x([
   g()
 ], _.prototype, "_thumbs", 2);
-$([
+x([
   g()
 ], _.prototype, "_failedThumbs", 2);
-$([
+x([
   g()
 ], _.prototype, "_createOpen", 2);
-$([
+x([
   g()
 ], _.prototype, "_newName", 2);
-$([
+x([
   g()
 ], _.prototype, "_creating", 2);
-$([
+x([
   g()
 ], _.prototype, "_createError", 2);
-$([
+x([
   g()
 ], _.prototype, "_deleting", 2);
-$([
+x([
   g()
 ], _.prototype, "_width", 2);
-_ = $([
-  H("geekmagic-panel")
+_ = x([
+  V("geekmagic-panel")
 ], _);
 export {
   _ as GeekMagicPanel

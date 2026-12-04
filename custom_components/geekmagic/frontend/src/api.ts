@@ -83,12 +83,17 @@ export class GeekMagicApi {
     return this.send({ type: "geekmagic/devices/show_view", entry_id: entryId, view_id: viewId });
   }
 
-  /** The view as the device shows it; ``animate`` plays an animated view (a GIF). */
-  render(view: ViewDraft, { animate = false } = {}): Promise<PreviewResponse> {
+  /**
+   * The view as the device shows it; ``animate`` plays an animated view (a
+   * GIF). ``problems`` also says what is wrong with each cell: for the
+   * editor's preview only, as the checks lay HTML cells out again.
+   */
+  render(view: ViewDraft, { animate = false, problems = false } = {}): Promise<PreviewResponse> {
     return this.send({
       type: "geekmagic/preview/render",
       view_config: { layout: view.layout, theme: view.theme, widgets: view.widgets },
       ...(animate ? { animate: true } : {}),
+      ...(problems ? { problems: true } : {}),
     });
   }
 

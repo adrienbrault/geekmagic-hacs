@@ -10,6 +10,10 @@
  * A view with animated widgets plays on its own: the still shows first,
  * then the GIF an unrotated device is sent, once the draft has settled
  * (``Autoplay``; a recently rendered draft plays from a small cache).
+ *
+ * Each still comes with what is wrong with each cell, as the AI tools
+ * report it (``preview-problems``): a marker on the cell, the list in its
+ * Slot tab, and the list as the cell's tooltip.
  */
 import { LitElement, css, html, nothing, svg, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -33,6 +37,7 @@ import {
   renderKey,
 } from "../animation-preview";
 import { PreviewQueue, errorMessage, type PreviewState } from "../preview-queue";
+import { cellProblems, cellSeverity, type CellProblem } from "../preview-problems";
 import {
   clearSlot,
   cloneView,
@@ -99,8 +104,10 @@ export class GmViewEditor extends LitElement {
   @state() private _width = 1200;
   @state() private _dragFrom: number | null = null;
 
+  // The editor's still is the one render that asks what is wrong with each
+  // cell: thumbnails, theme tiles and animations skip the checks.
   private _queue = new PreviewQueue<ViewDraft, PreviewResponse>(
-    (draft) => this.api.render(draft),
+    (draft) => this.api.render(draft, { problems: true }),
     (s) => {
       const fresh = s.result !== this._preview.result;
       if (fresh) this._stillUrl = s.result ? imageUrl(s.result) : null;
@@ -346,6 +353,36 @@ export class GmViewEditor extends LitElement {
     return `Slot ${slot + 1}: ${what}`;
   }
 
+  /** What the last still found wrong with each cell, phrased for the editor. */
+  private _cellProblems(): Map<number, CellProblem[]> {
+    return cellProblems(this._preview.result?.problems, (slot) => {
+      const type = widgetAt(this._draft, slot)?.type;
+      return {
+        schema: type ? this.config.widget_types[type] : undefined,
+        entityName: (id) => {
+          const name = this.hass.states[id]?.attributes.friendly_name;
+          return typeof name === "string" && name ? name : undefined;
+        },
+      };
+    });
+  }
+
+  /** The selected cell's problems, one alert per severity. */
+  private _renderProblems(problems: CellProblem[] | undefined) {
+    if (!problems?.length) return nothing;
+    return (["warning", "info"] as const).map((severity) => {
+      const items = problems.filter((p) => p.severity === severity);
+      if (!items.length) return nothing;
+      return html`<ha-alert class="cell-problems" alert-type=${severity}>
+        ${items.length === 1
+          ? items[0].text
+          : html`<ul>
+              ${items.map((p) => html`<li>${p.text}</li>`)}
+            </ul>`}
+      </ha-alert>`;
+    });
+  }
+
   private _overlayKeys(event: KeyboardEvent): void {
     const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (delta === undefined) return;
@@ -407,6 +444,7 @@ export class GmViewEditor extends LitElement {
     const hidden = overflowWidgets(this._draft, this._slotCount);
     const image = this._animationUrl || this._stillUrl;
     const empty = this._draft.widgets.every((w) => !w.type);
+    const problems = this._cellProblems();
     return html`
       <div class="stage-inner">
         <gm-screen
@@ -420,12 +458,17 @@ export class GmViewEditor extends LitElement {
             ${this._rects().map(([x, y, w, h], slot) => {
               const widget = widgetAt(this._draft, slot);
               const selected = slot === this._slot;
+              const found = problems.get(slot) ?? [];
+              const severity = cellSeverity(found);
               return html`<button
                 class="slot-hit ${selected ? "selected" : ""} ${widget?.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== slot ? "drop" : ""}"
                 style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"
                 role="option"
                 aria-selected=${selected ? "true" : "false"}
-                aria-label=${this._slotName(slot)}
+                aria-label=${severity
+                  ? `${this._slotName(slot)}, ${plural(found.length, "problem")}`
+                  : this._slotName(slot)}
+                title=${severity ? found.map((p) => p.text).join("\n") : nothing}
                 tabindex=${selected ? 0 : -1}
                 draggable=${widget?.type ? "true" : "false"}
                 @click=${() => this._select(slot)}
@@ -445,6 +488,13 @@ export class GmViewEditor extends LitElement {
                 }}
               >
                 ${widget?.type ? nothing : html`<ha-svg-icon .path=${mdi.plus}></ha-svg-icon>`}
+                ${severity
+                  ? html`<span class="slot-problem ${severity}" aria-hidden="true"
+                      ><ha-icon
+                        .icon=${severity === "warning" ? "mdi:exclamation-thick" : "mdi:information-variant"}
+                      ></ha-icon
+                    ></span>`
+                  : nothing}
               </button>`;
             })}
           </div>
@@ -513,7 +563,9 @@ export class GmViewEditor extends LitElement {
     const widget = widgetAt(this._draft, this._slot);
     const schema = widget?.type ? this.config.widget_types[widget.type] : undefined;
     if (!widget?.type || !schema || this._changingType) {
-      return this._renderPicker(widget?.type);
+      // A type the panel doesn't know says so above the picker
+      const problems = this._changingType ? undefined : this._cellProblems().get(this._slot);
+      return html`${this._renderProblems(problems)}${this._renderPicker(widget?.type)}`;
     }
     return this._renderWidget(widget, schema);
   }
@@ -630,6 +682,7 @@ export class GmViewEditor extends LitElement {
           @action=${() => this._edit(clearSlot(this._draft, slot))}
         ></gm-menu>
       </div>
+      ${this._renderProblems(this._cellProblems().get(slot))}
       ${this._renderMiniMap()}
       ${schema.needs_entity
         ? html`<ha-selector
@@ -889,6 +942,36 @@ export class GmViewEditor extends LitElement {
       .slot-hit:focus-visible {
         outline: 2px solid #fff;
         outline-offset: -6px;
+      }
+      /* A cell with a problem: a badge in its corner, over the picture. */
+      .slot-problem {
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
+        pointer-events: none;
+        --mdc-icon-size: 14px;
+      }
+      .slot-problem.warning {
+        background: var(--warning-color, #ffa600);
+        color: rgba(0, 0, 0, 0.87);
+      }
+      .slot-problem.info {
+        background: var(--info-color, #039be5);
+        color: #fff;
+      }
+      .cell-problems ul {
+        margin: 0;
+        padding-inline-start: 18px;
+      }
+      .cell-problems li + li {
+        margin-top: 4px;
       }
       .screen-empty {
         display: flex;

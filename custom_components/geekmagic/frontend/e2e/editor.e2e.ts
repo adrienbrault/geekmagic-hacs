@@ -235,6 +235,39 @@ test.describe("an animated view", () => {
   });
 });
 
+test.describe("problems in a cell", () => {
+  test("are marked on the screen, listed for the cell, and clear once fixed", async ({ page, view }) => {
+    const line = (text: string) =>
+      `<div class="cell"><div style="font-size: 40px; white-space: nowrap">${text}</div></div>`;
+    await ws(page, {
+      type: "geekmagic/views/update",
+      view_id: view.id,
+      widgets: [
+        ...view.widgets,
+        // Too long for a 2x2 cell even at the smallest size the text shrinks to
+        { slot: 2, type: "html", options: { html: line("Partly cloudy, windy and cold tonight") } },
+      ],
+    });
+    await page.reload();
+    await openEditor(page, view.name);
+
+    const marker = (slot: number) => page.locator(".slot-hit").nth(slot).locator(".slot-problem");
+    await expect(marker(2)).toBeVisible({ timeout: 30_000 });
+    await expect(marker(0)).toHaveCount(0);
+    await expect(marker(1)).toHaveCount(0);
+    await expect(page.locator(".slot-hit").nth(2)).toHaveAttribute("aria-label", /1 problem$/);
+
+    await selectSlot(page, 2);
+    const alert = page.locator("ha-alert.cell-problems");
+    await expect(alert).toContainText("the display cuts it short");
+    await expect(alert).toContainText("“Partly cloudy, windy and cold");
+
+    await page.locator("textarea#ta-html").fill(line("Cold"));
+    await expect(marker(2)).toHaveCount(0, { timeout: 30_000 });
+    await expect(alert).toHaveCount(0);
+  });
+});
+
 /** The fake device's upload count once it has held still for a second. */
 async function settledUploads(): Promise<number> {
   let last = (await fakeDevice()).uploads;
