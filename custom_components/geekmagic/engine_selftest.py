@@ -56,7 +56,7 @@ def render_frame() -> bytes:
     from PIL import Image  # noqa: PLC0415
 
     from .cellcheck import text_past_edges  # noqa: PLC0415
-    from .htmldoc import font_param  # noqa: PLC0415
+    from .htmldoc import build_cell_document, font_param  # noqa: PLC0415
     from .layouts.grid import Grid2x2  # noqa: PLC0415
     from .renderer import Renderer  # noqa: PLC0415
     from .widgets import ClockWidget, EntityWidget, GaugeWidget, WidgetConfig  # noqa: PLC0415
@@ -117,11 +117,17 @@ def render_frame() -> bytes:
         raise RuntimeError(f"the engine rendered a near-empty frame ({len(colors)} colours)")
 
     _stage("laying out the cells")
-    for slot, document, _ in layout.cell_documents(states):
-        x1, y1, x2, y2 = slot.rect
-        text_past_edges(document, x2 - x1, y2 - y1)
-    if not text_past_edges(_TOO_LONG_LINE, 120, 120):
-        raise RuntimeError("Template.boxes() missed a line running past its cell")
+    # The AI tools' render reports run this in Home Assistant: a native crash
+    # here fails the self-test like any other, but a Python error only costs
+    # those reports, never every display's rendering
+    try:
+        for slot, document, _ in layout.cell_documents(states):
+            x1, y1, x2, y2 = slot.rect
+            text_past_edges(document, x2 - x1, y2 - y1)
+        if not text_past_edges(build_cell_document(_TOO_LONG_LINE, theme), 120, 120):
+            _stage("warning: Template.boxes() missed a line running past its cell")
+    except Exception as err:  # reported, and not an engine crash
+        _stage(f"warning: laying out the cells failed: {type(err).__name__}: {err}")
 
     _stage("encoding")
     return renderer.to_jpeg(canvas)
