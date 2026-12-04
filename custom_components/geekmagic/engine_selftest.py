@@ -11,8 +11,11 @@ what the AI tools' render reports run in Home Assistant) — so the
 self-test exercises the code a display runs, not a copy of it. The frame is
 deliberately busy: the neon theme (gradient backdrop, overlay, a blurred
 glow underlay per cell), Latin and Japanese text, an inline-SVG ring
-gauge and an embedded image data URI; the measuring stage also shapes
-Korean and joined right-to-left Arabic in the embedded Noto faces.
+gauge, an embedded image data URI, and an HTML widget whose hero is too
+long for its cell (``--text-shrink`` shrinks it to the minimum and cuts it
+with "…" on blitz-py >= 0.8.0; older engines ignore the property); the
+measuring stage also shapes Korean and joined right-to-left Arabic in the
+embedded Noto faces.
 
 Home-Assistant-free on purpose: the child imports the package's
 submodules without its ``__init__`` (see ``engine_probe._BOOTSTRAP``).
@@ -55,11 +58,17 @@ def render_frame() -> bytes:
     """
     from PIL import Image  # noqa: PLC0415
 
-    from .cellcheck import text_past_edges  # noqa: PLC0415
+    from .cellcheck import text_cut_at_minimum, text_past_edges  # noqa: PLC0415
     from .htmldoc import build_cell_document, font_param  # noqa: PLC0415
-    from .layouts.grid import Grid2x2  # noqa: PLC0415
+    from .layouts.grid import Grid2x3  # noqa: PLC0415
     from .renderer import Renderer  # noqa: PLC0415
-    from .widgets import ClockWidget, EntityWidget, GaugeWidget, WidgetConfig  # noqa: PLC0415
+    from .widgets import (  # noqa: PLC0415
+        ClockWidget,
+        EntityWidget,
+        GaugeWidget,
+        HtmlWidget,
+        WidgetConfig,
+    )
     from .widgets._textfit import metrics_for  # noqa: PLC0415
     from .widgets.image import ImageWidget  # noqa: PLC0415
     from .widgets.state import EntityState, WidgetState  # noqa: PLC0415
@@ -90,8 +99,11 @@ def render_frame() -> bytes:
         "23.5",
         {"unit_of_measurement": "°C", "friendly_name": "Living room temperature sensor"},
     )
+    # Wider than its cell even at the 10px minimum: the engine lays the text
+    # out again at the minimum, then shapes the "…" at that size.
+    status = EntityState("sensor.status", "Living room temperature sensor unavailable")
     picture = Image.linear_gradient("L").resize((48, 48)).convert("RGB")
-    layout = Grid2x2()
+    layout = Grid2x3()
     layout.theme = theme
     layout.set_widget(0, ClockWidget(WidgetConfig("clock", slot=0)))
     layout.set_widget(
@@ -102,12 +114,24 @@ def render_frame() -> bytes:
     )
     layout.set_widget(2, EntityWidget(WidgetConfig("entity", slot=2, entity_id=entity.entity_id)))
     layout.set_widget(3, ImageWidget(WidgetConfig("image", slot=3)))
+    layout.set_widget(
+        4,
+        HtmlWidget(
+            WidgetConfig(
+                "html",
+                slot=4,
+                entity_id=status.entity_id,
+                options={"html": '<div class="cell"><div class="t-hero">{{ state }}</div></div>'},
+            )
+        ),
+    )
     now = datetime(2026, 1, 1, 12, 34, tzinfo=UTC)
     states = {
         0: WidgetState(now=now),
         1: WidgetState(entity=gauge, now=now),
         2: WidgetState(entity=entity, now=now),
         3: WidgetState(image=picture, now=now),
+        4: WidgetState(entity=status, now=now),
     }
     renderer = Renderer()
     canvas, draw = renderer.create_canvas(background=theme.background)
@@ -117,13 +141,15 @@ def render_frame() -> bytes:
         raise RuntimeError(f"the engine rendered a near-empty frame ({len(colors)} colours)")
 
     _stage("laying out the cells")
-    # The AI tools' render reports run this in Home Assistant: a native crash
-    # here fails the self-test like any other, but a Python error only costs
-    # those reports, never every display's rendering
+    # The AI tools' render reports run this in Home Assistant (the HTML
+    # cell's text also laid out at the fitting's minimum, without the "…"):
+    # a native crash here fails the self-test like any other, but a Python
+    # error only costs those reports, never every display's rendering
     try:
         for slot, document, _ in layout.cell_documents(states):
             x1, y1, x2, y2 = slot.rect
             text_past_edges(document, x2 - x1, y2 - y1)
+            text_cut_at_minimum(document, x2 - x1, y2 - y1)
         if not text_past_edges(build_cell_document(_TOO_LONG_LINE, theme), 120, 120):
             _stage("warning: Template.boxes() missed a line running past its cell")
     except Exception as err:  # reported, and not an engine crash

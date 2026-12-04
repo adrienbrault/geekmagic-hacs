@@ -311,9 +311,11 @@ boot, with no traceback, until the integration was deleted). Rules:
 - The child (`engine_selftest.main`, started with `-s -P -X faulthandler`, Core's environment
   and Core's `sys.path`) imports the package's submodules WITHOUT its
   `__init__`, so everything it reaches must stay HA-free: `htmldoc`,
-  `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`. It
-  renders one neon 2x2 frame through `Layout.render`; a new engine
-  capability adopted in production belongs in that frame too.
+  `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`,
+  `cellcheck`. It renders one neon 2x3 frame through `Layout.render`
+  (its HTML cell runs `--text-shrink` down to the "…"), then lays its
+  cells out as `cellcheck` does; a new engine capability adopted in
+  production belongs in that frame too.
 - A pass is cached in `Store` under blitz-py version + Python + machine
   + CPU flags hash + integration version; failures are never cached.
   A failure blocks the engine for the process, logs one error (signal,
