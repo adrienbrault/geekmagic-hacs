@@ -8,7 +8,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from ...const import DOMAIN, LAYOUT_GRID_2X2, THEME_WATCHOS
+from ...const import CONF_SKIPPED_VIEWS, DOMAIN, LAYOUT_GRID_2X2, THEME_WATCHOS
 from ...websocket import _get_coordinator
 from ...widgets import stored_slot
 from ..lookup import async_save_view, display_name, find_view, get_store
@@ -80,6 +80,8 @@ class GetViewsTool(ReadOnlyTool):
                     "name": display_name(hass, entry),
                     "online": bool(coordinator and coordinator.last_update_success),
                     "assigned_views": options.get("assigned_views", []),
+                    # Assigned, but View Cycling steps over them (shown only on request)
+                    "skipped_views": options.get(CONF_SKIPPED_VIEWS, []),
                     "current_view_id": coordinator.current_view_id if coordinator else None,
                     **display_settings(options),
                 }

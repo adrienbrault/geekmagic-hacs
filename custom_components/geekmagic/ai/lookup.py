@@ -26,11 +26,12 @@ def get_store(hass: HomeAssistant) -> GeekMagicStore:
 
 
 def find_view(hass: HomeAssistant, ref: str) -> dict[str, Any]:
-    """A view by id, or by name when no id matches (case-insensitive)."""
+    """A view by id, or by name when no id matches (case and spaces ignored, as the actions do)."""
     store = get_store(hass)
     if view := store.get_view(ref):
         return view
-    matches = [v for v in store.views.values() if v.get("name", "").lower() == ref.lower()]
+    wanted = ref.strip().casefold()
+    matches = [v for v in store.views.values() if v.get("name", "").strip().casefold() == wanted]
     if len(matches) == 1:
         return matches[0]
     if matches:

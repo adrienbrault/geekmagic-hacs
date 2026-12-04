@@ -12,9 +12,11 @@ from homeassistant.exceptions import HomeAssistantError
 from ...const import (
     CONF_ENABLE_ANIMATIONS,
     CONF_SCREEN_CYCLE_INTERVAL,
+    CONF_SKIPPED_VIEWS,
     DEFAULT_ENABLE_ANIMATIONS,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
 )
+from ...services import with_assigned_views
 from ...view import build_layout
 from ...websocket import _get_coordinator
 from ..lookup import display_name, find_display, find_view, get_store
@@ -25,9 +27,12 @@ from .base import GeekMagicTool
 def _showing_note(options: Any, view: dict[str, Any], switch: str | None = None) -> str:
     """How long a display just switched to ``view`` stays on it, and how it shows it."""
     cycle = options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL)
-    count = len(options.get("assigned_views", []))
-    if cycle and count > 1:
-        note = f"on screen now for {cycle} s, then it cycles on through its {count} views"
+    skipped = set(options.get(CONF_SKIPPED_VIEWS, []))
+    cycled = [v for v in options.get("assigned_views", []) if v not in skipped]
+    if cycle and any(v != view.get("id") for v in cycled):
+        note = f"on screen now for {cycle} s, then it cycles on through its {len(cycled)} views"
+        if view.get("id") in skipped:
+            note += " (this one is skipped from View Cycling: it won't come back on its own)"
     else:
         note = "on screen now, until something else is shown (it doesn't cycle)"
     animations = options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)
@@ -91,19 +96,22 @@ class AssignViewsTool(GeekMagicTool):
             raise HomeAssistantError(
                 f"Nothing changed: {entry.title} isn't connected ({entry.state.value})"
             )
+        # Skipped views taken off the display aren't skipped when added back
         hass.config_entries.async_update_entry(
-            entry, options={**entry.options, "assigned_views": assigned}
+            entry, options=with_assigned_views(entry.options, assigned)
         )
         if show is not None and coordinator is not None:
             # The options listener hands the coordinator its new list
             await asyncio.sleep(0)
             await coordinator.async_show_view(show)
         store = get_store(hass)
+        skipped = set(entry.options.get(CONF_SKIPPED_VIEWS, []))
         result = {
             "display_id": entry.entry_id,
             "name": display_name(hass, entry),
             "assigned_views": [
                 {"view_id": view_id, "name": (store.get_view(view_id) or {}).get("name")}
+                | ({"skipped": True} if view_id in skipped else {})
                 for view_id in assigned
             ],
             "current_view_id": coordinator.current_view_id if coordinator else None,
