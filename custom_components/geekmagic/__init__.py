@@ -126,7 +126,14 @@ async def _async_setup_render_view(hass: HomeAssistant) -> None:
     except ImportError as err:
         _LOGGER.debug("GeekMagic AI tools unavailable on this Home Assistant: %s", err)
         return
-    module.async_setup_render_view(hass)
+    except Exception:
+        # The AI tools are optional: whatever breaks them must not cost the displays
+        _LOGGER.exception("GeekMagic AI tools failed to load")
+        return
+    try:
+        module.async_setup_render_view(hass)
+    except Exception:
+        _LOGGER.exception("GeekMagic AI tools' render links failed to set up")
 
 
 def _device_by_identifier(
