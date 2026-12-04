@@ -220,11 +220,11 @@ def render_animated(
     gif = renderer.to_gif(
         frames, fps=timing.fps, rotation=rotation, keep_colors=layout.animation_key_colors()
     )
-    if len(gif) > MAX_IMAGE_SIZE and (stepped := _stepped_radar(widget_states)) is not None:
-        # A smooth radar loop over the budget: stepped frames rather than
-        # a still (their first frame is the same newest radar frame)
-        _LOGGER.debug("Smooth radar GIF is %d bytes: falling back to stepped frames", len(gif))
-        fallback = layout.render_animation(renderer, stepped, list(timing.times))
+    if len(gif) > MAX_IMAGE_SIZE and (lighter := _lighter_states(layout, widget_states)):
+        # Over the budget: the cells' lighter loops (a radar's stepped
+        # frames) rather than a still
+        _LOGGER.debug("Animated GIF is %d bytes: rendering the lighter loop", len(gif))
+        fallback = layout.render_animation(renderer, lighter, list(timing.times))
         if fallback:
             frames = fallback
             gif = renderer.to_gif(
@@ -236,16 +236,20 @@ def render_animated(
     return Animation(frames, gif)
 
 
-def _stepped_radar(widget_states: dict[int, WidgetState]) -> dict[int, WidgetState] | None:
-    """The states with every smooth radar cell swapped for its stepped fallback.
+def _lighter_states(
+    layout: Layout, widget_states: dict[int, WidgetState]
+) -> dict[int, WidgetState] | None:
+    """The states with every animated cell that offers one on its lighter loop.
 
     None when no cell has one (nothing smaller to try).
     """
-    swapped = {
-        index: replace(state, radar=state.radar.fallback)
-        for index, state in widget_states.items()
-        if state.radar is not None and state.radar.fallback is not None
-    }
+    swapped = {}
+    for slot in layout.slots:
+        state = widget_states.get(slot.index)
+        if slot.widget is None or state is None or not slot.widget.is_animated():
+            continue
+        if (lighter := slot.widget.lighter_animation(state)) is not None:
+            swapped[slot.index] = lighter
     return {**widget_states, **swapped} if swapped else None
 
 

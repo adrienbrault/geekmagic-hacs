@@ -101,6 +101,17 @@ class Widget(ABC):
         """
         return []
 
+    def lighter_animation(self, state: WidgetState) -> WidgetState | None:
+        """A state that animates this cell in a smaller GIF, or None.
+
+        When a view's loop is over the device's upload budget,
+        ``view.render_animated`` renders it once more with every animated
+        cell that has one swapped for its lighter state (the Rain Radar's
+        stepped frames instead of its smooth ones), rather than the device
+        falling back to a still. Default: nothing lighter to offer.
+        """
+        return None
+
     def hero_hint(self, ctx: CellContext, state: WidgetState) -> tuple[str, float] | None:
         """``(kind, px)`` of the hero this widget would fit into ``ctx``.
 

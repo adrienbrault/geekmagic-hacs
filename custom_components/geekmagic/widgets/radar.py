@@ -23,6 +23,7 @@ half-way between two ticks, so no GIF frame catches a cross-fade.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import UTC, datetime
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -299,6 +300,12 @@ class RadarWidget(Widget):
         warning tint.
         """
         return [theme.error, theme.warning] if theme is not None else []
+
+    def lighter_animation(self, state: WidgetState) -> WidgetState | None:
+        """The stepped frames of a smooth loop (``RadarCell.fallback``)."""
+        if state.radar is None or state.radar.fallback is None:
+            return None
+        return replace(state, radar=state.radar.fallback)
 
     def get_entities(self) -> list[str]:
         """The next-hour forecast entity, when one is set."""

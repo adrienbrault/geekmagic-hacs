@@ -491,3 +491,19 @@ def test_stepped_and_still_cells_have_no_fallback(snapshot):
     assert stepped is not None and still is not None
     assert not stepped.smooth and stepped.fallback is None
     assert not still.smooth and still.fallback is None
+
+
+def test_lighter_animation_is_the_stepped_cell(snapshot):
+    widget = _widget()
+    cell = _radar_cell(snapshot, (0, 0, 240, 240), widget)
+    assert cell is not None and cell.fallback is not None
+    state = WidgetState(radar=cell, now=NOW)
+    lighter = widget.lighter_animation(state)
+    assert lighter is not None
+    assert lighter.radar is cell.fallback
+    assert lighter.now == NOW
+    # Nothing lighter than stepped frames, a still or no radar at all
+    assert widget.lighter_animation(lighter) is None
+    assert widget.lighter_animation(WidgetState()) is None
+    other = build_widget({"type": "html", "options": {"html": "x", "animate": True}})
+    assert other is not None and other.lighter_animation(state) is None
