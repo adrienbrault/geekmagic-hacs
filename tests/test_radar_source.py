@@ -87,14 +87,6 @@ async def loaded_integration(hass):
     await async_get_integration(hass, DOMAIN)
 
 
-@pytest.fixture(autouse=True)
-def tile_dir(tmp_path):
-    """Persisted map tiles go to a temporary folder, not the test config dir."""
-    folder = tmp_path / "map_tiles"
-    with patch.object(radar_source, "tile_cache_dir", lambda hass: folder):
-        yield folder
-
-
 @pytest.fixture
 def clock():
     fake = FakeClock()
