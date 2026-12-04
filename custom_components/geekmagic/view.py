@@ -200,6 +200,14 @@ class Animation:
         return len(self.gif) <= MAX_IMAGE_SIZE
 
 
+@dataclass(frozen=True)
+class AnimationMemo:
+    """A layout's last animation loop and the exact input it came from."""
+
+    key: tuple
+    animation: Animation
+
+
 def render_animated(
     renderer: Renderer,
     layout: Layout,
@@ -209,6 +217,16 @@ def render_animated(
     """Render a view's animation loop (blocking: run in the executor).
 
     None when the engine failed a frame: callers fall back to the still.
+
+    Memoized per layout (``Layout.animation_memo``, one loop each), on
+    its exact input: the layers handed to the engine (every document,
+    rect and glow pass, ``Layout.animation_layers``), the frame times,
+    the canvas size and background, and the GIF's rate, rotation and
+    size. Renders are deterministic, so a view whose documents did not
+    change (a radar between two snapshots) costs building them and one
+    comparison, not every frame and the encoding again; anything drawn
+    differently changes a document and renders anew. A failed render is
+    not remembered.
     """
     # The loop is the longest any animated widget asks for (ambient
     # animations want 2-4s; a short loop would visibly jump).
@@ -218,10 +236,24 @@ def render_animated(
         if slot.widget is not None and slot.widget.is_animated()
     ]
     timing = frame_timing(max((s for s in requested if s), default=None))
-    frames = layout.render_animation(renderer, widget_states, list(timing.times))
+    layers = layout.animation_layers(renderer, widget_states)
+    key = (
+        layers,
+        timing.times,
+        timing.fps,
+        rotation,
+        (layout.width, layout.height, layout.theme.background),
+        (renderer.width, renderer.height, renderer.scale),
+    )
+    memo = layout.animation_memo
+    if memo is not None and memo.key == key:
+        return memo.animation
+    frames = layout.render_animation(renderer, widget_states, list(timing.times), layers=layers)
     if not frames:
         return None
-    return Animation(frames[0], renderer.to_gif(frames, fps=timing.fps, rotation=rotation))
+    animation = Animation(frames[0], renderer.to_gif(frames, fps=timing.fps, rotation=rotation))
+    layout.animation_memo = AnimationMemo(key, animation)
+    return animation
 
 
 class FrameData(Protocol):

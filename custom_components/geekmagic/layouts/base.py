@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from PIL import Image, ImageDraw
 
     from ..renderer import Renderer
+    from ..view import AnimationMemo
     from ..widgets.base import Widget, WidgetConfig
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,6 +120,9 @@ class Layout(ABC):
         self.width = DISPLAY_WIDTH
         self.height = DISPLAY_HEIGHT
         self.slots: list[Slot] = []
+        # view.render_animated's last loop of this layout, with the exact
+        # input it was rendered from
+        self.animation_memo: AnimationMemo | None = None
         self._calculate_slots()
 
     @property
@@ -407,11 +411,28 @@ class Layout(ABC):
         """True when any placed widget opted into animation."""
         return any(slot.widget is not None and slot.widget.is_animated() for slot in self.slots)
 
+    def animation_layers(
+        self, renderer: Renderer, widget_states: dict[int, WidgetState] | None = None
+    ) -> list[dict]:
+        """The layers every animation frame hands the engine, before its clock.
+
+        Backdrop, cell documents (pictures inlined as data: URIs), glow
+        underlays and overlay, with ``_animated`` marking the layers that
+        get each frame's time. Cheap (no engine call), and with the frame
+        times, canvas size and background the whole input of
+        ``render_animation``: a layer draws nothing from outside its HTML
+        (no base URL, no file or network resources; fonts are
+        process-wide and fixed).
+        """
+        return self._layer_specs(self.cell_documents(widget_states or {}), renderer.scale)
+
     def render_animation(
         self,
         renderer: Renderer,
         widget_states: dict[int, WidgetState] | None = None,
         times: list[float] | None = None,
+        *,
+        layers: list[dict] | None = None,
     ) -> list[Image.Image] | None:
         """Render the screen at several animation timestamps.
 
@@ -419,31 +440,30 @@ class Layout(ABC):
         shared across frames engine-side. Returns one supersampled RGB
         canvas per timestamp (encode with :meth:`Renderer.to_gif`), or
         None when the engine is unavailable or a frame fails — callers
-        fall back to the still pipeline.
+        fall back to the still pipeline. ``layers``: what
+        ``animation_layers`` returned for these states, when the caller
+        already has it.
         """
         if not times or not engine_available():
             return None
-        if widget_states is None:
-            widget_states = {}
         scale = renderer.scale
         theme = self.theme
-        cells = self.cell_documents(widget_states)
 
         # One layered call per frame: animated layers (and their glow
         # underlays) get the frame's clock, static layers render
         # identically each time, and the overlay composites in the same
         # call.
-        specs = self._layer_specs(cells, scale)
+        specs = layers if layers is not None else self.animation_layers(renderer, widget_states)
         canvases: list[Image.Image] = []
         for t in times:
-            layers = []
+            frame_layers = []
             for spec in specs:
                 layer = {k: v for k, v in spec.items() if not k.startswith("_")}
                 if spec.get("_animated"):
                     layer["time"] = t
-                layers.append(layer)
+                frame_layers.append(layer)
             surface = render_layers_image(
-                layers,
+                frame_layers,
                 self.width * scale,
                 self.height * scale,
                 background=_css_hex(theme.background),
