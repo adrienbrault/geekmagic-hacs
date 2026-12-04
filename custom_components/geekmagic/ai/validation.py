@@ -42,6 +42,20 @@ def is_number(value: Any) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def options_arg(args: dict[str, Any], where: str, errors: list[str]) -> dict[str, Any]:
+    """The ``options`` a write gives, or ``{}`` with an error when it isn't an object."""
+    raw = args.get("options")
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        errors.append(
+            f"{where}options: expected an object of option values, got "
+            f"{type(raw).__name__} (send the object itself, not as a string)"
+        )
+        return {}
+    return dict(raw)
+
+
 def check_entity(
     hass: HomeAssistant,
     entity_id: Any,
@@ -191,7 +205,7 @@ def widget_from_args(
         errors.append(f"{where}slot: layout {layout_id} has slots 0 to {slots - 1}")
 
     widget: dict[str, Any] = {"type": widget_type, "slot": slot}
-    raw_options = dict(args.get("options") or {})
+    raw_options = options_arg(args, where, errors)
     entity_id = args.get("entity_id")
     in_options = entity_in_options(widget_type)
     if in_options and (option_entity := raw_options.pop("entity_id", None)):
@@ -300,7 +314,7 @@ def patched_widget(
     widget = copy.deepcopy(current)
     stored_options = widget.get("options")
     options = dict(stored_options) if isinstance(stored_options, dict) else {}
-    patch = dict(args.get("options") or {})
+    patch = options_arg(args, where, errors)
     in_options = entity_in_options(widget_type)
 
     entity: Any = args.get("entity_id", _MISSING)

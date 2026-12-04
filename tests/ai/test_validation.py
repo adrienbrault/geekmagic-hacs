@@ -165,3 +165,18 @@ async def test_edit_widget_refuses(
     with pytest.raises(HomeAssistantError, match=expected):
         await call(api, "geekmagic__edit_widget", view=view_id, **{"slot": 0, **args})
     assert json.dumps(store.views[view_id]) == before  # nothing saved
+
+
+async def test_options_must_be_an_object(api: Agent, store: GeekMagicStore) -> None:
+    """Options sent as a JSON string get an error a model can act on, not a crash."""
+    with pytest.raises(HomeAssistantError, match=r"widgets\[0\]\.options: expected an object"):
+        await call(
+            api, "geekmagic__create_view", name="Desk",
+            widgets=[{"slot": 0, "type": "html", "options": '{"html": "<b>hi</b>"}'}],
+        )  # fmt: skip
+    view_id = await html_view(store)
+    with pytest.raises(HomeAssistantError, match=r"edit_widgets\[0\]\.options: expected an object"):
+        await call(
+            api, "geekmagic__render_view", view=view_id,
+            edit_widgets=[{"slot": 0, "options": "{}"}],
+        )  # fmt: skip
