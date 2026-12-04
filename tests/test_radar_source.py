@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+from dataclasses import replace
 from io import BytesIO
 from unittest.mock import patch
 
@@ -14,7 +15,7 @@ from homeassistant.loader import async_get_integration
 from PIL import Image
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
 
-from custom_components.geekmagic import radar_source
+from custom_components.geekmagic import map_tile_cache, radar_source
 from custom_components.geekmagic.const import DOMAIN
 from custom_components.geekmagic.radar_source import (
     CACHED_WAIT,
@@ -22,6 +23,7 @@ from custom_components.geekmagic.radar_source import (
     INDEX_MIN_INTERVAL,
     INDEX_RETRY,
     INDEX_STALE_AFTER,
+    MAP_STYLES,
     MAX_BODY_BYTES,
     MAX_LOCATIONS,
     SOURCES,
@@ -29,7 +31,9 @@ from custom_components.geekmagic.radar_source import (
     RadarCache,
     get_radar_cache,
 )
-from custom_components.geekmagic.radar_tiles import REGION_PX, basemap_cover
+from custom_components.geekmagic.radar_tiles import MAX_RADAR_ZOOM, REGION_PX, basemap_cover
+from custom_components.geekmagic.widgets import radar as widget_radar
+from custom_components.geekmagic.widgets.radar import MAP_CREDITS, RadarWidget
 
 INDEX_URL = SOURCES["librewxr"].index_url
 RAINVIEWER_INDEX_URL = SOURCES["rainviewer"].index_url
@@ -646,3 +650,151 @@ async def test_without_caching_headers_tiles_keep_seven_days(hass, aioclient_moc
     _serve_osm(aioclient_mock)
     assert await _get(hass) is snapshot
     assert not _osm_calls(aioclient_mock)
+
+
+# --- NASA GIBS maps (Dark, Satellite) -----------------------------------------------
+
+GIBS_RE = re.compile(r"^https://gibs\.earthdata\.nasa\.gov/wmts/epsg3857/best/")
+# What GIBS answered for a Black Marble tile (2026-12): no-store, a stable ETag
+BLACK_MARBLE_HEADERS = {
+    "Cache-Control": "max-age=0, no-store, no-cache, must-revalidate",
+    "Expires": "Thu, 1 Jan 1970 00:00:00 GMT",
+    "ETag": "02hvk00gfaiib",
+}
+
+
+def _serve_gibs(aioclient_mock, *, status=200, headers=None) -> None:
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(INDEX_URL, json=_index())
+    aioclient_mock.get(TILE_RE, content=TILE)
+    aioclient_mock.get(OSM_RE, content=OSM_TILE, headers=OSM_HEADERS)
+    aioclient_mock.get(
+        GIBS_RE,
+        content=b"" if status == 304 else BASEMAP_TILE,
+        status=status,
+        headers=BLACK_MARBLE_HEADERS if headers is None else headers,
+    )
+
+
+def _gibs_calls(aioclient_mock) -> list[tuple[str, dict]]:
+    return [
+        (str(url), headers or {})
+        for _, url, _, headers in aioclient_mock.mock_calls
+        if GIBS_RE.match(str(url))
+    ]
+
+
+def test_every_map_the_widget_offers_is_served_and_credited():
+    choices = next(o for o in RadarWidget.SCHEMA["options"] if o["key"] == "map_style")
+    offered = {choice.lower() for choice in choices["options"]}
+    assert offered == set(MAP_STYLES) == set(widget_radar.MAP_STYLES) == set(MAP_CREDITS)
+    assert choices["default"].lower() == radar_source.DEFAULT_STYLE
+
+
+def test_gibs_urls_put_the_row_before_the_column():
+    """WMTS REST: {TileMatrix}/{TileRow}/{TileCol}, unlike OpenStreetMap's z/x/y."""
+    for name, ext in (("dark", "png"), ("satellite", "jpeg")):
+        assert MAP_STYLES[name].base_url.format(z=8, x=129, y=88).endswith(f"/8/88/129.{ext}")
+    assert MAP_STYLES["streets"].base_url.format(z=8, x=129, y=88).endswith("/8/129/88.png")
+
+
+def test_every_map_serves_the_deepest_basemap_zoom():
+    """A GIBS tile matrix set ends at its level (zoom 9 of Level8 answers 400).
+
+    The basemap is one zoom deeper than the radar, whose zoom is clamped
+    to MAX_RADAR_ZOOM; every zoom the widget offers stays within that.
+    """
+    deepest = MAX_RADAR_ZOOM + 1
+    assert max(widget_radar.ZOOMS.values()) + 1 <= deepest
+    for style in MAP_STYLES.values():
+        if match := re.search(r"GoogleMapsCompatible_Level(\d+)/", style.base_url):
+            assert int(match.group(1)) >= deepest, style.base_url
+
+
+async def test_a_zoom_past_the_radar_s_asks_gibs_for_level_8(hass, aioclient_mock, clock):
+    _serve_gibs(aioclient_mock)
+    snapshot = await get_radar_cache(hass).async_get(LAT, LON, 12, 7, style="dark", wait=5)
+    assert snapshot is not None and snapshot.base is not None
+    urls = [url for url, _ in _gibs_calls(aioclient_mock)]
+    expected = {
+        MAP_STYLES["dark"].base_url.format(z=8, x=x, y=y)
+        for x, y, _, _ in basemap_cover(LAT, LON, 8, REGION_PX, REGION_PX)
+    }
+    assert set(urls) == expected
+    assert len(urls) == len(expected)
+
+
+@pytest.mark.parametrize("style", ["dark", "satellite"])
+async def test_each_map_has_its_own_basemap_and_disk_folder(
+    hass, aioclient_mock, clock, tile_dir, style
+):
+    _serve_gibs(aioclient_mock)
+    streets = await _get(hass)
+    other = await _get(hass, style=style)
+    assert streets is not None and other is not None
+    assert other is not streets
+    assert other.base is not None and streets.base is not None
+    assert other.base.tobytes() != streets.base.tobytes()
+    assert other.frames == streets.frames  # the radar tiles are shared
+    assert len(_calls(aioclient_mock, "tiles")) == 7
+    folders = {path.relative_to(tile_dir).parts[0] for path in tile_dir.rglob("*.png")}
+    assert folders == {"streets", style}
+
+
+def _stitched(style: str, *colors: tuple[int, int, int]) -> list[tuple[int, ...]]:
+    """One tile of vertical bands of ``colors``, stitched as ``style`` draws it."""
+    tile = Image.new("RGBA", (256, 256))
+    band = 256 // len(colors)
+    for k, color in enumerate(colors):
+        tile.paste((*color, 255), (k * band, 0, (k + 1) * band, 256))
+    buf = BytesIO()
+    tile.save(buf, format="PNG")
+    image = radar_source._stitch([(0, 0, buf.getvalue())], MAP_STYLES[style])
+    pixels = []
+    for k in range(len(colors)):
+        pixel = image.getpixel((k * band + band // 2, 10))
+        assert isinstance(pixel, tuple)
+        pixels.append(pixel)
+    return pixels
+
+
+def test_the_dark_map_lifts_its_land_off_the_sea():
+    """Black Marble's sea and unlit land differ by a few levels; dimming alone loses it."""
+    # Measured on real Black Marble tiles off Brest: sea, unlit land, a city
+    sea, land, city = _stitched("dark", (4, 5, 15), (16, 18, 27), (255, 240, 200))
+    assert land[0] - sea[0] >= 10
+    assert city[0] <= 130  # no brighter than the Streets map
+    # Grey: the lights' yellow would read as rain on the radar's ramp
+    assert all(px[0] == px[1] == px[2] for px in (sea, land, city))
+    linear = replace(MAP_STYLES["dark"], gamma=1.0)
+    with patch.dict(MAP_STYLES, {"dark": linear}):
+        flat_sea, flat_land, _ = _stitched("dark", (4, 5, 15), (16, 18, 27), (255, 240, 200))
+    assert flat_land[0] - flat_sea[0] < 7
+
+
+async def test_a_no_store_map_is_revalidated_hourly(hass, aioclient_mock, clock):
+    """GIBS sends Black Marble with no-store but a stable ETag: a 304 keeps it."""
+    _serve_gibs(aioclient_mock)
+    snapshot = await _get(hass, style="dark")
+    assert snapshot is not None and snapshot.base is not None
+    count = len(_gibs_calls(aioclient_mock))
+
+    clock.advance(map_tile_cache.MIN_LIFETIME - 60)
+    _serve_gibs(aioclient_mock)
+    assert await _get(hass, style="dark") is snapshot
+    assert not _gibs_calls(aioclient_mock)
+
+    clock.advance(120)
+    _serve_gibs(aioclient_mock, status=304)
+    assert await _get(hass, style="dark") is snapshot
+    calls = _gibs_calls(aioclient_mock)
+    assert len(calls) == count
+    assert all(h["If-None-Match"] == BLACK_MARBLE_HEADERS["ETag"] for _, h in calls)
+
+
+async def test_gibs_requests_name_the_integration(hass, aioclient_mock, clock):
+    _serve_gibs(aioclient_mock)
+    await _get(hass, style="satellite")
+    calls = _gibs_calls(aioclient_mock)
+    assert calls
+    assert all(USER_AGENT_RE.match(headers["User-Agent"]) for _, headers in calls)
