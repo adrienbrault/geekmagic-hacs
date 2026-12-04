@@ -21,6 +21,7 @@ from .image import ImageWidget
 from .media import MediaWidget
 from .multi_entity import MultiEntityWidget
 from .progress import MultiProgressWidget, ProgressWidget
+from .radar import RadarWidget
 from .status import StatusListWidget, StatusWidget
 from .text import TextWidget
 from .weather import WeatherWidget
@@ -49,6 +50,7 @@ __all__ = [
     "MultiEntityWidget",
     "MultiProgressWidget",
     "ProgressWidget",
+    "RadarWidget",
     "StatusListWidget",
     "StatusWidget",
     "TextWidget",
@@ -76,6 +78,7 @@ _ALL_WIDGETS: list[type[Widget]] = [
     MultiEntityWidget,
     MultiProgressWidget,
     ProgressWidget,
+    RadarWidget,
     StatusListWidget,
     StatusWidget,
     TextWidget,

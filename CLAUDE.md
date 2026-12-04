@@ -122,6 +122,11 @@ custom_components/geekmagic/
 ├── config_flow.py    # Device setup + options flow
 ├── coordinator.py    # Data update coordinator
 ├── frame.py          # Frame inputs fetched from HA, shared by device and preview
+├── radar_source.py   # Rain Radar fetch + HA-wide cache (LibreWXR/RainViewer, OSM map)
+├── map_tile_cache.py # HA-free on-disk map tiles per HTTP caching headers (OSM tile policy)
+├── radar_tiles.py    # HA-free radar geometry, dBZ decoding, colour ramp, per-cell crops
+├── radar_motion.py   # HA-free motion field + in-between frames (numpy, optional)
+├── animation.py      # Shared GIF frame timing (coordinator, samples, radar)
 ├── view.py           # HA-free half: build_layout, widget states, render_still
 ├── history.py        # Recorder history for chart/candlestick widgets
 ├── image_decode.py   # HA-free bounded picture decode (decode_image)
@@ -216,7 +221,9 @@ browser). Pillow only composites passes and encodes JPEG/PNG.
 renders a draft view through the same pipeline as the coordinator:
 `view.build_layout`, `FrameInputs.async_gather` (camera snapshots, album
 art, Image widget pictures, chart/candlestick history, weather
-forecasts, then templates last in the event loop),
+forecasts, rain radar frames (`radar_source.RadarCache`, HA-wide; the
+HA-free geometry and per-cell crops live in `radar_tiles.py`), then
+templates last in the event loop),
 `FrameInputs.widget_states` and `view.render_still`. A new kind of
 widget input goes into `FrameInputs` (fetching) and `view.FrameData` /
 `view.assemble_widget_states` (handing it to the widget), never into
@@ -263,8 +270,9 @@ shared with the editor's autoplaying preview (``geekmagic/preview/render`` with
 ``animate``) and the HTML sample generator. The coordinator renders on
 every refresh, so ``render_animated`` keeps each layout's last loop
 (``Layout.animation_memo``) keyed on its exact input: the layers handed to
-the engine (``Layout.animation_layers``), frame times, canvas, GIF rate and
-rotation. That key is complete only while a layer draws nothing from
+the engine (``Layout.animation_layers``), those of the cells' lighter
+states (what an over-budget loop falls back to, ``Widget.lighter_animation``),
+frame times, canvas, GIF rate, rotation and kept colours. That key is complete only while a layer draws nothing from
 outside its HTML: pass pictures as data: URIs, never as engine
 ``resources`` or file URLs, or add them to the key.
 

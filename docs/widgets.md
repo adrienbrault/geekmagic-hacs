@@ -162,6 +162,43 @@ Show High/Low puts today's high and low under the temperature whenever no foreca
 | **2x3** | **3x2** | **3x3** | |
 | <img src="../samples/widgets/weather_2x3.png" alt="Weather widget 2x3"> | <img src="../samples/widgets/weather_3x2.png" alt="Weather widget 3x2"> | <img src="../samples/widgets/weather_3x3.png" alt="Weather widget 3x3"> | |
 
+## Rain Radar
+
+`radar` — up to the last two hours of rain radar around your home, animated, over a map. Radar comes from [LibreWXR](https://librewxr.net/) (open data: the EUMETNET OPERA composite in Europe, national radar networks elsewhere) or [RainViewer](https://www.rainviewer.com/); the map from [OpenStreetMap](https://www.openstreetmap.org/), dimmed so the rain reads on top. No account or API key is needed.
+
+<img src="../samples/widgets/radar_animated.gif" alt="Rain Radar widget, animated" width="200">
+
+The newest frame shows first and longest, then the history replays from its oldest frame. With **Smooth Motion** (the default) the rain glides: radar frames are 10 minutes apart, and every frame of the animation in between is drawn by moving the rain along its measured motion part of the way to the next radar frame. This only interpolates between observed frames; it never forecasts. Without it, frames 20 minutes apart play in steps (a smaller GIF). Rain is drawn on a colour ramp by intensity: translucent light blue for drizzle, deeper blues, then yellow, orange, red and magenta for heavy rain and hail. Each frame shows its time in a capsule (tinted in the warning colour when the newest frame is more than 30 minutes old, i.e. the source is behind); a timeline at the bottom marks the moment on screen, the "now" line, and, with a forecast entity, the next hour of rain. That forecast is the only future shown: radar sources offer no reliable map of the next hour. The red dot is the location. The animation plays when the device's **Animations** switch is on; otherwise, and in the panel preview, the newest frame is shown still.
+
+Options:
+
+| Option | Default | |
+|--------|---------|---|
+| Radar Source | LibreWXR | LibreWXR or RainViewer (RainViewer's free API is for personal use) |
+| Zoom | Close | Close, Medium or Wide (radar zoom 7, 6, 5: about 160, 330, 650 km across a full screen at the equator; 105, 210, 420 km at 50° latitude) |
+| History | 2 hours | 30 min, 1 hour or 2 hours of radar replayed before the newest frame |
+| Animate | on | Off shows (and downloads) the newest frame only, without making the screen a GIF; its timeline then shows only the next hour, when there is a forecast entity |
+| Smooth Motion | on | Draws the minutes between radar frames along the rain's motion. Off: frames 20 minutes apart, in steps. Smooth GIFs are larger: in widespread heavy rain at full screen, up to about 340 KB of the 400 KB budget |
+| Show Time, Show Timeline | on | |
+| Next-Hour Forecast Entity, Forecast Attribute | none, `1_hour_forecast` | An entity whose attribute holds a next-hour precipitation forecast: Météo-France's `1_hour_forecast` (minutes to "Temps sec" / "Pluie faible" / "Pluie modérée" / "Pluie forte"), a dict of minutes to mm/h, or a list of mm/h values over the hour. Unknown values are drawn muted |
+| Latitude, Longitude | your home | Both must be set to show another place |
+
+Small cells shed parts: the map and location dot always show, the time from 100 px wide, the timeline and attribution when both sides are at least 100 px.
+
+| 1x1 | 1x2 | 2x1 | 2x2 |
+|:-:|:-:|:-:|:-:|
+| <img src="../samples/widgets/radar_1x1.png" alt="Rain Radar widget 1x1"> | <img src="../samples/widgets/radar_1x2.png" alt="Rain Radar widget 1x2"> | <img src="../samples/widgets/radar_2x1.png" alt="Rain Radar widget 2x1"> | <img src="../samples/widgets/radar_2x2.png" alt="Rain Radar widget 2x2"> |
+| **2x3** | **3x2** | **3x3** | |
+| <img src="../samples/widgets/radar_2x3.png" alt="Rain Radar widget 2x3"> | <img src="../samples/widgets/radar_3x2.png" alt="Rain Radar widget 3x2"> | <img src="../samples/widgets/radar_3x3.png" alt="Rain Radar widget 3x3"> | |
+
+(The samples use a synthetic map and rain.)
+
+**Refresh.** Both sources publish a frame every 10 minutes. The frame list is fetched again once a new frame is due (at most every 2 minutes, a minute after a failure), and each radar image is downloaded once, then reused by every display and preview showing the same place. The map is stitched once per place and zoom and kept in memory (a map that failed is retried after 5 minutes); a place no display has shown for 15 minutes is forgotten, and its map stitched again if it comes back. Its tiles are also kept on disk, in `.storage/geekmagic.map_tiles` (at most 8 MB), for as long as OpenStreetMap's caching headers allow (about a day), then checked with a conditional request that only downloads a tile that changed, as [OpenStreetMap's tile policy](https://operations.osmfoundation.org/policies/tiles/) asks: a restart doesn't download them again. Nothing else is written to disk. Every request names the integration in its User-Agent (`GeekMagic-HACS/<version>` and this project's URL). When the source can't be reached the last frames stay on screen; until the first ones arrive the cell shows a placeholder. Pressing the device's **Refresh Display** button fetches the frame list again.
+
+**Privacy.** Your location, rounded to 0.1° (about 10 km), is sent to the radar source; the exact location never leaves Home Assistant. OpenStreetMap's tile server only receives map tile numbers, but those still place you within roughly one tile (about 150 km at Close). Every service sees your Home Assistant's public IP address, like any web request it makes. If Home Assistant has no home location (0, 0) and the widget none of its own, nothing is fetched.
+
+**Attribution.** Radar: LibreWXR (EUMETNET OPERA and national networks, CC BY 4.0) or RainViewer. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. Cells from 100 px show the source and map, e.g. "LibreWXR · © OpenStreetMap contributors" (on two or three lines in a small cell).
+
 ## Status
 
 `status` — an on/off indicator for a binary sensor, switch, light or any entity with an on/off state. The icon's tint carries the state.

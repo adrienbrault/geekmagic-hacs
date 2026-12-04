@@ -90,6 +90,28 @@ class Widget(ABC):
         """
         return None
 
+    def animation_key_colors(self, theme: Any) -> list[tuple[int, int, int]]:
+        """Colours this widget's GIF must reproduce exactly.
+
+        The animated path quantizes the whole loop to one 256-colour
+        palette, where a small feature (a marker, a dot) is outvoted by
+        large areas and drifts to a nearby hue. Colours listed here get
+        palette entries of their own (``Renderer.to_gif(keep_colors=)``).
+        Default: none, so the palette stays purely adaptive.
+        """
+        return []
+
+    def lighter_animation(self, state: WidgetState) -> WidgetState | None:
+        """A state that animates this cell in a smaller GIF, or None.
+
+        When a view's loop is over the device's upload budget,
+        ``view.render_animated`` renders it once more with every animated
+        cell that has one swapped for its lighter state (the Rain Radar's
+        stepped frames instead of its smooth ones), rather than the device
+        falling back to a still. Default: nothing lighter to offer.
+        """
+        return None
+
     def hero_hint(self, ctx: CellContext, state: WidgetState) -> tuple[str, float] | None:
         """``(kind, px)`` of the hero this widget would fit into ``ctx``.
 

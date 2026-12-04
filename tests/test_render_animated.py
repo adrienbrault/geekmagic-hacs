@@ -46,6 +46,7 @@ class _Data:
     weather_forecasts: dict = field(default_factory=dict)
     source_images: dict = field(default_factory=dict)
     templates: dict = field(default_factory=dict)
+    radar: dict = field(default_factory=dict)
 
     def picture(self, entity_id: str, kind: str) -> None:
         return None

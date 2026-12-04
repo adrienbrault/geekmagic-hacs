@@ -112,6 +112,18 @@ def _engine_selftest_passes(probe_spawns):
         setattr(engine, name, value)
 
 
+@pytest.fixture(autouse=True)
+def tile_dir(tmp_path):
+    """The map tiles the radar keeps on disk go to a temporary folder.
+
+    Home Assistant's test config dir is inside the installed test
+    package: tiles written there would outlive the test and the run.
+    """
+    folder = tmp_path / "map_tiles"
+    with patch("custom_components.geekmagic.radar_source.tile_cache_dir", lambda hass: folder):
+        yield folder
+
+
 @pytest.fixture
 def renderer():
     """Create a Renderer instance."""

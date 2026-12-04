@@ -18,7 +18,8 @@ no ``homeassistant`` import, and the engine only through
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from PIL import Image as PILImage
@@ -73,6 +74,7 @@ from .widgets.chart import ChartWidget
 from .widgets.html import HtmlWidget
 from .widgets.image import ImageWidget
 from .widgets.media import MediaWidget
+from .widgets.radar import RadarWidget
 from .widgets.state import WidgetState, build_entity_states
 from .widgets.theme import get_theme
 from .widgets.weather import WeatherWidget
@@ -84,6 +86,7 @@ if TYPE_CHECKING:
     from PIL import Image
 
     from .layouts.base import Layout
+    from .radar_tiles import RadarCell, RadarSnapshot
     from .renderer import Renderer
     from .widgets.base import Widget
 
@@ -108,6 +111,8 @@ LAYOUT_CLASSES: dict[str, type[Layout]] = {
     LAYOUT_HERO_BL: HeroCornerBL,
     LAYOUT_HERO_BR: HeroCornerBR,
 }
+
+_LOGGER = logging.getLogger(__name__)
 
 PictureKind = Literal["camera", "media"]
 
@@ -217,16 +222,21 @@ def render_animated(
     """Render a view's animation loop (blocking: run in the executor).
 
     None when the engine failed a frame: callers fall back to the still.
+    Over the upload budget, the loop is drawn again from the cells'
+    lighter states (``Widget.lighter_animation``: a radar's stepped
+    frames) rather than giving the device a still.
 
     Memoized per layout (``Layout.animation_memo``, one loop each), on
     its exact input: the layers handed to the engine (every document,
-    rect and glow pass, ``Layout.animation_layers``), the frame times,
-    the canvas size and background, and the GIF's rate, rotation and
-    size. Renders are deterministic, so a view whose documents did not
-    change (a radar between two snapshots) costs building them and one
-    comparison, not every frame and the encoding again; anything drawn
-    differently changes a document and renders anew. A failed render is
-    not remembered.
+    rect and glow pass, ``Layout.animation_layers``) and those of the
+    lighter states, the frame times, the canvas size and background, and
+    the GIF's rate, rotation, kept colours and size. Renders are
+    deterministic, so a view whose documents did not change (a radar
+    between two snapshots) costs building them and one comparison, not
+    every frame and the encoding again; anything drawn differently
+    changes a document and renders anew. An over-budget loop is
+    remembered with its lighter fallback, so it is drawn twice once, then
+    not at all. A failed render is not remembered.
     """
     # The loop is the longest any animated widget asks for (ambient
     # animations want 2-4s; a short loop would visibly jump).
@@ -237,23 +247,57 @@ def render_animated(
     ]
     timing = frame_timing(max((s for s in requested if s), default=None))
     layers = layout.animation_layers(renderer, widget_states)
+    # What the over-budget fallback would draw is part of the input too
+    lighter = _lighter_states(layout, widget_states)
+    lighter_layers = layout.animation_layers(renderer, lighter) if lighter is not None else None
+    keep_colors = layout.animation_key_colors()
     key = (
         layers,
+        lighter_layers,
         timing.times,
         timing.fps,
         rotation,
+        tuple(keep_colors),
         (layout.width, layout.height, layout.theme.background),
         (renderer.width, renderer.height, renderer.scale),
     )
     memo = layout.animation_memo
     if memo is not None and memo.key == key:
         return memo.animation
-    frames = layout.render_animation(renderer, widget_states, list(timing.times), layers=layers)
+    times = list(timing.times)
+    frames = layout.render_animation(renderer, widget_states, times, layers=layers)
     if not frames:
         return None
-    animation = Animation(frames[0], renderer.to_gif(frames, fps=timing.fps, rotation=rotation))
+    gif = renderer.to_gif(frames, fps=timing.fps, rotation=rotation, keep_colors=keep_colors)
+    if len(gif) > MAX_IMAGE_SIZE and lighter is not None:
+        # Over the budget: the cells' lighter loops rather than a still
+        _LOGGER.debug("Animated GIF is %d bytes: rendering the lighter loop", len(gif))
+        fallback = layout.render_animation(renderer, lighter, times, layers=lighter_layers)
+        if fallback:
+            frames = fallback
+            gif = renderer.to_gif(
+                frames, fps=timing.fps, rotation=rotation, keep_colors=keep_colors
+            )
+    animation = Animation(frames[0], gif)
     layout.animation_memo = AnimationMemo(key, animation)
     return animation
+
+
+def _lighter_states(
+    layout: Layout, widget_states: dict[int, WidgetState]
+) -> dict[int, WidgetState] | None:
+    """The states with every animated cell that offers one on its lighter loop.
+
+    None when no cell has one (nothing smaller to try).
+    """
+    swapped = {}
+    for slot in layout.slots:
+        state = widget_states.get(slot.index)
+        if slot.widget is None or state is None or not slot.widget.is_animated():
+            continue
+        if (lighter := slot.widget.lighter_animation(state)) is not None:
+            swapped[slot.index] = lighter
+    return {**widget_states, **swapped} if swapped else None
 
 
 class FrameData(Protocol):
@@ -283,6 +327,11 @@ class FrameData(Protocol):
     @property
     def source_images(self) -> Mapping[str, Image.Image]:
         """Image widget source -> picture."""
+        ...
+
+    @property
+    def radar(self) -> Mapping[Widget, RadarSnapshot]:
+        """Rain Radar widget -> its location's snapshot (``radar_tiles``)."""
         ...
 
     @property
@@ -344,6 +393,10 @@ def assemble_widget_states(
         if isinstance(widget, WeatherWidget) and entity_id:
             forecast = data.weather_forecasts.get(entity_id, [])
 
+        radar: RadarCell | None = None
+        if isinstance(widget, RadarWidget) and (snapshot := data.radar.get(widget)) is not None:
+            radar = _radar_cell(snapshot, slot.rect, widget)
+
         html_data: dict[str, Any] = {}
         if isinstance(widget, HtmlWidget):
             html_data = _html_data(widget, slot.rect, data)
@@ -357,6 +410,7 @@ def assemble_widget_states(
             forecast=forecast,
             now=now,
             templates=data.templates.get(widget, {}),
+            radar=radar,
             **html_data,
         )
 
@@ -389,3 +443,25 @@ def _html_data(
         },
         "pictures": pictures,
     }
+
+
+def _radar_cell(
+    snapshot: RadarSnapshot, rect: tuple[int, int, int, int], widget: RadarWidget
+) -> RadarCell | None:
+    """The radar snapshot cut to a cell; None (the placeholder) if it can't be.
+
+    Decoding (and the smooth animation's in-between moments) happens
+    here, in the executor, once per snapshot, cell size and set of
+    moments. A corrupt tile costs this cell only, never the frame.
+    """
+    x1, y1, x2, y2 = rect
+    width, height = max(1, x2 - x1), max(1, y2 - y1)
+    try:
+        cell = snapshot.for_cell(width, height, widget.frame_times(snapshot.times))
+        if not (widget.animate and widget.smooth and len(cell.frames) > 1):
+            return cell
+        stepped = snapshot.for_cell(width, height, widget.frame_times(snapshot.times, smooth=False))
+        return replace(cell, smooth=True, fallback=stepped)
+    except Exception:
+        _LOGGER.exception("Could not prepare the rain radar images")
+        return None
