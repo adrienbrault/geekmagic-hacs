@@ -1,19 +1,19 @@
-"""Text in user-written HTML widgets that runs past the side of its cell.
+"""Text in user-written HTML widgets that the cell cuts off.
 
 A problem a template author can't see coming, because the data changes
 after the template is written: a template sized for "21.5°C" meets
-"unavailable" or a long friendly name, and Blitz neither clips nor
-ellipsizes it, so the text runs across the bezel. Found by laying the
-cell out once more with every run of text wrapped in an ``inline-block``
-probe (a block's box keeps the block's width, and an inline span reports
-no box, but an inline-block reports the text's real extent), then
-reading the probes' boxes with ``Template.boxes()``. Only the sides: rows
-past the bottom are usually a list clipped on purpose
-(``overflow: hidden``), and the engine doesn't report clipping.
+"unavailable" or a long friendly name, and the text runs past the cell.
+Found by laying the cell out once more with every run of text wrapped in
+an ``inline-block`` probe (a block's box keeps the block's width, and an
+inline span reports no box, but an inline-block reports the text's real
+extent), then reading the probes' boxes with ``Template.boxes()``. Text
+past a side is reported, and past the top or bottom; what an element
+clips on purpose (``overflow: hidden``, ``text-overflow``) is measured
+only where it shows, so a deliberate ellipsis is no false alarm.
 
 HA-free (``view.py`` hands it a layout). Never in the device loop: it
-costs one extra layout pass per HTML cell, so only the AI tools'
-``geekmagic__render_view`` runs it.
+costs one extra layout pass per HTML cell, so only the AI tools' render
+reports run it, and the engine self-test lays out one frame with it.
 """
 
 from __future__ import annotations
@@ -224,7 +224,8 @@ def _with_id(tag: str, number: int) -> tuple[str, str]:
 _HOST_ID = "gm-cellcheck-host"
 _TEMPLATES: dict[tuple[int, int], Any] = {}
 _TEMPLATES_LOCK = threading.Lock()
-_MAX_TEMPLATES = 16
+# Above the 23 cell sizes the layouts have, so a session never recreates one
+_MAX_TEMPLATES = 32
 
 
 def _layout_boxes(document: str, width: int, height: int) -> dict[str, tuple]:
