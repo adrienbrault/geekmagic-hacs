@@ -96,3 +96,33 @@ class TestDegenerateMeasurementFallback:
             TextMetrics().width("second string", 20.0)
         warnings = [r for r in caplog.records if r.levelname == "WARNING"]
         assert len(warnings) == 1
+
+
+class TestTruncateTrustsTheEngine:
+    """``truncate`` never adds "…" to text the engine says fits."""
+
+    def test_whole_text_from_ellipsize_is_kept_whole(self, monkeypatch):
+        """The scaled estimate overshoots, the engine shapes it whole.
+
+        ``width`` scales one measurement at the reference size, which can
+        come out a hair wider than the text shaped at ``px``. Adding "…"
+        to the whole text then made it wider than the box it was cut for
+        ("Washer…" running past a Multi Entity row, PR #330).
+        """
+        calls = []
+
+        def ellipsize(text, **kwargs):
+            calls.append(text)
+            return text  # it fits as shaped at this size
+
+        monkeypatch.setattr(_textfit, "_ellipsize", lambda: ellipsize)
+        metrics = TextMetrics()
+        text = "Washer"
+        width = metrics.width(text, 14.0, "semibold")
+        assert metrics.truncate(text, 14.0, width - 0.5) == text
+        assert calls == [text]
+
+    def test_cut_text_still_ends_in_an_ellipsis(self, monkeypatch):
+        monkeypatch.setattr(_textfit, "_ellipsize", lambda: lambda text, **kwargs: "Livi…")
+        metrics = TextMetrics()
+        assert metrics.truncate("Living room", 14.0, 20.0) == "Livi…"

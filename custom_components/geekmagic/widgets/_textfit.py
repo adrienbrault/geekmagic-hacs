@@ -229,6 +229,11 @@ class TextMetrics:
                 letter_spacing=tracking * px,
                 fonts=_fonts(),
             )
+            # Shaped at ``px`` itself, the whole text can fit where the
+            # estimate scaled from the reference size said it didn't: an
+            # ellipsis added to it would push it past ``max_width``.
+            if not fitted.endswith("…"):
+                return text
             # Map the kept length back onto the ORIGINAL string so the
             # caller's casing survives (the measurer may have uppercased
             # for measurement only), and never leave a space hanging
