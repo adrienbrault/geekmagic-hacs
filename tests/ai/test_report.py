@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 
 import pytest
+from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.geekmagic.ai.render import Rendered
 from custom_components.geekmagic.ai.report import _animation_report
 from custom_components.geekmagic.const import DOMAIN
 from custom_components.geekmagic.store import GeekMagicStore
+from custom_components.geekmagic.websocket import ws_preview_render
 
 from .conftest import ANIMATED, TEMPLATE, Agent, call, html_view, requires_engine
 
@@ -138,6 +141,49 @@ async def test_html_templates_are_checked(api: Agent, store: GeekMagicStore) -> 
         2: ["options.html is empty: the cell says No HTML configured"],
         3: ["empty"],
     }
+
+
+async def test_the_panel_preview_reports_what_agents_read(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore, hass_ws_client
+) -> None:
+    """One collector (problems.py): the editor's warnings are the agents' problems."""
+    long_line = (
+        "<div class='cell'><div style='font-size: 60px; white-space: nowrap'>"
+        "{{ name }} is {{ state }} right now</div></div>"
+    )
+    view_id = await store.async_create_view(
+        name="V",
+        layout="grid_2x3",
+        widgets=[
+            {"type": "entity", "slot": 0, "entity_id": "sensor.gone"},
+            {"type": "gauge", "slot": 1, "entity_id": "binary_sensor.door"},
+            {"type": "html", "slot": 2, "options": {"html": "{{ oops"}},
+            {"type": "html", "slot": 3, "options": {"html": long_line, "entity_id": "sensor.temp"}},
+            {"type": "gauge", "slot": 4, "entity_id": "sensor.temp", "options": {"max": "40"}},
+        ],
+    )
+    report = await call(api, "geekmagic__render_view", view=view_id)
+    agents = {s["slot"]: s["problems"] for s in report["slots"] if s.get("problems")}
+
+    assert await async_setup_component(hass, "websocket_api", {})
+    websocket_api.async_register_command(hass, ws_preview_render)
+    client = await hass_ws_client(hass)
+    await client.send_json(
+        {
+            "id": 1,
+            "type": "geekmagic/preview/render",
+            "view_config": store.views[view_id],
+            "problems": True,
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    panel: dict[int, list[str]] = {}
+    for problem in msg["result"]["problems"]:
+        panel.setdefault(problem["slot"], []).append(problem["message"])
+
+    assert panel == agents
+    assert set(agents) == {0, 1, 2, 3, 4, 5}  # slot 5 is empty
 
 
 async def test_reports_never_echo_a_template(api: Agent, store: GeekMagicStore) -> None:

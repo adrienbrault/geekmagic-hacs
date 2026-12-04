@@ -264,9 +264,11 @@ async def _device_frame(hass, view_config: dict[str, Any], *, animations: bool =
     return coordinator.last_image
 
 
-async def _preview_frame(client, view_config: dict[str, Any]) -> bytes:
+async def _preview_frame(
+    client, view_config: dict[str, Any], msg_id: int = 1, **extra: Any
+) -> bytes:
     await client.send_json(
-        {"id": 1, "type": "geekmagic/preview/render", "view_config": view_config}
+        {"id": msg_id, "type": "geekmagic/preview/render", "view_config": view_config, **extra}
     )
     msg = await client.receive_json()
     assert msg["success"], msg
@@ -290,6 +292,10 @@ async def test_preview_matches_device_frame(hass, hass_ws_client, freezer, world
     preview_png = await _preview_frame(client, view_config)
 
     assert preview_png == device_png, "the preview differs from the frame sent to the device"
+    # The editor's preview asks what is wrong with each cell: checking
+    # (cellcheck's extra layouts included) never changes the frame
+    checked_png = await _preview_frame(client, view_config, 2, problems=True)
+    assert checked_png == device_png, "checking the cells changed the preview"
     # Both sides painting the same "Template error" placeholder would match too
     assert not [
         record

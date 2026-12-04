@@ -19,8 +19,9 @@ wider at the minimum than the box it was fitted into is what the display
 cuts. Text that only shrank is no problem.
 
 HA-free (``view.py`` hands it a layout). Never in the device loop: it
-costs two extra layout passes per HTML cell, so only the AI tools' render
-reports run it, and the engine self-test lays out one frame with it.
+costs two extra layout passes per HTML cell, so only ``problems.render_checked``
+runs it (the AI tools' render reports and the panel editor's preview),
+and the engine self-test lays out one frame with it.
 """
 
 from __future__ import annotations
