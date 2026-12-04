@@ -154,7 +154,7 @@ class TestTextOverflow:
         assert len(cellcheck._TEMPLATES) == 1
 
     def test_a_later_style_block_wins(self) -> None:
-        """Every time, though one template is reused (it cascades blocks by node id)."""
+        """Every time, though one template is reused (in document order since blitz-py 0.8.1)."""
         for size in (90, 100, 110, 120):
             doc = (
                 f"<style>.a {{ font-size: {size}px; white-space: nowrap; }}</style>"
