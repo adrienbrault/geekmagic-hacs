@@ -241,6 +241,17 @@ FLUID_KIT_CSS = """
 """
 
 
+# Shrink-to-fit text (blitz-py >= 0.8.0; older engines ignore it). A block
+# whose unbreakable text (a nowrap line, a long word) is wider than its box
+# lays that text out smaller, down to TEXT_FIT_MIN_PX, then cuts it with
+# "…". It is an inherited custom property and every cell is its own
+# document, so `:root` is the cell: a template's later `<style>` or inline
+# `--text-shrink` wins (`none` opts out). Only HTML widget cells get it for now: the built-ins
+# fit their text in Python (`_textfit`, `_cardfit`).
+TEXT_FIT_MIN_PX = 10
+TEXT_FIT_CSS = f":root {{ --text-shrink: {TEXT_FIT_MIN_PX}px ellipsis; }}"
+
+
 def build_cell_document(fragment: str, theme: Theme) -> str:
     """Wrap a widget fragment into a standalone cell document.
 

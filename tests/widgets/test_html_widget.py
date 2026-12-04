@@ -16,6 +16,7 @@ from custom_components.geekmagic.htmldoc import (
 )
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.html import (
+    TEXT_FIT_STYLE,
     HtmlWidget,
     _render_template,
 )
@@ -111,12 +112,12 @@ class TestTemplateRendering:
             },
             now=datetime.now(tz=UTC),
         )
-        assert widget.render_html(ctx, state) == "Room|21.5|°C|Room"
+        assert widget.render_html(ctx, state) == TEXT_FIT_STYLE + "Room|21.5|°C|Room"
 
     def test_top_level_entity_id_still_feeds_primary_variables(self, ctx, widget_state):
         """Traditional config.entity_id (state.entity) keeps working."""
         widget = make_widget("{{ name }}|{{ state }}{{ unit }}")
-        assert widget.render_html(ctx, widget_state) == "Living Room|21.5°C"
+        assert widget.render_html(ctx, widget_state) == TEXT_FIT_STYLE + "Living Room|21.5°C"
 
     def test_options_entity_missing_falls_back_to_state_entity(self, ctx, widget_state):
         """An unresolvable options entity degrades to state.entity."""
@@ -128,7 +129,7 @@ class TestTemplateRendering:
                 options={"entity_id": "sensor.gone", "html": "{{ state }}"},
             )
         )
-        assert widget.render_html(ctx, widget_state) == "21.5"
+        assert widget.render_html(ctx, widget_state) == TEXT_FIT_STYLE + "21.5"
 
     def test_css_braces_untouched(self, widget_state):
         css = "body { color: red; }"
@@ -213,7 +214,9 @@ class TestRenderFragment:
 
     def test_returns_rendered_template(self, ctx, widget_state):
         widget = make_widget('<div class="t-hero">{{ state }}</div>')
-        assert widget.render_html(ctx, widget_state) == '<div class="t-hero">21.5</div>'
+        assert widget.render_html(ctx, widget_state) == (
+            TEXT_FIT_STYLE + '<div class="t-hero">21.5</div>'
+        )
 
     def test_empty_html_placeholder(self, ctx, widget_state):
         """Placeholder words wrap per-word so they never bleed off panel."""

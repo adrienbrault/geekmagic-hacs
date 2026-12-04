@@ -21,19 +21,22 @@ from .conftest import Agent, call, needs_core_api, requires_engine
 async def test_render_reports_text_past_the_cell(api: Agent, store: GeekMagicStore) -> None:
     """Nothing raises when text runs across the bezel: only the image shows it."""
     big = "<div class='cell'><div style='font-size: 60px; white-space: nowrap'>{}</div></div>"
+    no_fit = "<style>:root {{ --text-shrink: none; }}</style>" + big
     view_id = await store.async_create_view(
         name="V",
         layout="grid_2x2",
         widgets=[
-            {"type": "html", "slot": 0, "options": {"html": big.format("Partly cloudy")}},
-            {"type": "html", "slot": 1, "options": {"html": big.format("21°")}},
+            {"type": "html", "slot": 0, "options": {"html": no_fit.format("Partly cloudy")}},
+            {"type": "html", "slot": 1, "options": {"html": big.format("Partly cloudy")}},
+            {"type": "html", "slot": 2, "options": {"html": big.format("21°")}},
         ],
     )
     result = await call(api, "geekmagic__render_view", view=view_id)
     problems = {s["slot"]: s.get("problems") for s in result["slots"]}
     (overflow,) = problems[0]
     assert re.fullmatch(r'text runs past the side of the cell: "Partly cloudy" by \d+px', overflow)
-    assert problems[1] is None
+    assert problems[1] is None  # shrunk to fit
+    assert problems[2] is None
 
 
 async def test_render_reports_a_widget_that_failed(

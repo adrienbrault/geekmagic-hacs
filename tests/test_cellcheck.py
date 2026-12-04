@@ -25,6 +25,8 @@ from scripts.generate_html_samples import EXAMPLES, EXAMPLES_DIR, widget_state
 requires_engine = pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
 
 HERO = '<div class="cell"><div style="font-size: 82px; font-weight: 800">{{ state }}</div></div>'
+# The same template with text fitting turned off
+NO_FIT = "<style>:root { --text-shrink: none; }</style>" + HERO
 
 
 def html(source: str, slot: int = 0, *, entity: str = "") -> HtmlWidget:
@@ -161,7 +163,7 @@ class TestTextOverflow:
 class TestCellWarnings:
     def test_overflow_per_slot(self) -> None:
         layout = Grid2x2()
-        layout.set_widget(0, html(HERO, 0, entity="sensor.living_temp"))
+        layout.set_widget(0, html(NO_FIT, 0, entity="sensor.living_temp"))
         layout.set_widget(2, html("<div>fine</div>", 2))
         states = {i: widget_state("sensor.living_temp") for i in (0, 2)}
 
@@ -180,18 +182,11 @@ class TestCellWarnings:
     def test_the_gallery_fits(self, theme: str) -> None:
         """Every gallery template fits, in every theme: no false positives.
 
-        Except one true positive: the themes with a wide face push the
-        rings' "486 kcal" past the side (#308 sizes it with ``fit()``).
+        The themes with a wide face used to push the rings' "486 kcal"
+        past the side; it now shrinks a little to fit.
         """
         for stem, entity_id, _ in EXAMPLES:
             source = (EXAMPLES_DIR / f"{stem}.html").read_text()
             layout = fullscreen(source, entity=entity_id, theme=theme)
-            expected = KNOWN_OVERFLOW.get((stem, theme), [])
             warnings = [w.as_dict() for w in cell_warnings(layout, {0: widget_state(entity_id)})]
-            assert warnings == expected, stem
-
-
-KNOWN_OVERFLOW = {
-    ("activity_rings", theme): [{"slot": 0, "kind": "overflow", "items": ["486 kcal"]}]
-    for theme in ("blueprint", "ink", "minimal", "retro")
-}
+            assert warnings == [], stem

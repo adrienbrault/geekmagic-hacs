@@ -33,7 +33,7 @@ from custom_components.geekmagic.layouts.grid import Grid2x2
 from custom_components.geekmagic.preview import MockHass
 from custom_components.geekmagic.websocket import async_register_websocket_commands
 from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
-from custom_components.geekmagic.widgets.html import HtmlWidget
+from custom_components.geekmagic.widgets.html import TEXT_FIT_STYLE, HtmlWidget
 from custom_components.geekmagic.widgets.state import WidgetState, build_entity_states
 from custom_components.geekmagic.widgets.text import TextWidget
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
@@ -184,7 +184,7 @@ class TestPreviewWidgetStates:
         states = _frame_states(make_hass(), {0: widget})
         state = states[0]
         assert "sensor.temp" in state.entities
-        assert widget.render_html(CTX, state) == "Room|21.5|°C"
+        assert widget.render_html(CTX, state) == TEXT_FIT_STYLE + "Room|21.5|°C"
 
     def test_states_and_is_state_dependencies_loaded(self):
         widget = self._html_widget(
@@ -193,13 +193,13 @@ class TestPreviewWidgetStates:
         states = _frame_states(make_hass(), {0: widget})
         state = states[0]
         assert set(state.entities) == {"sensor.other", "light.kitchen"}
-        assert widget.render_html(CTX, state) == "42|ON"
+        assert widget.render_html(CTX, state) == TEXT_FIT_STYLE + "42|ON"
 
     def test_missing_entity_renders_unknown_fallback(self):
         widget = self._html_widget("{{ states('sensor.gone') }}")
         states = _frame_states(make_hass(), {0: widget})
         assert states[0].entities == {}
-        assert widget.render_html(CTX, states[0]) == "unknown"
+        assert widget.render_html(CTX, states[0]) == TEXT_FIT_STYLE + "unknown"
 
     def test_primary_entity_matches_production_shape(self):
         widget = TextWidget(WidgetConfig(widget_type="text", slot=2, entity_id="sensor.temp"))

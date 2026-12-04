@@ -61,7 +61,9 @@ async def test_render_view_tries_changes_without_saving(api: Agent, store: GeekM
 @requires_engine
 async def test_stand_in_states_reach_the_render(api: Agent, store: GeekMagicStore) -> None:
     """A worst case tried on the saved view, not on a scratch copy."""
+    # Text fitting off: too long a value runs past the side
     hero = (
+        "<style>:root { --text-shrink: none; }</style>"
         "<div class='cell'><div style='font-size: 50px; white-space: nowrap'>"
         "{{ state }}</div></div>"
     )
