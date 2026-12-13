@@ -233,7 +233,14 @@ After installation, a **GeekMagic** item appears in your sidebar.
 - **Problems are marked on the cell**: text the cell cuts off, a template error, an entity that doesn't exist, a gauge on something that isn't a number, a widget that failed to draw... A cell with one gets a marker on the preview, and its tab lists what's wrong (hovering the cell shows the list too). These are the checks [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) get with every render
 - **Widgets** are picked from a grouped list, each previewed as it renders in a cell the size of the one you're filling; only the options that apply to your choices are shown
 - **Layout & theme**: 19 layouts drawn as tiles, and 17 themes shown as your own view in each theme
+- **Per-display overrides**: when a view is shared across multiple displays, pick a display above the preview to override any slot's entity or label for that display only (and preview `display.area_name` / `display.name` templates live) — no need to duplicate the view per room
 - **Save** keeps you in the editor; leaving with unsaved changes asks first
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-per-display-overrides.gif" alt="Customizing a shared view per display in the View Editor" width="700">
+</p>
+
+Per-display overrides: switch to a display above the preview, override a slot's entity or label for that display only, and keep the shared view untouched for every other room.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/docs/panel-widgets.png" alt="GeekMagic View Editor's widget picker: every widget type, previewed at the cell's size" width="600">
