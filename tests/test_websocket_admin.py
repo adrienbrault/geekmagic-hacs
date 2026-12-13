@@ -31,6 +31,12 @@ COMMANDS = [
         "cycle": False,
     },
     {
+        "type": "geekmagic/devices/set_view_overrides",
+        "entry_id": "e",
+        "view_id": "v",
+        "overrides": {},
+    },
+    {
         "type": "geekmagic/preview/render",
         "view_config": {
             "layout": "fullscreen",
