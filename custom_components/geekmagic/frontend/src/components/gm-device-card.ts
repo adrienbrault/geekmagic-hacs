@@ -585,8 +585,14 @@ export class GmDeviceCard extends LitElement {
             const schema = this.config?.widget_types?.[widget.type];
             const slotKey = String(widget.slot);
             const override = this._draftOverrides[slotKey] ?? {};
+            const defaultEntity =
+              widget.entity_id ||
+              (typeof widget.options?.entity_id === "string" ? widget.options.entity_id : undefined);
             const showEntity =
-              Boolean(schema?.needs_entity) || Boolean(widget.entity_id) || widget.type === "html";
+              Boolean(schema?.needs_entity) ||
+              Boolean(defaultEntity) ||
+              widget.type === "html" ||
+              widget.type === "text";
             const showLabel = schema?.uses_label !== false;
             return html`<div class="customize-slot">
               <div class="customize-slot-head">
@@ -600,7 +606,7 @@ export class GmDeviceCard extends LitElement {
                       entity: schema?.entity_domains ? { domain: schema.entity_domains } : {},
                     }}
                     .value=${override.entity_id ?? ""}
-                    .label=${widget.entity_id ? `Entity (default: ${widget.entity_id})` : "Entity"}
+                    .label=${defaultEntity ? `Entity (default: ${defaultEntity})` : "Entity"}
                     .required=${false}
                     @value-changed=${(e: CustomEvent) =>
                       this._setSlotOverride(widget.slot, {

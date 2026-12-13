@@ -296,10 +296,10 @@ const xt = (t, e) => {
   let r, a = e === 2 ? "<svg>" : e === 3 ? "<math>" : "", n = K;
   for (let l = 0; l < i; l++) {
     const c = t[l];
-    let d, u, p = -1, f = 0;
-    for (; f < c.length && (n.lastIndex = f, u = n.exec(c), u !== null); ) f = n.lastIndex, n === K ? u[1] === "!--" ? n = Me : u[1] !== void 0 ? n = Le : u[2] !== void 0 ? (Xe.test(u[2]) && (r = RegExp("</" + u[2], "g")), n = L) : u[3] !== void 0 && (n = L) : n === L ? u[0] === ">" ? (n = r ?? K, p = -1) : u[1] === void 0 ? p = -2 : (p = n.lastIndex - u[2].length, d = u[1], n = u[3] === void 0 ? L : u[3] === '"' ? Re : Ne) : n === Re || n === Ne ? n = L : n === Me || n === Le ? n = K : (n = L, r = void 0);
-    const $ = n === L && t[l + 1].startsWith("/>") ? " " : "";
-    a += n === K ? c + yt : p >= 0 ? (s.push(d), c.slice(0, p) + Ye + c.slice(p) + T + $) : c + T + (p === -2 ? l : $);
+    let d, u, p = -1, v = 0;
+    for (; v < c.length && (n.lastIndex = v, u = n.exec(c), u !== null); ) v = n.lastIndex, n === K ? u[1] === "!--" ? n = Me : u[1] !== void 0 ? n = Le : u[2] !== void 0 ? (Xe.test(u[2]) && (r = RegExp("</" + u[2], "g")), n = L) : u[3] !== void 0 && (n = L) : n === L ? u[0] === ">" ? (n = r ?? K, p = -1) : u[1] === void 0 ? p = -2 : (p = n.lastIndex - u[2].length, d = u[1], n = u[3] === void 0 ? L : u[3] === '"' ? Re : Ne) : n === Re || n === Ne ? n = L : n === Me || n === Le ? n = K : (n = L, r = void 0);
+    const f = n === L && t[l + 1].startsWith("/>") ? " " : "";
+    a += n === K ? c + yt : p >= 0 ? (s.push(d), c.slice(0, p) + Ye + c.slice(p) + T + f) : c + T + (p === -2 ? l : f);
   }
   return [tt(t, a + (t[i] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), s];
 };
@@ -316,15 +316,15 @@ class ee {
     for (; (r = N.nextNode()) !== null && c.length < l; ) {
       if (r.nodeType === 1) {
         if (r.hasAttributes()) for (const p of r.getAttributeNames()) if (p.endsWith(Ye)) {
-          const f = u[n++], $ = r.getAttribute(p).split(T), A = /([.?@])?(.*)/.exec(f);
-          c.push({ type: 1, index: a, name: A[2], strings: $, ctor: A[1] === "." ? At : A[1] === "?" ? St : A[1] === "@" ? Ct : le }), r.removeAttribute(p);
+          const v = u[n++], f = r.getAttribute(p).split(T), A = /([.?@])?(.*)/.exec(v);
+          c.push({ type: 1, index: a, name: A[2], strings: f, ctor: A[1] === "." ? At : A[1] === "?" ? St : A[1] === "@" ? Ct : le }), r.removeAttribute(p);
         } else p.startsWith(T) && (c.push({ type: 6, index: a }), r.removeAttribute(p));
         if (Xe.test(r.tagName)) {
-          const p = r.textContent.split(T), f = p.length - 1;
-          if (f > 0) {
+          const p = r.textContent.split(T), v = p.length - 1;
+          if (v > 0) {
             r.textContent = oe ? oe.emptyScript : "";
-            for (let $ = 0; $ < f; $++) r.append(p[$], Q()), N.nextNode(), c.push({ type: 2, index: ++a });
-            r.append(p[f], Q());
+            for (let f = 0; f < v; f++) r.append(p[f], Q()), N.nextNode(), c.push({ type: 2, index: ++a });
+            r.append(p[v], Q());
           }
         }
       } else if (r.nodeType === 8) if (r.data === Qe) c.push({ type: 2, index: a });
@@ -1429,7 +1429,7 @@ var oi = Object.defineProperty, li = Object.getOwnPropertyDescriptor, x = (t, e,
     (n = t[a]) && (r = (s ? n(e, i, r) : n(r)) || r);
   return s && r && oi(e, i, r), r;
 };
-let _ = class extends z {
+let b = class extends z {
   constructor() {
     super(...arguments), this.config = null, this.views = [], this.thumbs = /* @__PURE__ */ new Map(), this.narrow = !1, this._rotation = [], this._skipped = [], this._addOpen = !1, this._adding = /* @__PURE__ */ new Set(), this._brightness = null, this._customizingViewId = null, this._draftOverrides = {}, this._overridePreview = null, this._overridePreviewBusy = !1, this._savingOverrides = !1, this._previewTimer = null, this._previewSeq = 0;
   }
@@ -1707,26 +1707,26 @@ let _ = class extends z {
           <div class="strip" role="list">
             ${i.map((d, u) => {
       var Z, Ce;
-      const p = e.get(d), f = d === a, $ = this._skipped.includes(d), A = Object.keys(((Z = this.device.view_overrides) == null ? void 0 : Z[d]) ?? {}).length, w = $ ? `${p.name} (skipped when cycling)` : p.name;
-      return o`<div class="thumb ${f ? "current" : ""} ${$ ? "skipped" : ""}" role="listitem" data-view-id=${d}>
+      const p = e.get(d), v = d === a, f = this._skipped.includes(d), A = Object.keys(((Z = this.device.view_overrides) == null ? void 0 : Z[d]) ?? {}).length, w = f ? `${p.name} (skipped when cycling)` : p.name;
+      return o`<div class="thumb ${v ? "current" : ""} ${f ? "skipped" : ""}" role="listitem" data-view-id=${d}>
                 <button
                   class="reset thumb-button focus-ring"
-                  aria-current=${f ? "true" : "false"}
+                  aria-current=${v ? "true" : "false"}
                   aria-label=${t ? `Show ${w} now` : w}
-                  title=${f ? `${w} (on screen)` : t ? `Show ${w} now` : w}
+                  title=${v ? `${w} (on screen)` : t ? `Show ${w} now` : w}
                   aria-disabled=${t ? "false" : "true"}
                   @click=${() => t && this._show(d)}
                 >
                   ${this.thumbs.get(d) ? o`<img src=${this.thumbs.get(d)} alt="" draggable="false" />` : o`<span class="skeleton"></span>`}
                   <span class="thumb-name ellipsis">${p.name}</span>
                 </button>
-                ${$ ? o`<span class="skip-badge" title="Skipped when cycling"><ha-icon icon="mdi:debug-step-over"></ha-icon></span>` : h}
+                ${f ? o`<span class="skip-badge" title="Skipped when cycling"><ha-icon icon="mdi:debug-step-over"></ha-icon></span>` : h}
                 ${A ? o`<span class="override-badge" title="Customized for ${this.device.name} (${E(A, "slot")})"><ha-icon icon="mdi:tune-variant"></ha-icon></span>` : h}
                 <gm-menu
                   class="thumb-menu"
                   label="${p.name} actions"
                   .items=${[
-        { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: f || !t },
+        { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: v || !t },
         { key: "edit", label: "Edit view", icon: "mdi:pencil" },
         {
           key: "customize",
@@ -1736,7 +1736,7 @@ let _ = class extends z {
         },
         { key: "earlier", label: "Move earlier", icon: "mdi:arrow-left", disabled: u === 0 },
         { key: "later", label: "Move later", icon: "mdi:arrow-right", disabled: u === i.length - 1 },
-        $ ? { key: "cycle", label: "Include when cycling", icon: "mdi:sync" } : { key: "skip", label: "Skip when cycling", icon: "mdi:debug-step-over" },
+        f ? { key: "cycle", label: "Include when cycling", icon: "mdi:sync" } : { key: "skip", label: "Skip when cycling", icon: "mdi:debug-step-over" },
         { key: "remove", label: "Remove from this display", icon: "mdi:playlist-remove", danger: !0 }
       ]}
                   @action=${(dt) => this._thumbAction(d, this._rotation.indexOf(d), dt.detail)}
@@ -1812,30 +1812,30 @@ let _ = class extends z {
         </div>
         <div class="customize-slots">
           ${e.map((s) => {
-      var d, u;
-      const r = (u = (d = this.config) == null ? void 0 : d.widget_types) == null ? void 0 : u[s.type], a = String(s.slot), n = this._draftOverrides[a] ?? {}, l = !!(r != null && r.needs_entity) || !!s.entity_id || s.type === "html", c = (r == null ? void 0 : r.uses_label) !== !1;
+      var u, p, v;
+      const r = (p = (u = this.config) == null ? void 0 : u.widget_types) == null ? void 0 : p[s.type], a = String(s.slot), n = this._draftOverrides[a] ?? {}, l = s.entity_id || (typeof ((v = s.options) == null ? void 0 : v.entity_id) == "string" ? s.options.entity_id : void 0), c = !!(r != null && r.needs_entity) || !!l || s.type === "html" || s.type === "text", d = (r == null ? void 0 : r.uses_label) !== !1;
       return o`<div class="customize-slot">
               <div class="customize-slot-head">
                 <span class="slot-pill">Slot ${s.slot + 1}</span>
                 <strong>${(r == null ? void 0 : r.name) ?? s.type}</strong>
               </div>
-              ${l ? o`<ha-selector
+              ${c ? o`<ha-selector
                     .hass=${this.hass}
                     .selector=${{
         entity: r != null && r.entity_domains ? { domain: r.entity_domains } : {}
       }}
                     .value=${n.entity_id ?? ""}
-                    .label=${s.entity_id ? `Entity (default: ${s.entity_id})` : "Entity"}
+                    .label=${l ? `Entity (default: ${l})` : "Entity"}
                     .required=${!1}
-                    @value-changed=${(p) => this._setSlotOverride(s.slot, {
-        entity_id: p.detail.value || void 0
+                    @value-changed=${(f) => this._setSlotOverride(s.slot, {
+        entity_id: f.detail.value || void 0
       })}
                   ></ha-selector>` : h}
-              ${c ? o`<ha-input
+              ${d ? o`<ha-input
                     label=${s.label ? `Label (default: ${s.label})` : "Label override"}
                     .value=${n.label ?? ""}
-                    @input=${(p) => this._setSlotOverride(s.slot, {
-        label: p.target.value || void 0
+                    @input=${(f) => this._setSlotOverride(s.slot, {
+        label: f.target.value || void 0
       })}
                   ></ha-input>` : h}
             </div>`;
@@ -1862,7 +1862,7 @@ let _ = class extends z {
     </gm-dialog>`;
   }
 };
-_.styles = [
+b.styles = [
   ce,
   M`
       :host {
@@ -2277,58 +2277,58 @@ _.styles = [
 ];
 x([
   m({ attribute: !1 })
-], _.prototype, "hass", 2);
+], b.prototype, "hass", 2);
 x([
   m({ attribute: !1 })
-], _.prototype, "api", 2);
+], b.prototype, "api", 2);
 x([
   m({ attribute: !1 })
-], _.prototype, "config", 2);
+], b.prototype, "config", 2);
 x([
   m({ attribute: !1 })
-], _.prototype, "device", 2);
+], b.prototype, "device", 2);
 x([
   m({ attribute: !1 })
-], _.prototype, "views", 2);
+], b.prototype, "views", 2);
 x([
   m({ attribute: !1 })
-], _.prototype, "thumbs", 2);
+], b.prototype, "thumbs", 2);
 x([
   m({ type: Boolean })
-], _.prototype, "narrow", 2);
+], b.prototype, "narrow", 2);
 x([
   g()
-], _.prototype, "_rotation", 2);
+], b.prototype, "_rotation", 2);
 x([
   g()
-], _.prototype, "_skipped", 2);
+], b.prototype, "_skipped", 2);
 x([
   g()
-], _.prototype, "_addOpen", 2);
+], b.prototype, "_addOpen", 2);
 x([
   g()
-], _.prototype, "_adding", 2);
+], b.prototype, "_adding", 2);
 x([
   g()
-], _.prototype, "_brightness", 2);
+], b.prototype, "_brightness", 2);
 x([
   g()
-], _.prototype, "_customizingViewId", 2);
+], b.prototype, "_customizingViewId", 2);
 x([
   g()
-], _.prototype, "_draftOverrides", 2);
+], b.prototype, "_draftOverrides", 2);
 x([
   g()
-], _.prototype, "_overridePreview", 2);
+], b.prototype, "_overridePreview", 2);
 x([
   g()
-], _.prototype, "_overridePreviewBusy", 2);
+], b.prototype, "_overridePreviewBusy", 2);
 x([
   g()
-], _.prototype, "_savingOverrides", 2);
-_ = x([
+], b.prototype, "_savingOverrides", 2);
+b = x([
   V("gm-device-card")
-], _);
+], b);
 function ci(t, e, i) {
   return t.filter((s) => s.assigned_views.includes(e)).filter((s) => {
     var a, n;
@@ -2836,21 +2836,21 @@ let j = class extends z {
     return o`<div class="array">
       <div class="array-title">${t.label}</div>
       ${e.map((c, d) => {
-      const u = `${i}-${d}`, p = this._expanded.has(u), f = (A) => {
+      const u = `${i}-${d}`, p = this._expanded.has(u), v = (A) => {
         const w = [...e];
         w[d] = { ...c, ...A }, n(w);
-      }, $ = qt(c, this._friendly, "New entity");
+      }, f = qt(c, this._friendly, "New entity");
       return o`<div class="array-item ${p ? "open" : ""}">
           <div class="array-item-header">
             <button class="reset grow row" aria-expanded=${p ? "true" : "false"} @click=${() => l(u)}>
               ${c.entity_id ? o`<ha-state-icon .hass=${this.hass} .stateObj=${this.hass.states[c.entity_id]}></ha-state-icon>` : o`<ha-icon icon="mdi:plus-circle-outline"></ha-icon>`}
-              <span class="array-item-title ellipsis grow ${c.entity_id ? "" : "muted"}">${$}</span>
+              <span class="array-item-title ellipsis grow ${c.entity_id ? "" : "muted"}">${f}</span>
             </button>
             <ha-icon-button .path=${S.up} label="Move up" .disabled=${d === 0} @click=${() => n(te(e, d, -1))}></ha-icon-button>
             <ha-icon-button .path=${S.down} label="Move down" .disabled=${d === e.length - 1} @click=${() => n(te(e, d, 1))}></ha-icon-button>
             <ha-icon-button .path=${S.delete} label="Remove" @click=${() => n(e.filter((A, w) => w !== d))}></ha-icon-button>
           </div>
-          <div class="array-item-content ${p ? "" : "collapsed"}">${a(c, f)}</div>
+          <div class="array-item-content ${p ? "" : "collapsed"}">${a(c, v)}</div>
         </div>`;
     })}
       <ha-button
@@ -3044,13 +3044,13 @@ re([
 j = re([
   V("gm-widget-options")
 ], j);
-var Li = Object.defineProperty, Ni = Object.getOwnPropertyDescriptor, y = (t, e, i, s) => {
+var Li = Object.defineProperty, Ni = Object.getOwnPropertyDescriptor, $ = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Ni(e, i) : e, a = t.length - 1, n; a >= 0; a--)
     (n = t[a]) && (r = (s ? n(e, i, r) : n(r)) || r);
   return s && r && Li(e, i, r), r;
 };
 const Ze = ["values", "home", "time", "history", "pictures", "custom"];
-let v = class extends z {
+let _ = class extends z {
   constructor() {
     super(...arguments), this.devices = [], this.previews = {
       url: "/geekmagic_previews",
@@ -3310,16 +3310,16 @@ let v = class extends z {
         >
           <div class="overlay" role="listbox" aria-label="Slots" @keydown=${this._overlayKeys}>
             ${this._rects().map(([n, l, c, d], u) => {
-      const p = R(this._draft, u), f = u === this._slot, $ = a.get(u) ?? [], A = bi($);
+      const p = R(this._draft, u), v = u === this._slot, f = a.get(u) ?? [], A = bi(f);
       return o`<button
-                class="slot-hit ${f ? "selected" : ""} ${p != null && p.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== u ? "drop" : ""}"
+                class="slot-hit ${v ? "selected" : ""} ${p != null && p.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== u ? "drop" : ""}"
                 style="left:${n * 100}%;top:${l * 100}%;width:${c * 100}%;height:${d * 100}%"
                 role="option"
-                aria-selected=${f ? "true" : "false"}
-                aria-label=${A ? `${this._slotName(u)}, ${E($.length, "problem")}` : this._slotName(u)}
-                title=${A ? $.map((w) => w.text).join(`
+                aria-selected=${v ? "true" : "false"}
+                aria-label=${A ? `${this._slotName(u)}, ${E(f.length, "problem")}` : this._slotName(u)}
+                title=${A ? f.map((w) => w.text).join(`
 `) : h}
-                tabindex=${f ? 0 : -1}
+                tabindex=${v ? 0 : -1}
                 draggable=${p != null && p.type ? "true" : "false"}
                 @click=${() => this._select(u)}
                 @dragstart=${(w) => {
@@ -3564,7 +3564,7 @@ let v = class extends z {
     `;
   }
 };
-v.styles = [
+_.styles = [
   ce,
   M`
       :host {
@@ -3994,73 +3994,73 @@ v.styles = [
       }
     `
 ];
-y([
+$([
   m({ attribute: !1 })
-], v.prototype, "hass", 2);
-y([
+], _.prototype, "hass", 2);
+$([
   m({ attribute: !1 })
-], v.prototype, "config", 2);
-y([
+], _.prototype, "config", 2);
+$([
   m({ attribute: !1 })
-], v.prototype, "api", 2);
-y([
+], _.prototype, "api", 2);
+$([
   m({ attribute: !1 })
-], v.prototype, "view", 2);
-y([
+], _.prototype, "view", 2);
+$([
   m({ attribute: !1 })
-], v.prototype, "devices", 2);
-y([
+], _.prototype, "devices", 2);
+$([
   m({ attribute: !1 })
-], v.prototype, "previews", 2);
-y([
+], _.prototype, "previews", 2);
+$([
   g()
-], v.prototype, "_draft", 2);
-y([
+], _.prototype, "_draft", 2);
+$([
   g()
-], v.prototype, "_saved", 2);
-y([
+], _.prototype, "_saved", 2);
+$([
   g()
-], v.prototype, "_slot", 2);
-y([
+], _.prototype, "_slot", 2);
+$([
   g()
-], v.prototype, "_tab", 2);
-y([
+], _.prototype, "_tab", 2);
+$([
   g()
-], v.prototype, "_changingType", 2);
-y([
+], _.prototype, "_changingType", 2);
+$([
   g()
-], v.prototype, "_brokenPreviews", 2);
-y([
+], _.prototype, "_brokenPreviews", 2);
+$([
   g()
-], v.prototype, "_saving", 2);
-y([
+], _.prototype, "_saving", 2);
+$([
   g()
-], v.prototype, "_discardOpen", 2);
-y([
+], _.prototype, "_discardOpen", 2);
+$([
   g()
-], v.prototype, "_preview", 2);
-y([
+], _.prototype, "_preview", 2);
+$([
   g()
-], v.prototype, "_animation", 2);
-y([
+], _.prototype, "_animation", 2);
+$([
   g()
-], v.prototype, "_themeTiles", 2);
-y([
+], _.prototype, "_themeTiles", 2);
+$([
   g()
-], v.prototype, "_width", 2);
-y([
+], _.prototype, "_width", 2);
+$([
   g()
-], v.prototype, "_dragFrom", 2);
-v = y([
+], _.prototype, "_dragFrom", 2);
+_ = $([
   V("gm-view-editor")
-], v);
+], _);
 var Ri = Object.defineProperty, Ui = Object.getOwnPropertyDescriptor, k = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Ui(e, i) : e, a = t.length - 1, n; a >= 0; a--)
     (n = t[a]) && (r = (s ? n(e, i, r) : n(r)) || r);
   return s && r && Ri(e, i, r), r;
 };
 const fe = (t) => JSON.stringify([t.layout, t.theme, t.widgets]), Di = 3e4;
-let b = class extends z {
+let y = class extends z {
   constructor() {
     super(...arguments), this.narrow = !1, this._config = null, this._views = [], this._devices = [], this._loadError = null, this._editing = null, this._thumbs = /* @__PURE__ */ new Map(), this._failedThumbs = /* @__PURE__ */ new Set(), this._createOpen = !1, this._newName = "", this._creating = !1, this._createError = null, this._deleting = null, this._width = 1200, this._api = new Lt(() => this.hass), this._thumbKeys = /* @__PURE__ */ new Map(), this._watched = /* @__PURE__ */ new Map(), this._thumbsRefreshing = !1, this._resize = new ResizeObserver((t) => {
       var e;
@@ -4357,7 +4357,7 @@ let b = class extends z {
     </gm-dialog>`;
   }
 };
-b.styles = [
+y.styles = [
   ce,
   M`
       :host {
@@ -4527,58 +4527,58 @@ b.styles = [
 ];
 k([
   m({ attribute: !1 })
-], b.prototype, "hass", 2);
+], y.prototype, "hass", 2);
 k([
   m({ type: Boolean })
-], b.prototype, "narrow", 2);
+], y.prototype, "narrow", 2);
 k([
   m({ attribute: !1 })
-], b.prototype, "route", 2);
+], y.prototype, "route", 2);
 k([
   m({ attribute: !1 })
-], b.prototype, "panel", 2);
+], y.prototype, "panel", 2);
 k([
   g()
-], b.prototype, "_config", 2);
+], y.prototype, "_config", 2);
 k([
   g()
-], b.prototype, "_views", 2);
+], y.prototype, "_views", 2);
 k([
   g()
-], b.prototype, "_devices", 2);
+], y.prototype, "_devices", 2);
 k([
   g()
-], b.prototype, "_loadError", 2);
+], y.prototype, "_loadError", 2);
 k([
   g()
-], b.prototype, "_editing", 2);
+], y.prototype, "_editing", 2);
 k([
   g()
-], b.prototype, "_thumbs", 2);
+], y.prototype, "_thumbs", 2);
 k([
   g()
-], b.prototype, "_failedThumbs", 2);
+], y.prototype, "_failedThumbs", 2);
 k([
   g()
-], b.prototype, "_createOpen", 2);
+], y.prototype, "_createOpen", 2);
 k([
   g()
-], b.prototype, "_newName", 2);
+], y.prototype, "_newName", 2);
 k([
   g()
-], b.prototype, "_creating", 2);
+], y.prototype, "_creating", 2);
 k([
   g()
-], b.prototype, "_createError", 2);
+], y.prototype, "_createError", 2);
 k([
   g()
-], b.prototype, "_deleting", 2);
+], y.prototype, "_deleting", 2);
 k([
   g()
-], b.prototype, "_width", 2);
-b = k([
+], y.prototype, "_width", 2);
+y = k([
   V("geekmagic-panel")
-], b);
+], y);
 export {
-  b as GeekMagicPanel
+  y as GeekMagicPanel
 };

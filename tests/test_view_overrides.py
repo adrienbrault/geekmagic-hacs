@@ -17,7 +17,7 @@ from custom_components.geekmagic.const import (
     LAYOUT_GRID_2X2,
 )
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
-from custom_components.geekmagic.frame import resolve_display_context
+from custom_components.geekmagic.frame import FrameInputs, resolve_display_context
 from custom_components.geekmagic.services import (
     normalize_view_overrides,
     set_view_overrides,
@@ -26,7 +26,10 @@ from custom_components.geekmagic.services import (
 )
 from custom_components.geekmagic.store import GeekMagicStore
 from custom_components.geekmagic.templating import WidgetTemplates
-from custom_components.geekmagic.view import apply_view_overrides
+from custom_components.geekmagic.view import (
+    apply_view_overrides,
+    build_layout,
+)
 from custom_components.geekmagic.websocket import async_register_websocket_commands
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.entity import EntityWidget
@@ -188,28 +191,73 @@ class TestDisplayContext:
         # Default empty display does not error
         assert _render_template(source, WidgetState()) == "<div> - </div>"
 
-    def test_html_widget_entity_override_changes_primary_entity(self):
+    def test_html_widget_entity_override_replaces_options_entity_id(self):
         view = {
             CONF_LAYOUT: LAYOUT_GRID_2X2,
             CONF_WIDGETS: [
                 {
                     "type": "html",
                     "slot": 0,
-                    "entity_id": "sensor.living_temp",
-                    "options": {"html": "<div>{{ state }}</div>"},
+                    "options": {
+                        "entity_id": "sensor.living_temp",
+                        "html": "<div>{{ state }}</div>",
+                    },
                 }
             ],
         }
         overridden = apply_view_overrides(view, {"0": {"entity_id": "sensor.bedroom_temp"}})
-        w = HtmlWidget(
-            WidgetConfig(
-                widget_type="html",
-                slot=0,
-                entity_id=overridden[CONF_WIDGETS][0]["entity_id"],
-                options=overridden[CONF_WIDGETS][0]["options"],
-            )
+        # Original view's options dict is not mutated
+        assert view[CONF_WIDGETS][0]["options"]["entity_id"] == "sensor.living_temp"
+        assert overridden[CONF_WIDGETS][0]["options"]["entity_id"] == "sensor.bedroom_temp"
+
+        layout = build_layout(overridden)
+        widget = layout.slots[0].widget
+        assert isinstance(widget, HtmlWidget)
+        assert widget.dynamic_entity_id == "sensor.bedroom_temp"
+        assert widget.get_entities() == ["sensor.bedroom_temp"]
+
+    async def test_html_widget_dynamic_states_from_display_area_id(self, hass):
+        """The exact issue #345 template: dynamic entity IDs derived from display.area_id."""
+        hass.states.async_set(
+            "sensor.room_map",
+            "ok",
+            {
+                "rooms": {
+                    "bedroom": {
+                        "temperature": "sensor.bedroom_temp",
+                        "humidity": "sensor.bedroom_humidity",
+                    }
+                }
+            },
         )
-        assert w.get_entities() == ["sensor.bedroom_temp"]
+        hass.states.async_set("sensor.bedroom_temp", "21.4")
+        hass.states.async_set("sensor.bedroom_humidity", "48")
+
+        source = (
+            "{% set room = state_attr('sensor.room_map', 'rooms')[display.area_id] %}"
+            "<div>{{ display.area_name }}</div>"
+            "<div>{{ states(room.temperature) }}° · {{ states(room.humidity) }} %</div>"
+        )
+        layout = build_layout(
+            {
+                CONF_LAYOUT: LAYOUT_GRID_2X2,
+                CONF_WIDGETS: [{"type": "html", "slot": 0, "options": {"html": source}}],
+            }
+        )
+        inputs = FrameInputs(
+            hass,
+            display={
+                "device_id": "dev-bed",
+                "name": "Bedroom TV",
+                "area_id": "bedroom",
+                "area_name": "Bedroom",
+            },
+        )
+        states = inputs.widget_states(layout)
+        widget = layout.slots[0].widget
+        assert isinstance(widget, HtmlWidget)
+        rendered = _render_template(source, states[0], widget.dynamic_entity_id)
+        assert rendered == "<div>Bedroom</div><div>21.4° · 48 %</div>"
 
 
 class TestCoordinatorAndWebsocketOverrides:

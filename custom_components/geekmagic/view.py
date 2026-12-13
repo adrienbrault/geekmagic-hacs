@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from PIL import Image as PILImage
@@ -76,7 +77,12 @@ from .widgets.html import HtmlWidget
 from .widgets.image import ImageWidget
 from .widgets.media import MediaWidget
 from .widgets.radar import RadarWidget
-from .widgets.state import WidgetState, build_entity_states, empty_display_context
+from .widgets.state import (
+    WidgetState,
+    build_entity_states,
+    empty_display_context,
+    snapshot_entity,
+)
 from .widgets.theme import get_theme
 from .widgets.weather import WeatherWidget
 
@@ -149,6 +155,13 @@ def apply_view_overrides(
         entity_id = slot_override.get("entity_id")
         if isinstance(entity_id, str) and entity_id:
             updated["entity_id"] = entity_id
+            raw_options = updated.get("options")
+            if updated.get("type") in ("html", "text") or (
+                isinstance(raw_options, dict) and "entity_id" in raw_options
+            ):
+                opts = dict(raw_options) if isinstance(raw_options, dict) else {}
+                opts["entity_id"] = entity_id
+                updated["options"] = opts
             changed = True
         label = slot_override.get("label")
         if isinstance(label, str) and label:
@@ -407,6 +420,7 @@ def assemble_widget_states(
     """
     states: dict[int, WidgetState] = {}
     display_ctx = dict(display) if display is not None else empty_display_context()
+    lookup = partial(snapshot_entity, get_state)
 
     for slot in layout.slots:
         widget = slot.widget
@@ -457,6 +471,7 @@ def assemble_widget_states(
             now=now,
             templates=data.templates.get(widget, {}),
             display=display_ctx,
+            lookup_entity=lookup,
             radar=radar,
             **html_data,
         )
