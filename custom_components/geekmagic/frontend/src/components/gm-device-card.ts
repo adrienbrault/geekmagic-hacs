@@ -176,6 +176,17 @@ export class GmDeviceCard extends LitElement {
     this._scheduleOverridePreview(200);
   }
 
+  private _cleanedOverrides(): ViewOverrides {
+    const cleaned: ViewOverrides = {};
+    for (const [slot, entry] of Object.entries(this._draftOverrides)) {
+      const next: SlotOverride = {};
+      if (entry.entity_id?.trim()) next.entity_id = entry.entity_id.trim();
+      if (entry.label?.trim()) next.label = entry.label.trim();
+      if (Object.keys(next).length) cleaned[slot] = next;
+    }
+    return cleaned;
+  }
+
   private _scheduleOverridePreview(delayMs: number): void {
     if (this._previewTimer !== null) {
       window.clearTimeout(this._previewTimer);
@@ -197,7 +208,7 @@ export class GmDeviceCard extends LitElement {
     try {
       const res = await this.api.render(view, {
         entryId: this.device.entry_id,
-        overrides: this._draftOverrides,
+        overrides: this._cleanedOverrides(),
       });
       if (seq === this._previewSeq && this._customizingViewId === viewId) {
         this._overridePreview = imageUrl(res);
@@ -216,7 +227,7 @@ export class GmDeviceCard extends LitElement {
     if (!viewId || this._savingOverrides) return;
     this._savingOverrides = true;
     try {
-      await this.api.setViewOverrides(this.device.entry_id, viewId, this._draftOverrides);
+      await this.api.setViewOverrides(this.device.entry_id, viewId, this._cleanedOverrides());
       this._closeCustomize();
       this._changed();
     } catch (err) {
@@ -575,15 +586,12 @@ export class GmDeviceCard extends LitElement {
             const slotKey = String(widget.slot);
             const override = this._draftOverrides[slotKey] ?? {};
             const showEntity =
-              schema?.needs_entity !== false || Boolean(widget.entity_id) || widget.type === "html";
+              Boolean(schema?.needs_entity) || Boolean(widget.entity_id) || widget.type === "html";
             const showLabel = schema?.uses_label !== false;
             return html`<div class="customize-slot">
               <div class="customize-slot-head">
                 <span class="slot-pill">Slot ${widget.slot + 1}</span>
                 <strong>${schema?.name ?? widget.type}</strong>
-                ${widget.entity_id
-                  ? html`<span class="muted ellipsis">Default: ${widget.entity_id}</span>`
-                  : nothing}
               </div>
               ${showEntity
                 ? html`<ha-selector
@@ -606,7 +614,7 @@ export class GmDeviceCard extends LitElement {
                     .value=${override.label ?? ""}
                     @input=${(e: Event) =>
                       this._setSlotOverride(widget.slot, {
-                        label: (e.target as HTMLInputElement).value.trim() || undefined,
+                        label: (e.target as HTMLInputElement).value || undefined,
                       })}
                   ></ha-input>`
                 : nothing}

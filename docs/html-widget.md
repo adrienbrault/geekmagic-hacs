@@ -47,6 +47,7 @@ The **HTML Template** option is a Jinja template with access to entity data:
 - `state`, `name`, `unit`, `attributes`: the widget's configured entity
 - `states('sensor.x')`, `state_attr('sensor.x', 'attr')`, `is_state('sensor.x', 'on')`: any referenced entity is tracked and pre-fetched automatically
 - `now`: timezone-aware current datetime
+- `display`: the rendering display (`display.device_id`, `display.name`, `display.area_id`, `display.area_name`; empty strings when rendering without a display)
 - `forecast()`, `history()` and `picture()`: what the Weather, Chart, Camera and Media widgets draw (see [Data from Home Assistant](#data-from-home-assistant))
 - `ring()`, `arc()`, `bar()`, `sparkline()`, `icon()` and `color()`: the built-in widgets' drawing helpers (see [Drawing helpers](#drawing-helpers))
 - Theme colors as CSS variables: `var(--text-primary)`, `var(--text-secondary)`, `var(--text-tertiary)`, `var(--primary)`, `var(--success)`, `var(--warning)`, `var(--error)`, `var(--info)`, `var(--muted)`, `var(--bg)`, plus `var(--chip-bg)`, `var(--hairline)` and `var(--track)` (neutral fills and strokes that work on light themes too), `var(--accent-0)`…`var(--accent-N)` and `var(--radius)`
