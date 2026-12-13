@@ -22,6 +22,16 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def empty_display_context() -> dict[str, str]:
+    """Return an empty ``display`` template context (when not rendering for a display)."""
+    return {
+        "device_id": "",
+        "name": "",
+        "area_id": "",
+        "area_name": "",
+    }
+
+
 @dataclass(frozen=True)
 class EntityState:
     """Immutable snapshot of a Home Assistant entity state.
@@ -124,6 +134,10 @@ class WidgetState:
     # a source without an entry (failed, or no hass to render it) is shown
     # raw. See ``Widget.template_sources``.
     templates: dict[str, str] = field(default_factory=dict)
+
+    # The display rendering this frame (device_id, name, area_id, area_name).
+    # Empty strings when rendering without a display (e.g. generic preview).
+    display: dict[str, str] = field(default_factory=empty_display_context)
 
     def get_entity(self, entity_id: str) -> EntityState | None:
         """Get entity by ID, checking primary first then entities dict."""

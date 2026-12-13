@@ -176,6 +176,7 @@ def _build_template_context(
         "unit": entity.unit if entity else "",
         "attributes": entity.attributes if entity else {},
         "now": state.now,
+        "display": dict(state.display),
         "states": states,
         "state_attr": state_attr,
         "is_state": is_state,
@@ -260,6 +261,10 @@ TEMPLATE_REFERENCE: dict[str, Any] = {
         ),
         "entity": "that entity as an object (entity.state, entity.attributes, ...); None if none",
         "now": "the current time (timezone-aware datetime)",
+        "display": (
+            "the rendering display: display.device_id, display.name, display.area_id, "
+            "display.area_name (empty strings when not rendering for a specific display)"
+        ),
     },
     "functions": {
         "states('sensor.x')": "an entity's state, as a string ('unknown' if it doesn't exist)",

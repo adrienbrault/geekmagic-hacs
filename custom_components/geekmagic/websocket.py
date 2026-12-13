@@ -22,6 +22,7 @@ from .const import (
     CONF_REFRESH_INTERVAL,
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SKIPPED_VIEWS,
+    CONF_VIEW_OVERRIDES,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
@@ -33,11 +34,23 @@ from .const import (
     THEME_OPTIONS,
 )
 from .engine_probe import async_engine_ready
-from .frame import FrameInputs
+from .frame import FrameInputs, resolve_display_context
 from .problems import Problem, merge, render_checked, view_problems
 from .renderer import Renderer
-from .services import set_views_cycling, with_skipped_views
-from .view import LAYOUT_CLASSES, build_layout, layout_widgets, render_animated, render_still
+from .services import (
+    normalize_view_overrides,
+    set_view_overrides,
+    set_views_cycling,
+    with_assigned_views,
+)
+from .view import (
+    LAYOUT_CLASSES,
+    apply_view_overrides,
+    build_layout,
+    layout_widgets,
+    render_animated,
+    render_still,
+)
 from .widgets import WIDGET_TYPE_SCHEMAS
 
 if TYPE_CHECKING:
@@ -77,6 +90,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_devices_settings)
     websocket_api.async_register_command(hass, ws_devices_show_view)
     websocket_api.async_register_command(hass, ws_devices_set_view_cycling)
+    websocket_api.async_register_command(hass, ws_devices_set_view_overrides)
 
     # Preview
     websocket_api.async_register_command(hass, ws_preview_render)
@@ -280,9 +294,7 @@ async def ws_views_delete(
     for entry in hass.config_entries.async_entries(DOMAIN):
         assigned = entry.options.get("assigned_views", [])
         if view_id in assigned:
-            new_options = dict(entry.options)
-            new_options["assigned_views"] = [v for v in assigned if v != view_id]
-            new_options = with_skipped_views(new_options, new_options.get(CONF_SKIPPED_VIEWS, []))
+            new_options = with_assigned_views(entry.options, [v for v in assigned if v != view_id])
             hass.config_entries.async_update_entry(entry, options=new_options)
 
     connection.send_result(msg["id"], {"success": True})
@@ -354,6 +366,7 @@ def _entry_fields(entry: ConfigEntry, options: Mapping[str, Any]) -> dict[str, A
         "entry_id": entry.entry_id,
         "assigned_views": options.get("assigned_views", []),
         "skipped_views": options.get(CONF_SKIPPED_VIEWS, []),
+        "view_overrides": normalize_view_overrides(options.get(CONF_VIEW_OVERRIDES)),
         "refresh_interval": options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL),
         "cycle_interval": options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL),
         "state": entry.state.value,
@@ -490,9 +503,7 @@ async def ws_devices_assign_views(
         connection.send_error(msg["id"], "not_found", "Device not found")
         return
 
-    new_options = dict(entry.options)
-    new_options["assigned_views"] = msg["view_ids"]
-    new_options = with_skipped_views(new_options, new_options.get(CONF_SKIPPED_VIEWS, []))
+    new_options = with_assigned_views(entry.options, msg["view_ids"])
 
     hass.config_entries.async_update_entry(entry, options=new_options)
 
@@ -528,6 +539,33 @@ def ws_devices_set_view_cycling(
         return
     set_views_cycling(hass, entry, [msg["view_id"]], msg["cycle"])
     connection.send_result(msg["id"], {"skipped_views": entry.options.get(CONF_SKIPPED_VIEWS, [])})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "geekmagic/devices/set_view_overrides",
+        vol.Required("entry_id"): str,
+        vol.Required("view_id"): str,
+        vol.Required("overrides"): dict,
+    }
+)
+@callback
+def ws_devices_set_view_overrides(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Set per-display slot overrides (entity_id / label) for one assigned view."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Device not found")
+        return
+    if msg["view_id"] not in entry.options.get("assigned_views", []):
+        connection.send_error(msg["id"], "not_assigned", "The view is not on this display")
+        return
+    overrides = set_view_overrides(hass, entry, msg["view_id"], msg["overrides"])
+    connection.send_result(msg["id"], {"view_overrides": overrides})
 
 
 @websocket_api.require_admin
@@ -591,6 +629,10 @@ async def ws_devices_settings(
         # What is wrong with each cell (``problems``): the editor's preview
         # asks; thumbnails, theme tiles and animations don't
         vol.Optional("problems", default=False): bool,
+        # Optional display entry_id and per-slot overrides, so previews can
+        # show how a shared view renders on a specific display
+        vol.Optional("entry_id"): str,
+        vol.Optional("overrides"): dict,
     }
 )
 @websocket_api.async_response
@@ -625,14 +667,22 @@ async def ws_preview_render(
     """
     try:
         await async_engine_ready(hass)
-        layout = build_layout(msg["view_config"])
+        effective_view = apply_view_overrides(msg["view_config"], msg.get("overrides"))
+        display_entry = _entry(hass, msg["entry_id"]) if msg.get("entry_id") else None
+        display_ctx = resolve_display_context(hass, display_entry)
+        layout = build_layout(effective_view)
         animatable = layout.has_animated_widgets()
-        inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
+        inputs = FrameInputs(
+            hass,
+            fetch_timeout=PREVIEW_IMAGE_TIMEOUT,
+            quiet=True,
+            display=display_ctx,
+        )
         # Templates render last, in the event loop, with no await before
         # the executor job below.
         await inputs.async_gather(layout_widgets(layout))
         check = msg["problems"]
-        known = _known_problems(hass, msg["view_config"], len(layout.slots)) if check else {}
+        known = _known_problems(hass, effective_view, len(layout.slots)) if check else {}
 
         def _render() -> tuple[bytes, bool, int | None, dict[int, list[Problem]] | None]:
             """(image, whether it is the GIF, its size if one was made, what a check found)."""

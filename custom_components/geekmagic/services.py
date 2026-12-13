@@ -14,6 +14,7 @@ changing anything: a typo fails the call, not half of it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -21,11 +22,11 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_SKIPPED_VIEWS, DOMAIN
+from .const import CONF_SKIPPED_VIEWS, CONF_VIEW_OVERRIDES, DOMAIN
 from .coordinator import CONF_ASSIGNED_VIEWS, GeekMagicCoordinator
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
 
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant, ServiceCall
@@ -74,11 +75,95 @@ def with_skipped_views(options: Mapping[str, Any], skipped: Iterable[str]) -> di
     return {**options, CONF_SKIPPED_VIEWS: [v for v in assigned if v in keep]}
 
 
+def normalize_view_overrides(
+    overrides: Mapping[str, Any] | None,
+) -> dict[str, dict[str, dict[str, str]]]:
+    """Normalize per-display view overrides, dropping empty slots and views.
+
+    Shape: ``{view_id: {"0": {"entity_id": "...", "label": "..."}}}``.
+    """
+    if not isinstance(overrides, Mapping):
+        return {}
+    cleaned: dict[str, dict[str, dict[str, str]]] = {}
+    for view_id, slots in overrides.items():
+        if not isinstance(view_id, str) or not isinstance(slots, Mapping):
+            continue
+        cleaned_slots = normalize_slot_overrides(slots)
+        if cleaned_slots:
+            cleaned[view_id] = cleaned_slots
+    return cleaned
+
+
+def normalize_slot_overrides(
+    slots: Mapping[Any, Any] | None,
+) -> dict[str, dict[str, str]]:
+    """Normalize one view's slot override map (``slot -> {entity_id, label}``)."""
+    if not isinstance(slots, Mapping):
+        return {}
+    cleaned_slots: dict[str, dict[str, str]] = {}
+    for slot_key, raw in slots.items():
+        if not isinstance(raw, Mapping):
+            continue
+        try:
+            slot_str = str(int(slot_key))
+        except (TypeError, ValueError):
+            continue
+        if int(slot_str) < 0:
+            continue
+        entry: dict[str, str] = {}
+        entity_id = raw.get("entity_id")
+        if isinstance(entity_id, str) and entity_id.strip():
+            entry["entity_id"] = entity_id.strip()
+        label = raw.get("label")
+        if isinstance(label, str) and label.strip():
+            entry["label"] = label.strip()
+        if entry:
+            cleaned_slots[slot_str] = entry
+    return cleaned_slots
+
+
+def with_view_overrides(
+    options: Mapping[str, Any], overrides: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """``options`` with ``overrides`` pruned to assigned views."""
+    assigned = set(options.get(CONF_ASSIGNED_VIEWS, []))
+    cleaned = {
+        view_id: slots
+        for view_id, slots in normalize_view_overrides(overrides).items()
+        if view_id in assigned
+    }
+    if cleaned:
+        return {**options, CONF_VIEW_OVERRIDES: cleaned}
+    result = dict(options)
+    result.pop(CONF_VIEW_OVERRIDES, None)
+    return result
+
+
 def with_assigned_views(options: Mapping[str, Any], assigned: Iterable[str]) -> dict[str, Any]:
-    """``options`` with ``assigned`` as its views; skipped views it dropped go too."""
-    return with_skipped_views(
+    """``options`` with ``assigned`` as its views; skipped views and overrides it dropped go too."""
+    updated = with_skipped_views(
         {**options, CONF_ASSIGNED_VIEWS: list(assigned)}, options.get(CONF_SKIPPED_VIEWS, [])
     )
+    return with_view_overrides(updated, options.get(CONF_VIEW_OVERRIDES))
+
+
+def set_view_overrides(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    view_id: str,
+    slot_overrides: Mapping[Any, Any],
+) -> dict[str, dict[str, dict[str, str]]]:
+    """Persist per-display slot overrides for one assigned view."""
+    current = normalize_view_overrides(entry.options.get(CONF_VIEW_OVERRIDES))
+    cleaned_slots = normalize_slot_overrides(slot_overrides)
+    if cleaned_slots:
+        current[view_id] = cleaned_slots
+    else:
+        current.pop(view_id, None)
+    options = with_view_overrides(entry.options, current)
+    if options.get(CONF_VIEW_OVERRIDES) != entry.options.get(CONF_VIEW_OVERRIDES):
+        hass.config_entries.async_update_entry(entry, options=options)
+    return normalize_view_overrides(options.get(CONF_VIEW_OVERRIDES))
 
 
 def set_views_cycling(

@@ -19,6 +19,7 @@ no ``homeassistant`` import, and the engine only through
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -75,12 +76,12 @@ from .widgets.html import HtmlWidget
 from .widgets.image import ImageWidget
 from .widgets.media import MediaWidget
 from .widgets.radar import RadarWidget
-from .widgets.state import WidgetState, build_entity_states
+from .widgets.state import WidgetState, build_entity_states, empty_display_context
 from .widgets.theme import get_theme
 from .widgets.weather import WeatherWidget
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
     from datetime import datetime
 
     from PIL import Image
@@ -115,6 +116,49 @@ LAYOUT_CLASSES: dict[str, type[Layout]] = {
 _LOGGER = logging.getLogger(__name__)
 
 PictureKind = Literal["camera", "media"]
+
+
+def apply_view_overrides(
+    view_config: dict[str, Any],
+    overrides: Mapping[str, Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    """Return ``view_config`` with per-display slot overrides applied.
+
+    ``overrides`` maps stringified slot indices (``"0"``, ``"1"``, ...) to a
+    mapping of ``entity_id`` and/or ``label``. Never mutates ``view_config``
+    so shared store views stay untouched.
+    """
+    if not overrides:
+        return view_config
+    widgets = view_config.get(CONF_WIDGETS)
+    if not isinstance(widgets, list):
+        return view_config
+
+    new_widgets: list[dict[str, Any]] = []
+    changed = False
+    for widget in widgets:
+        if not isinstance(widget, dict):
+            new_widgets.append(widget)
+            continue
+        slot = stored_slot(widget)
+        slot_override = overrides.get(str(slot)) if slot is not None else None
+        if not isinstance(slot_override, Mapping):
+            new_widgets.append(widget)
+            continue
+        updated = dict(widget)
+        entity_id = slot_override.get("entity_id")
+        if isinstance(entity_id, str) and entity_id:
+            updated["entity_id"] = entity_id
+            changed = True
+        label = slot_override.get("label")
+        if isinstance(label, str) and label:
+            updated["label"] = label
+            changed = True
+        new_widgets.append(updated)
+
+    if not changed:
+        return view_config
+    return {**view_config, CONF_WIDGETS: new_widgets}
 
 
 def build_layout(view_config: dict[str, Any]) -> Layout:
@@ -353,6 +397,7 @@ def assemble_widget_states(
     get_state: Callable[[str], Any],
     data: FrameData,
     now: datetime,
+    display: Mapping[str, str] | None = None,
 ) -> dict[int, WidgetState]:
     """Each placed widget's ``WidgetState`` (blocking: run in the executor).
 
@@ -361,6 +406,7 @@ def assemble_widget_states(
     shared by every widget.
     """
     states: dict[int, WidgetState] = {}
+    display_ctx = dict(display) if display is not None else empty_display_context()
 
     for slot in layout.slots:
         widget = slot.widget
@@ -410,6 +456,7 @@ def assemble_widget_states(
             forecast=forecast,
             now=now,
             templates=data.templates.get(widget, {}),
+            display=display_ctx,
             radar=radar,
             **html_data,
         )
