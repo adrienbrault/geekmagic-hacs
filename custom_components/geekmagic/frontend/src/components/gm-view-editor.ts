@@ -22,7 +22,9 @@ import type {
   GeekMagicConfig,
   HomeAssistant,
   PreviewResponse,
+  SlotOverride,
   ViewConfig,
+  ViewOverrides,
   WidgetConfig,
   WidgetTypeSchema,
 } from "../types";
@@ -71,6 +73,8 @@ export class GmViewEditor extends LitElement {
   @property({ attribute: false }) view!: ViewConfig;
   /** The displays, to say which would show an animated view as a still. */
   @property({ attribute: false }) devices: DeviceConfig[] = [];
+  /** Optional display entry_id to open scoped to (from a display card's menu). */
+  @property({ attribute: false }) initialDeviceId: string | null = null;
   /** Where the widget picker's previews are served, and their cache key. */
   @property({ attribute: false }) previews: { url: string; version: string } = {
     url: "/geekmagic_previews",
@@ -103,11 +107,29 @@ export class GmViewEditor extends LitElement {
   @state() private _themeTiles = new Map<string, string>();
   @state() private _width = 1200;
   @state() private _dragFrom: number | null = null;
+  /** null = editing the shared view; entry_id = customizing for that display. */
+  @state() private _selectedDeviceId: string | null = null;
+  /** Per-display slot overrides draft (entry_id -> slot -> {entity_id, label}). */
+  @state() private _overridesDraft: Record<string, ViewOverrides> = {};
+  @state() private _savedOverrides = "{}";
+
+  private _renderScope(): { entryId?: string; overrides?: ViewOverrides } {
+    if (!this._selectedDeviceId) return {};
+    return {
+      entryId: this._selectedDeviceId,
+      overrides: this._cleanedOverrides(this._selectedDeviceId),
+    };
+  }
+
+  private _scopeKey(draft: ViewDraft): string {
+    const scope = this._renderScope();
+    return `${renderKey(draft)}|${scope.entryId ?? ""}|${JSON.stringify(scope.overrides ?? {})}`;
+  }
 
   // The editor's still is the one render that asks what is wrong with each
   // cell: thumbnails, theme tiles and animations skip the checks.
   private _queue = new PreviewQueue<ViewDraft, PreviewResponse>(
-    (draft) => this.api.render(draft, { problems: true }),
+    (draft) => this.api.render(draft, { problems: true, ...this._renderScope() }),
     (s) => {
       const fresh = s.result !== this._preview.result;
       if (fresh) this._stillUrl = s.result ? imageUrl(s.result) : null;
@@ -117,14 +139,14 @@ export class GmViewEditor extends LitElement {
   );
   private _animations = new AnimationCache<PreviewResponse>();
   private _autoplay = new Autoplay<ViewDraft, PreviewResponse>({
-    fetch: (draft) => this.api.render(draft, { animate: true }),
+    fetch: (draft) => this.api.render(draft, { animate: true, ...this._renderScope() }),
     onChange: (s) => {
       if (s.result !== this._animation.result) {
         this._animationUrl = s.result?.animated ? imageUrl(s.result) : null;
       }
       this._animation = s;
     },
-    key: renderKey,
+    key: (draft) => this._scopeKey(draft),
     cache: this._animations,
     keep: cacheable,
   });
@@ -134,9 +156,96 @@ export class GmViewEditor extends LitElement {
   private _themeTimer: ReturnType<typeof setTimeout> | undefined;
   private _themeGeneration = 0;
 
-  /** True when the draft differs from what was last loaded or saved. */
+  /** True when the shared view or any display's overrides differ from saved. */
   get dirty(): boolean {
-    return JSON.stringify(this._draft) !== this._saved;
+    return (
+      JSON.stringify(this._draft) !== this._saved ||
+      JSON.stringify(this._allCleanedOverrides()) !== this._savedOverrides
+    );
+  }
+
+  private get _assignedDevices(): DeviceConfig[] {
+    if (!this._draft) return [];
+    return this.devices.filter((d) => d.assigned_views.includes(this._draft.id));
+  }
+
+  private get _selectedDevice(): DeviceConfig | undefined {
+    if (!this._selectedDeviceId) return undefined;
+    return this._assignedDevices.find((d) => d.entry_id === this._selectedDeviceId);
+  }
+
+  private _cleanedOverrides(entryId: string): ViewOverrides {
+    const raw = this._overridesDraft[entryId] ?? {};
+    const cleaned: ViewOverrides = {};
+    for (const [slot, entry] of Object.entries(raw)) {
+      const next: SlotOverride = {};
+      if (entry.entity_id?.trim()) next.entity_id = entry.entity_id.trim();
+      if (entry.label?.trim()) next.label = entry.label.trim();
+      if (Object.keys(next).length) cleaned[slot] = next;
+    }
+    return cleaned;
+  }
+
+  private _allCleanedOverrides(): Record<string, ViewOverrides> {
+    const out: Record<string, ViewOverrides> = {};
+    for (const device of this._assignedDevices) {
+      const cleaned = this._cleanedOverrides(device.entry_id);
+      if (Object.keys(cleaned).length) out[device.entry_id] = cleaned;
+    }
+    return out;
+  }
+
+  private _initOverrides(viewId: string): void {
+    const initial: Record<string, ViewOverrides> = {};
+    for (const device of this.devices) {
+      if (!device.assigned_views.includes(viewId)) continue;
+      const existing = device.view_overrides?.[viewId];
+      if (!existing || !Object.keys(existing).length) continue;
+      const copy: ViewOverrides = {};
+      for (const [slot, entry] of Object.entries(existing)) {
+        copy[slot] = { ...entry };
+      }
+      initial[device.entry_id] = copy;
+    }
+    this._overridesDraft = initial;
+    this._savedOverrides = JSON.stringify(this._allCleanedOverrides());
+  }
+
+  private _selectDevice(entryId: string | null): void {
+    if (this._selectedDeviceId === entryId) return;
+    this._selectedDeviceId = entryId;
+    if (entryId !== null) {
+      this._tab = "widget";
+      this._changingType = false;
+    }
+    this._autoplay.edit(this._draft);
+    this._queue.now(this._draft);
+  }
+
+  private _setSlotOverride(entryId: string, slot: number, patch: Partial<SlotOverride>): void {
+    const key = String(slot);
+    const prevDevice = this._overridesDraft[entryId] ?? {};
+    const merged: SlotOverride = { ...(prevDevice[key] ?? {}), ...patch };
+    if (!merged.entity_id) delete merged.entity_id;
+    if (!merged.label) delete merged.label;
+    const nextDevice = { ...prevDevice };
+    if (Object.keys(merged).length) nextDevice[key] = merged;
+    else delete nextDevice[key];
+    const nextAll = { ...this._overridesDraft };
+    if (Object.keys(nextDevice).length) nextAll[entryId] = nextDevice;
+    else delete nextAll[entryId];
+    this._overridesDraft = nextAll;
+    this._autoplay.edit(this._draft);
+    this._queue.request(this._draft);
+  }
+
+  private _resetDeviceOverrides(entryId: string): void {
+    if (!this._overridesDraft[entryId]) return;
+    const nextAll = { ...this._overridesDraft };
+    delete nextAll[entryId];
+    this._overridesDraft = nextAll;
+    this._autoplay.edit(this._draft);
+    this._queue.now(this._draft);
   }
 
   /** Back arrow: ask first if there are unsaved edits. */
@@ -150,6 +259,14 @@ export class GmViewEditor extends LitElement {
       this._draft = cloneView(this.view);
       this._saved = JSON.stringify(this._draft);
       this._slot = 0;
+      this._initOverrides(this.view.id);
+      this._selectedDeviceId =
+        this.initialDeviceId &&
+        this.devices.some(
+          (d) => d.entry_id === this.initialDeviceId && d.assigned_views.includes(this.view.id)
+        )
+          ? this.initialDeviceId
+          : null;
       this._autoplay.edit(this._draft);
       this._queue.now(this._draft);
     }
@@ -234,12 +351,33 @@ export class GmViewEditor extends LitElement {
   private async _save(): Promise<void> {
     if (this._saving) return;
     const saved = this._draft;
+    const viewDirty = JSON.stringify(saved) !== this._saved;
+    const currentOverrides = this._allCleanedOverrides();
+    const savedOverridesObj = JSON.parse(this._savedOverrides) as Record<string, ViewOverrides>;
+    const changedDevices = this._assignedDevices.filter(
+      (d) =>
+        JSON.stringify(currentOverrides[d.entry_id] ?? {}) !==
+        JSON.stringify(savedOverridesObj[d.entry_id] ?? {})
+    );
     this._saving = true;
     try {
-      await this.api.updateView(saved);
-      this._saved = JSON.stringify(saved);
+      if (viewDirty) {
+        await this.api.updateView(saved);
+        this._saved = JSON.stringify(saved);
+        this.dispatchEvent(new CustomEvent("saved", { detail: cloneView(saved) }));
+      }
+      for (const device of changedDevices) {
+        await this.api.setViewOverrides(
+          device.entry_id,
+          saved.id,
+          currentOverrides[device.entry_id] ?? {}
+        );
+      }
+      if (changedDevices.length) {
+        this._savedOverrides = JSON.stringify(currentOverrides);
+        this.dispatchEvent(new CustomEvent("devices-changed", { bubbles: true, composed: true }));
+      }
       this._notify(`Saved "${saved.name}"`);
-      this.dispatchEvent(new CustomEvent("saved", { detail: cloneView(saved) }));
     } catch (err) {
       this._notify(`Couldn't save "${saved.name}": ${errorMessage(err)}`);
     } finally {
@@ -439,14 +577,49 @@ export class GmViewEditor extends LitElement {
     `;
   }
 
+  private _renderDisplayScope() {
+    const assigned = this._assignedDevices;
+    if (!assigned.length) return nothing;
+    return html`<div class="display-scope" role="radiogroup" aria-label="Display scope">
+      <button
+        type="button"
+        role="radio"
+        aria-checked=${this._selectedDeviceId === null ? "true" : "false"}
+        class="reset scope-pill ${this._selectedDeviceId === null ? "active" : ""}"
+        @click=${() => this._selectDevice(null)}
+      >
+        Shared
+      </button>
+      ${assigned.map((device) => {
+        const active = this._selectedDeviceId === device.entry_id;
+        const hasOverrides = Object.keys(this._cleanedOverrides(device.entry_id)).length > 0;
+        return html`<button
+          type="button"
+          role="radio"
+          aria-checked=${active ? "true" : "false"}
+          class="reset scope-pill ${active ? "active" : ""}"
+          @click=${() => this._selectDevice(device.entry_id)}
+        >
+          <ha-icon icon="mdi:monitor"></ha-icon>
+          <span class="ellipsis">${device.name}</span>
+          ${hasOverrides ? html`<span class="scope-dot" title="Customized"></span>` : nothing}
+        </button>`;
+      })}
+    </div>`;
+  }
+
   private _renderStage(narrow: boolean) {
     const size = this._screenSize(narrow);
     const hidden = overflowWidgets(this._draft, this._slotCount);
     const image = this._animationUrl || this._stillUrl;
     const empty = this._draft.widgets.every((w) => !w.type);
     const problems = this._cellProblems();
+    const activeOverrides = this._selectedDeviceId
+      ? this._cleanedOverrides(this._selectedDeviceId)
+      : {};
     return html`
       <div class="stage-inner">
+        ${this._renderDisplayScope()}
         <gm-screen
           .src=${image}
           .size=${size}
@@ -460,6 +633,7 @@ export class GmViewEditor extends LitElement {
               const selected = slot === this._slot;
               const found = problems.get(slot) ?? [];
               const severity = cellSeverity(found);
+              const hasOverride = Boolean(activeOverrides[String(slot)]);
               return html`<button
                 class="slot-hit ${selected ? "selected" : ""} ${widget?.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== slot ? "drop" : ""}"
                 style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"
@@ -470,9 +644,10 @@ export class GmViewEditor extends LitElement {
                   : this._slotName(slot)}
                 title=${severity ? found.map((p) => p.text).join("\n") : nothing}
                 tabindex=${selected ? 0 : -1}
-                draggable=${widget?.type ? "true" : "false"}
+                draggable=${widget?.type && !this._selectedDeviceId ? "true" : "false"}
                 @click=${() => this._select(slot)}
                 @dragstart=${(e: DragEvent) => {
+                  if (this._selectedDeviceId) return;
                   this._dragFrom = slot;
                   e.dataTransfer?.setData("text/plain", String(slot));
                 }}
@@ -480,7 +655,7 @@ export class GmViewEditor extends LitElement {
                 @dragover=${(e: DragEvent) => e.preventDefault()}
                 @drop=${(e: DragEvent) => {
                   e.preventDefault();
-                  if (this._dragFrom !== null && this._dragFrom !== slot) {
+                  if (!this._selectedDeviceId && this._dragFrom !== null && this._dragFrom !== slot) {
                     this._edit(swapSlots(this._draft, this._dragFrom, slot));
                     this._slot = slot;
                   }
@@ -488,6 +663,9 @@ export class GmViewEditor extends LitElement {
                 }}
               >
                 ${widget?.type ? nothing : html`<ha-svg-icon .path=${mdi.plus}></ha-svg-icon>`}
+                ${hasOverride
+                  ? html`<span class="slot-override-dot" title="Customized for ${this._selectedDevice?.name ?? "this display"}"></span>`
+                  : nothing}
                 ${severity
                   ? html`<span class="slot-problem ${severity}" aria-hidden="true"
                       ><ha-icon
@@ -562,12 +740,107 @@ export class GmViewEditor extends LitElement {
   private _renderWidgetTab() {
     const widget = widgetAt(this._draft, this._slot);
     const schema = widget?.type ? this.config.widget_types[widget.type] : undefined;
+    if (this._selectedDevice) {
+      return this._renderDisplayOverrideTab(this._selectedDevice, widget, schema);
+    }
     if (!widget?.type || !schema || this._changingType) {
       // A type the panel doesn't know says so above the picker
       const problems = this._changingType ? undefined : this._cellProblems().get(this._slot);
       return html`${this._renderProblems(problems)}${this._renderPicker(widget?.type)}`;
     }
     return this._renderWidget(widget, schema);
+  }
+
+  private _renderDisplayOverrideTab(
+    device: DeviceConfig,
+    widget: WidgetConfig | undefined,
+    schema: WidgetTypeSchema | undefined
+  ) {
+    const slot = this._slot;
+    const deviceOverrides = this._overridesDraft[device.entry_id] ?? {};
+    const override = deviceOverrides[String(slot)] ?? {};
+    const hasDeviceOverrides = Object.keys(this._cleanedOverrides(device.entry_id)).length > 0;
+    const hasSlotOverride = Boolean(override.entity_id || override.label);
+    const defaultEntity =
+      widget?.entity_id ||
+      (typeof widget?.options?.entity_id === "string" ? widget.options.entity_id : undefined);
+    const showEntity =
+      Boolean(schema?.needs_entity) ||
+      Boolean(defaultEntity) ||
+      widget?.type === "html" ||
+      widget?.type === "text";
+    const showLabel = schema?.uses_label !== false;
+    return html`
+      <div class="override-banner">
+        <div class="override-banner-text">
+          <strong>${device.name}</strong>
+          <span class="muted">Overrides apply to this display only. Leave blank to inherit from the shared view.</span>
+        </div>
+        ${hasDeviceOverrides
+          ? html`<ha-button
+              size="s"
+              appearance="plain"
+              @click=${() => this._resetDeviceOverrides(device.entry_id)}
+              >Reset all</ha-button
+            >`
+          : nothing}
+      </div>
+      ${this._renderProblems(this._cellProblems().get(slot))}
+      ${this._renderMiniMap()}
+      ${!widget?.type || !schema
+        ? html`<p class="muted">
+            This slot is empty. Switch back to <strong>Shared</strong> to add a widget.
+          </p>`
+        : html`
+            <div class="widget-head">
+              ${this._badge(schema)}
+              <div class="widget-title">
+                <strong>${schema.name}</strong>
+                <span class="muted">Slot ${slot + 1} · ${device.name}</span>
+              </div>
+              ${hasSlotOverride
+                ? html`<ha-button
+                    size="s"
+                    appearance="plain"
+                    @click=${() =>
+                      this._setSlotOverride(device.entry_id, slot, {
+                        entity_id: undefined,
+                        label: undefined,
+                      })}
+                    >Reset slot</ha-button
+                  >`
+                : nothing}
+            </div>
+            ${showEntity
+              ? html`<ha-selector
+                  class="entity-field"
+                  .hass=${this.hass}
+                  .selector=${{
+                    entity: schema.entity_domains ? { domain: schema.entity_domains } : {},
+                  }}
+                  .value=${override.entity_id ?? ""}
+                  .label=${defaultEntity ? `Entity (default: ${defaultEntity})` : "Entity"}
+                  .required=${false}
+                  @value-changed=${(e: CustomEvent) =>
+                    this._setSlotOverride(device.entry_id, slot, {
+                      entity_id: (e.detail.value as string) || undefined,
+                    })}
+                ></ha-selector>`
+              : nothing}
+            ${showLabel
+              ? html`<ha-input
+                  class="label-input"
+                  label=${widget.label ? `Label (default: ${widget.label})` : "Label override"}
+                  hint="Optional. Supports templates like {{ display.area_name }}."
+                  .value=${override.label ?? ""}
+                  @input=${(e: Event) =>
+                    this._setSlotOverride(device.entry_id, slot, {
+                      label: (e.target as HTMLInputElement).value || undefined,
+                    })}
+                ></ha-input>`
+              : nothing}
+          `}
+    `;
   }
 
   private _badge(schema: WidgetTypeSchema | undefined, size = 40) {
@@ -1193,6 +1466,76 @@ export class GmViewEditor extends LitElement {
       }
       .theme-tile .tile-name {
         font-size: 12px;
+      }
+      .display-scope {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        max-width: 100%;
+      }
+      .scope-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 180px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color);
+        background: var(--card-background-color);
+        color: var(--secondary-text-color);
+        font-size: 13px;
+        font-weight: 500;
+        --mdc-icon-size: 16px;
+        transition: border-color 0.12s, background 0.12s, color 0.12s;
+      }
+      .scope-pill:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-text-color);
+      }
+      .scope-pill.active {
+        border-color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 16%, transparent);
+        color: var(--primary-color);
+      }
+      .scope-dot {
+        flex: none;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--primary-color);
+      }
+      .slot-override-dot {
+        position: absolute;
+        bottom: 6px;
+        left: 6px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--primary-color);
+        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7);
+        pointer-events: none;
+      }
+      .override-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--primary-color) 35%, var(--divider-color));
+        background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      .override-banner-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .override-banner ha-button {
+        flex: none;
+        white-space: nowrap;
       }
     `,
   ];

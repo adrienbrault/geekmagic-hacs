@@ -49,6 +49,7 @@ export class GeekMagicPanel extends LitElement {
   @state() private _devices: DeviceConfig[] = [];
   @state() private _loadError: string | null = null;
   @state() private _editing: ViewConfig | null = null;
+  @state() private _editingDeviceId: string | null = null;
   @state() private _thumbs = new Map<string, string>();
   @state() private _failedThumbs = new Set<string>();
   @state() private _createOpen = false;
@@ -289,12 +290,17 @@ export class GeekMagicPanel extends LitElement {
         .api=${this._api}
         .view=${this._editing}
         .devices=${this._devices}
+        .initialDeviceId=${this._editingDeviceId}
         .previews=${{
           url: String(this.panel?.config?.previews_url ?? "/geekmagic_previews"),
           version: String(this.panel?.config?.previews_hash ?? "dev"),
         }}
         @saved=${(e: CustomEvent<ViewConfig>) => this._onSaved(e.detail)}
-        @leave=${() => (this._editing = null)}
+        @devices-changed=${() => this._refreshDevices()}
+        @leave=${() => {
+          this._editing = null;
+          this._editingDeviceId = null;
+        }}
       ></gm-view-editor>`;
     }
     return html`
@@ -337,7 +343,6 @@ export class GeekMagicPanel extends LitElement {
                 (device) => html`<gm-device-card
                   .hass=${this.hass}
                   .api=${this._api}
-                  .config=${this._config}
                   .device=${device}
                   .views=${this._views}
                   .thumbs=${this._thumbs}
@@ -345,7 +350,17 @@ export class GeekMagicPanel extends LitElement {
                   @devices-changed=${() => this._refreshDevices()}
                   @edit-view=${(e: CustomEvent<string>) => {
                     const view = this._views.find((v) => v.id === e.detail);
-                    if (view) this._editing = view;
+                    if (view) {
+                      this._editing = view;
+                      this._editingDeviceId = null;
+                    }
+                  }}
+                  @customize-view=${(e: CustomEvent<{ viewId: string; entryId: string }>) => {
+                    const view = this._views.find((v) => v.id === e.detail.viewId);
+                    if (view) {
+                      this._editing = view;
+                      this._editingDeviceId = e.detail.entryId;
+                    }
                   }}
                 ></gm-device-card>`
               )}
