@@ -54,6 +54,7 @@ import {
 import { kilobytes, plural, slotCount } from "../format";
 import { previewCell, previewSize, previewUrl } from "../widget-previews";
 import { everyMinute } from "../minute-timer";
+import { resolveSelectedValue } from "../select-compat";
 import { CATEGORY_COLORS, CATEGORY_TITLES, mdi, shared } from "../styles";
 import "./gm-dialog";
 import "./gm-menu";
@@ -62,6 +63,9 @@ import "./gm-widget-options";
 
 type Rect = [number, number, number, number];
 type Tab = "widget" | "view";
+
+const SHARED_SCOPE = "__shared__";
+const SCOPE_PILL_MAX_DISPLAYS = 3;
 
 const CATEGORY_ORDER = ["values", "home", "time", "history", "pictures", "custom"];
 
@@ -580,6 +584,35 @@ export class GmViewEditor extends LitElement {
   private _renderDisplayScope() {
     const assigned = this._assignedDevices;
     if (!assigned.length) return nothing;
+    if (assigned.length > SCOPE_PILL_MAX_DISPLAYS) {
+      const options = [
+        { value: SHARED_SCOPE, label: "Shared (all displays)" },
+        ...assigned.map((device) => {
+          const count = Object.keys(this._cleanedOverrides(device.entry_id)).length;
+          return {
+            value: device.entry_id,
+            label: count ? `${device.name} · customized` : device.name,
+          };
+        }),
+      ];
+      const keys = options.map((o) => o.value);
+      const current = this._selectedDeviceId ?? SHARED_SCOPE;
+      return html`<ha-select
+        class="scope-select"
+        label="Display"
+        .value=${current}
+        .options=${options}
+        @selected=${(e: CustomEvent) => {
+          const picked = resolveSelectedValue(e.detail, keys);
+          if (picked && picked !== current) {
+            this._selectDevice(picked === SHARED_SCOPE ? null : picked);
+          }
+        }}
+        @closed=${(e: Event) => e.stopPropagation()}
+      >
+        ${options.map((o) => html`<mwc-list-item value=${o.value}>${o.label}</mwc-list-item>`)}
+      </ha-select>`;
+    }
     return html`<div class="display-scope" role="radiogroup" aria-label="Display scope">
       <button
         type="button"
@@ -1473,6 +1506,9 @@ export class GmViewEditor extends LitElement {
         justify-content: center;
         gap: 6px;
         max-width: 100%;
+      }
+      .scope-select {
+        width: min(100%, 340px);
       }
       .scope-pill {
         display: inline-flex;
