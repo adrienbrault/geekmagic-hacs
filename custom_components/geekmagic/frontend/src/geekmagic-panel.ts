@@ -337,6 +337,7 @@ export class GeekMagicPanel extends LitElement {
                 (device) => html`<gm-device-card
                   .hass=${this.hass}
                   .api=${this._api}
+                  .config=${this._config}
                   .device=${device}
                   .views=${this._views}
                   .thumbs=${this._thumbs}

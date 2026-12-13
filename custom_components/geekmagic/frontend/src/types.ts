@@ -95,6 +95,14 @@ export type ConfigEntryState =
  * one that isn't loaded, the fields only a running display knows are null
  * (and ``entities`` empty).
  */
+export interface SlotOverride {
+  entity_id?: string;
+  label?: string;
+}
+
+/** Slot index (stringified) -> per-display overrides for one view. */
+export type ViewOverrides = Record<string, SlotOverride>;
+
 export interface DeviceConfig {
   entry_id: string;
   name: string;
@@ -102,6 +110,8 @@ export interface DeviceConfig {
   assigned_views: string[];
   /** Assigned views View Cycling and next/previous step over. */
   skipped_views: string[];
+  /** Per-display slot overrides keyed by view id. */
+  view_overrides?: Record<string, ViewOverrides>;
   current_view_index: number | null;
   brightness: number | null;
   refresh_interval: number;

@@ -17,8 +17,15 @@
  */
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { DeviceConfig, HomeAssistant, ViewConfig } from "../types";
-import type { GeekMagicApi } from "../api";
+import type {
+  DeviceConfig,
+  GeekMagicConfig,
+  HomeAssistant,
+  SlotOverride,
+  ViewConfig,
+  ViewOverrides,
+} from "../types";
+import { imageUrl, type GeekMagicApi } from "../api";
 import { errorMessage } from "../preview-queue";
 import { addViews, cycled, moveItem, moveTo, neighbour, removeView } from "../rotation";
 import { formatSeconds, imageEntityUrl, intervalChoices, plural } from "../format";
@@ -33,6 +40,7 @@ import "./gm-screen";
 export class GmDeviceCard extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @property({ attribute: false }) api!: GeekMagicApi;
+  @property({ attribute: false }) config: GeekMagicConfig | null = null;
   @property({ attribute: false }) device!: DeviceConfig;
   @property({ attribute: false }) views: ViewConfig[] = [];
   @property({ attribute: false }) thumbs = new Map<string, string>();
@@ -45,6 +53,21 @@ export class GmDeviceCard extends LitElement {
   @state() private _addOpen = false;
   @state() private _adding = new Set<string>();
   @state() private _brightness: number | null = null;
+  @state() private _customizingViewId: string | null = null;
+  @state() private _draftOverrides: ViewOverrides = {};
+  @state() private _overridePreview: string | null = null;
+  @state() private _overridePreviewBusy = false;
+  @state() private _savingOverrides = false;
+  private _previewTimer: number | null = null;
+  private _previewSeq = 0;
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this._previewTimer !== null) {
+      window.clearTimeout(this._previewTimer);
+      this._previewTimer = null;
+    }
+  }
 
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has("device")) {
@@ -115,6 +138,94 @@ export class GmDeviceCard extends LitElement {
     this._changed();
   }
 
+  private _openCustomize(viewId: string): void {
+    const existing = this.device.view_overrides?.[viewId] ?? {};
+    const copy: ViewOverrides = {};
+    for (const [slot, entry] of Object.entries(existing)) {
+      copy[slot] = { ...entry };
+    }
+    this._customizingViewId = viewId;
+    this._draftOverrides = copy;
+    this._overridePreview = this.thumbs.get(viewId) ?? null;
+    this._scheduleOverridePreview(0);
+  }
+
+  private _closeCustomize(): void {
+    this._customizingViewId = null;
+    this._draftOverrides = {};
+    this._overridePreview = null;
+    this._overridePreviewBusy = false;
+    if (this._previewTimer !== null) {
+      window.clearTimeout(this._previewTimer);
+      this._previewTimer = null;
+    }
+  }
+
+  private _setSlotOverride(slot: number, patch: Partial<SlotOverride>): void {
+    const key = String(slot);
+    const current = { ...(this._draftOverrides[key] ?? {}), ...patch };
+    if (!current.entity_id) delete current.entity_id;
+    if (!current.label) delete current.label;
+    const next = { ...this._draftOverrides };
+    if (Object.keys(current).length) {
+      next[key] = current;
+    } else {
+      delete next[key];
+    }
+    this._draftOverrides = next;
+    this._scheduleOverridePreview(200);
+  }
+
+  private _scheduleOverridePreview(delayMs: number): void {
+    if (this._previewTimer !== null) {
+      window.clearTimeout(this._previewTimer);
+      this._previewTimer = null;
+    }
+    this._previewTimer = window.setTimeout(() => {
+      this._previewTimer = null;
+      void this._refreshOverridePreview();
+    }, delayMs);
+  }
+
+  private async _refreshOverridePreview(): Promise<void> {
+    const viewId = this._customizingViewId;
+    if (!viewId) return;
+    const view = this.views.find((v) => v.id === viewId);
+    if (!view) return;
+    const seq = ++this._previewSeq;
+    this._overridePreviewBusy = true;
+    try {
+      const res = await this.api.render(view, {
+        entryId: this.device.entry_id,
+        overrides: this._draftOverrides,
+      });
+      if (seq === this._previewSeq && this._customizingViewId === viewId) {
+        this._overridePreview = imageUrl(res);
+      }
+    } catch {
+      // Keep the last preview on transient errors
+    } finally {
+      if (seq === this._previewSeq) {
+        this._overridePreviewBusy = false;
+      }
+    }
+  }
+
+  private async _saveOverrides(): Promise<void> {
+    const viewId = this._customizingViewId;
+    if (!viewId || this._savingOverrides) return;
+    this._savingOverrides = true;
+    try {
+      await this.api.setViewOverrides(this.device.entry_id, viewId, this._draftOverrides);
+      this._closeCustomize();
+      this._changed();
+    } catch (err) {
+      this._notify(`Couldn't save overrides: ${errorMessage(err)}`);
+    } finally {
+      this._savingOverrides = false;
+    }
+  }
+
   private _thumbAction(viewId: string, index: number, action: string): void {
     switch (action) {
       case "show":
@@ -122,6 +233,9 @@ export class GmDeviceCard extends LitElement {
         break;
       case "edit":
         this.dispatchEvent(new CustomEvent("edit-view", { detail: viewId, bubbles: true, composed: true }));
+        break;
+      case "customize":
+        this._openCustomize(viewId);
         break;
       case "earlier":
         void this._setRotation(moveItem(this._rotation, index, -1), "reorder the rotation");
@@ -221,6 +335,7 @@ export class GmDeviceCard extends LitElement {
         ${this._renderRotation(status.live)}
       </ha-card>
       ${this._addOpen ? this._renderAddDialog() : nothing}
+      ${this._customizingViewId ? this._renderCustomizeDialog() : nothing}
     `;
   }
 
@@ -331,6 +446,7 @@ export class GmDeviceCard extends LitElement {
               const view = byId.get(id)!;
               const current = id === onScreen;
               const skipped = this._skipped.includes(id);
+              const overrideCount = Object.keys(this.device.view_overrides?.[id] ?? {}).length;
               const name = skipped ? `${view.name} (skipped when cycling)` : view.name;
               return html`<div class="thumb ${current ? "current" : ""} ${skipped ? "skipped" : ""}" role="listitem" data-view-id=${id}>
                 <button
@@ -349,12 +465,21 @@ export class GmDeviceCard extends LitElement {
                 ${skipped
                   ? html`<span class="skip-badge" title="Skipped when cycling"><ha-icon icon="mdi:debug-step-over"></ha-icon></span>`
                   : nothing}
+                ${overrideCount
+                  ? html`<span class="override-badge" title="Customized for ${this.device.name} (${plural(overrideCount, "slot")})"><ha-icon icon="mdi:tune-variant"></ha-icon></span>`
+                  : nothing}
                 <gm-menu
                   class="thumb-menu"
                   label="${view.name} actions"
                   .items=${[
                     { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: current || !live },
                     { key: "edit", label: "Edit view", icon: "mdi:pencil" },
+                    {
+                      key: "customize",
+                      label: "Customize for this display",
+                      icon: "mdi:tune-variant",
+                      disabled: !view.widgets?.length,
+                    },
                     { key: "earlier", label: "Move earlier", icon: "mdi:arrow-left", disabled: index === 0 },
                     { key: "later", label: "Move later", icon: "mdi:arrow-right", disabled: index === rotation.length - 1 },
                     skipped
@@ -418,6 +543,96 @@ export class GmDeviceCard extends LitElement {
           void this._setRotation(addViews(this._rotation, ids), "add the views");
         }}
         >Add ${this._adding.size ? plural(this._adding.size, "view") : ""}</ha-button
+      >
+    </gm-dialog>`;
+  }
+
+  private _renderCustomizeDialog() {
+    const view = this.views.find((v) => v.id === this._customizingViewId);
+    if (!view) return nothing;
+    const widgets = [...(view.widgets ?? [])].sort((a, b) => a.slot - b.slot);
+    const hasOverrides = Object.keys(this._draftOverrides).length > 0;
+    return html`<gm-dialog
+      open
+      heading="Customize ${view.name} for ${this.device.name}"
+      @cancel=${() => this._closeCustomize()}
+    >
+      <div class="customize-body">
+        <div class="customize-preview">
+          <gm-screen
+            .src=${this._overridePreview}
+            .size=${156}
+            alt="Preview on ${this.device.name}"
+            ?dim=${this._overridePreviewBusy}
+          ></gm-screen>
+          <p class="muted customize-hint">
+            Override entities or labels for <strong>${this.device.name}</strong> only. Leave a field blank to inherit from the shared view.
+          </p>
+        </div>
+        <div class="customize-slots">
+          ${widgets.map((widget) => {
+            const schema = this.config?.widget_types?.[widget.type];
+            const slotKey = String(widget.slot);
+            const override = this._draftOverrides[slotKey] ?? {};
+            const showEntity =
+              schema?.needs_entity !== false || Boolean(widget.entity_id) || widget.type === "html";
+            const showLabel = schema?.uses_label !== false;
+            return html`<div class="customize-slot">
+              <div class="customize-slot-head">
+                <span class="slot-pill">Slot ${widget.slot + 1}</span>
+                <strong>${schema?.name ?? widget.type}</strong>
+                ${widget.entity_id
+                  ? html`<span class="muted ellipsis">Default: ${widget.entity_id}</span>`
+                  : nothing}
+              </div>
+              ${showEntity
+                ? html`<ha-selector
+                    .hass=${this.hass}
+                    .selector=${{
+                      entity: schema?.entity_domains ? { domain: schema.entity_domains } : {},
+                    }}
+                    .value=${override.entity_id ?? ""}
+                    .label=${widget.entity_id ? `Entity (default: ${widget.entity_id})` : "Entity"}
+                    .required=${false}
+                    @value-changed=${(e: CustomEvent) =>
+                      this._setSlotOverride(widget.slot, {
+                        entity_id: (e.detail.value as string) || undefined,
+                      })}
+                  ></ha-selector>`
+                : nothing}
+              ${showLabel
+                ? html`<ha-input
+                    label=${widget.label ? `Label (default: ${widget.label})` : "Label override"}
+                    .value=${override.label ?? ""}
+                    @input=${(e: Event) =>
+                      this._setSlotOverride(widget.slot, {
+                        label: (e.target as HTMLInputElement).value.trim() || undefined,
+                      })}
+                  ></ha-input>`
+                : nothing}
+            </div>`;
+          })}
+        </div>
+      </div>
+      ${hasOverrides
+        ? html`<ha-button
+            slot="actions"
+            appearance="plain"
+            @click=${() => {
+              this._draftOverrides = {};
+              this._scheduleOverridePreview(0);
+            }}
+            >Reset all</ha-button
+          >`
+        : nothing}
+      <ha-button slot="actions" appearance="plain" @click=${() => this._closeCustomize()}>Cancel</ha-button>
+      <ha-button
+        slot="actions"
+        variant="brand"
+        appearance="accent"
+        ?disabled=${this._savingOverrides}
+        @click=${() => void this._saveOverrides()}
+        >Save</ha-button
       >
     </gm-dialog>`;
   }
@@ -672,6 +887,67 @@ export class GmDeviceCard extends LitElement {
         color: #fff;
         --mdc-icon-size: 16px;
         pointer-events: none;
+      }
+      .override-badge {
+        position: absolute;
+        top: 64px;
+        left: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+        --mdc-icon-size: 15px;
+        pointer-events: none;
+      }
+      .customize-body {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        max-height: 65vh;
+        overflow: auto;
+        padding: 4px 2px;
+      }
+      .customize-preview {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .customize-hint {
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+      .customize-slots {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .customize-slot {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        border-radius: 10px;
+        border: 1px solid var(--divider-color);
+        background: var(--secondary-background-color);
+      }
+      .customize-slot-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .slot-pill {
+        flex: none;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--divider-color);
+        font-size: 11px;
+        font-weight: 600;
       }
       .thumb-name {
         display: block;
