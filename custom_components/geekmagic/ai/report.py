@@ -21,6 +21,8 @@ from ..const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     DEFAULT_ENABLE_ANIMATIONS,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
     DOMAIN,
     LAYOUT_CUSTOM,
     MAX_IMAGE_SIZE,
@@ -65,10 +67,13 @@ def describe_view(
     hass: HomeAssistant,
     view: dict[str, Any],
     get_state: Callable[[str], State | None] | None = None,
+    *,
+    width: int = DISPLAY_WIDTH,
+    height: int = DISPLAY_HEIGHT,
 ) -> dict[str, Any]:
     """What each slot of ``view`` shows, and what is wrong with it."""
     get_state = get_state or hass.states.get
-    layout = build_layout(view)
+    layout = build_layout(view, width=width, height=height)
     by_slot: dict[int, dict[str, Any]] = {}
     hidden = []
     for config in view.get("widgets", []):
@@ -116,6 +121,8 @@ async def async_report(
     render: bool = True,
     draft: Draft | None = None,
     sheet_frames: int = SHEET_FRAMES,
+    width: int = DISPLAY_WIDTH,
+    height: int = DISPLAY_HEIGHT,
 ) -> dict[str, Any]:
     """``describe_view``, plus what the render found and a link to it.
 
@@ -124,11 +131,11 @@ async def async_report(
     report (and the saved change) standing, with ``render_error``.
     """
     get_state = draft.get_state if draft else None
-    description = describe_view(hass, view, get_state)
+    description = describe_view(hass, view, get_state, width=width, height=height)
     if not render:
         return description
     try:
-        rendered = await async_render(hass, view, draft, sheet_frames)
+        rendered = await async_render(hass, view, draft, sheet_frames, width=width, height=height)
     except Exception as err:
         _LOGGER.exception("Error rendering view %s for an LLM", view.get("id"))
         description["render_error"] = f"{type(err).__name__}: {err}"

@@ -22,6 +22,8 @@ async def test_get_views_lists_displays_loaded_or_not(hass: HomeAssistant, api: 
             "display_id": entry.entry_id,
             "name": "Desk",
             "online": False,
+            "width": 240,
+            "height": 240,
             "assigned_views": ["v1"],
             "skipped_views": [],
             "current_view_id": None,
