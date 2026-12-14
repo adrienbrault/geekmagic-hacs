@@ -28,6 +28,7 @@ def mock_coordinator():
     }
     coordinator.device.set_theme = AsyncMock()
     coordinator.set_display_mode = MagicMock()
+    coordinator.async_set_builtin_mode = AsyncMock()
     coordinator.async_request_refresh = AsyncMock()
     coordinator.async_refresh_display = AsyncMock()
     coordinator.async_show_view_index = AsyncMock()
@@ -178,6 +179,7 @@ class TestDisplaySelectCoordinatorUpdate:
         # User selects a built-in mode
         await select.async_select_option("Weather Clock Today")
 
+        mock_coordinator.async_set_builtin_mode.assert_awaited_once_with(1)
         # State should be written after user selection
         write_state.assert_called()
 

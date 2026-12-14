@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    import asyncio
 
 from homeassistant.const import __version__ as ha_version
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -184,6 +182,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # bumps the epoch so a push already in flight cannot re-arm the skip.
         self._last_push: tuple[tuple[bytes, str, bool, str], float] | None = None
         self._push_epoch: int = 0
+        # Serializes frame pushes and device theme/mode switches so an in-flight
+        # upload cannot finish after a built-in mode selection and switch the
+        # device back to custom image mode (issue #344).
+        self._device_mode_lock = asyncio.Lock()
 
         # Notification state
         self._notification_expiry: float = 0
@@ -529,14 +531,26 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         the coordinator stays in builtin mode rather than believing it
         renders to a screen nobody sees.
         """
-        await self.device.set_theme_custom()
-        self._display_mode = "custom"
-        # The built-in theme replaced the frame on screen behind our back:
-        # re-upload even if the next render matches the last push.
-        self._invalidate_push()
-        # Keeps the device-state sync from flipping straight back to
-        # builtin while the device still reports its built-in theme.
-        self._custom_display_requested = True
+        async with self._device_mode_lock:
+            await self.device.set_theme_custom()
+            self._display_mode = "custom"
+            # The built-in theme replaced the frame on screen behind our back:
+            # re-upload even if the next render matches the last push.
+            self._invalidate_push()
+            # Keeps the device-state sync from flipping straight back to
+            # builtin while the device still reports its built-in theme.
+            self._custom_display_requested = True
+
+    async def async_set_builtin_mode(self, theme: int) -> None:
+        """Switch the device to a firmware built-in mode.
+
+        Serialized with frame uploads so an in-flight upload cannot finish
+        after the theme change and switch the device back to custom image
+        mode (issue #344).
+        """
+        async with self._device_mode_lock:
+            await self.device.set_theme(theme)
+            self.set_display_mode("builtin", theme)
 
     @property
     def current_view_id(self) -> str | None:
@@ -610,7 +624,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             return
         if hold.return_builtin is not None:
             try:
-                await self.device.set_theme(hold.return_builtin)
+                await self.async_set_builtin_mode(hold.return_builtin)
             except Exception as err:
                 _LOGGER.warning(
                     "Failed to restore built-in theme %d after show_view: %s",
@@ -618,7 +632,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     err,
                 )
                 return
-            self.set_display_mode("builtin", hold.return_builtin)
             self.view_selection_serial += 1
             self.async_update_listeners()
             await self.async_request_refresh()
@@ -895,8 +908,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """Restore an interrupted built-in theme (if any), then refresh."""
         if restore_theme is not None:
             try:
-                await self.device.set_theme(restore_theme)
-                self.set_display_mode("builtin", restore_theme)
+                await self.async_set_builtin_mode(restore_theme)
                 self.async_update_listeners()
             except Exception as err:
                 _LOGGER.warning(
@@ -1163,55 +1175,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     "theme": self._builtin_theme,
                 }
 
-            # Pin the screen in the loop: its inputs are gathered (templates
-            # last, with no await after them) and the executor renders
-            # exactly that screen.
-            render_screen = self._current_screen
-            await self._async_gather_inputs(render_screen)
-
-            # Render image in executor to avoid blocking the event loop
-            # (Pillow image operations are CPU-intensive)
-            payload, png_data, filename = await self.hass.async_add_executor_job(
-                self._render_display, render_screen
-            )
-
-            _LOGGER.debug(
-                "Rendered %s: %d bytes (PNG preview %d bytes)",
-                filename,
-                len(payload),
-                len(png_data),
-            )
-
-            uploaded = await self._async_push_frame(payload, filename, state_read)
-
-            # The preview mirrors what the device shows, so it only takes a
-            # render the device accepted, and only signals when the pixels
-            # changed: renders are deterministic, so an unchanged screen
-            # yields identical PNG bytes and causes no entity churn.
-            if png_data != self._last_image:
-                self._last_image = png_data
-                self._preview_just_updated = True
-
-            # Track success status
-            self._last_update_success = True
-            self._last_update_time = time.time()
-            if uploaded:
-                # Only a push proves the dashboard is back on screen.
-                self._end_reboot_window()
-
-            _LOGGER.debug(
-                "Display update completed: screen=%s, size=%.1fKB",
-                self.current_screen_name,
-                len(payload) / 1024,
-            )
-
-            return {
-                "success": True,
-                "uploaded": uploaded,
-                "size_kb": len(payload) / 1024,
-                "current_screen": self._current_screen,
-                "screen_name": self.current_screen_name,
-            }
+            return await self._async_render_and_push(state_read)
 
         except UpdateFailed:
             # Re-raise UpdateFailed without additional logging (already logged)
@@ -1232,12 +1196,106 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._log_connection_error(err)
             raise UpdateFailed(f"Error updating display: {err}") from err
 
+    def _inactive_cycle_result(self) -> dict[str, Any] | None:
+        """Return an early-exit cycle status if custom rendering was superseded."""
+        if self._paused:
+            return {"success": True, "paused": True}
+        if self._display_mode == "builtin":
+            return {
+                "success": True,
+                "builtin_mode": True,
+                "theme": self._builtin_theme,
+            }
+        return None
+
+    async def _async_render_and_push(self, state_read: bool) -> dict[str, Any]:
+        """Gather inputs, render the pinned screen, and push unless superseded."""
+        # Pin the screen and push epoch in the loop: its inputs are gathered
+        # (templates last, with no await after them) and the executor renders
+        # exactly that screen.
+        render_screen = self._current_screen
+        render_epoch = self._push_epoch
+        await self._async_gather_inputs(render_screen)
+
+        if (inactive := self._inactive_cycle_result()) is not None:
+            return inactive
+
+        # Render image in executor to avoid blocking the event loop
+        # (Pillow image operations are CPU-intensive)
+        payload, png_data, filename = await self.hass.async_add_executor_job(
+            self._render_display, render_screen
+        )
+
+        _LOGGER.debug(
+            "Rendered %s: %d bytes (PNG preview %d bytes)",
+            filename,
+            len(payload),
+            len(png_data),
+        )
+
+        if (inactive := self._inactive_cycle_result()) is not None:
+            return inactive
+
+        uploaded = await self._async_push_frame(
+            payload, filename, state_read, expected_epoch=render_epoch
+        )
+
+        # If a mode switch, pause, or invalidation aborted the push before it
+        # ran, do not overwrite the preview with a frame the device never took.
+        if not uploaded:
+            if (inactive := self._inactive_cycle_result()) is not None:
+                return inactive
+            if render_epoch != self._push_epoch:
+                return {
+                    "success": True,
+                    "uploaded": False,
+                    "stale": True,
+                    "current_screen": self._current_screen,
+                    "screen_name": self.current_screen_name,
+                }
+
+        # The preview mirrors what the device shows, so it only takes a
+        # render the device accepted, and only signals when the pixels
+        # changed: renders are deterministic, so an unchanged screen
+        # yields identical PNG bytes and causes no entity churn.
+        if png_data != self._last_image:
+            self._last_image = png_data
+            self._preview_just_updated = True
+
+        # Track success status
+        self._last_update_success = True
+        self._last_update_time = time.time()
+        if uploaded:
+            # Only a push proves the dashboard is back on screen.
+            self._end_reboot_window()
+
+        _LOGGER.debug(
+            "Display update completed: screen=%s, size=%.1fKB",
+            self.current_screen_name,
+            len(payload) / 1024,
+        )
+
+        return {
+            "success": True,
+            "uploaded": uploaded,
+            "size_kb": len(payload) / 1024,
+            "current_screen": self._current_screen,
+            "screen_name": self.current_screen_name,
+        }
+
     def _invalidate_push(self) -> None:
         """Make the next cycle push its frame even if it is unchanged."""
         self._last_push = None
         self._push_epoch += 1
 
-    async def _async_push_frame(self, payload: bytes, filename: str, state_read: bool) -> bool:
+    async def _async_push_frame(
+        self,
+        payload: bytes,
+        filename: str,
+        state_read: bool,
+        *,
+        expected_epoch: int | None = None,
+    ) -> bool:
         """Upload and display a frame unless the device already shows it.
 
         Every upload is a flash write on the device (issue #96), and renders
@@ -1254,47 +1312,64 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         - that state does not report a non-custom theme (a built-in mode
           picked on the device itself gets our frame back right away).
 
+        Serialized with device theme switches via ``_device_mode_lock`` so a
+        concurrent built-in mode selection cannot be clobbered when this push
+        finishes, and a frame rendered before a mode switch or invalidation
+        is dropped instead of uploaded (issue #344).
+
         Returns whether the frame was pushed. The record is cleared before
         the upload and set only after it succeeds, unless something
         invalidated it meanwhile.
         """
-        manage_album = bool(self.options.get(CONF_MANAGE_PRO_ALBUM, False))
-        # The bytes themselves, not a digest: comparing a few dozen KB is
-        # free, and hashlib.blake2b killed Home Assistant on some VMs
-        # (issue #262). CPython 3.14's BLAKE2 picks its AVX2 code from
-        # the CPUID bits alone, without asking whether the OS enabled AVX
-        # (OSXSAVE/XGETBV); a hypervisor that advertises AVX2 but hides
-        # XSAVE gets SIGILL on the first frame. Don't hash here.
-        key = (
-            payload,
-            filename,
-            manage_album,
-            str(self.device.model),
-        )
-        last = self._last_push
-        if (
-            state_read
-            and last is not None
-            and last[0] == key
-            and time.monotonic() - last[1] < FORCED_REPUSH_INTERVAL
-            and not self._device_in_builtin_theme()
-        ):
-            _LOGGER.debug("Frame unchanged and still displayed; skipping upload")
-            return False
+        async with self._device_mode_lock:
+            if self._display_mode != "custom" or self._paused:
+                _LOGGER.debug(
+                    "Skipping frame push - display mode is %s (paused=%s)",
+                    self._display_mode,
+                    self._paused,
+                )
+                return False
+            if expected_epoch is not None and expected_epoch != self._push_epoch:
+                _LOGGER.debug("Skipping stale frame push - push epoch changed during render")
+                return False
 
-        epoch = self._push_epoch
-        self._last_push = None
-        await self.device.display_rendered_dashboard(
-            RenderedDashboardRequest(
-                image_data=payload,
-                filename=filename,
-                allow_destructive_album_management=manage_album,
-                try_menu_navigation=False,
+            manage_album = bool(self.options.get(CONF_MANAGE_PRO_ALBUM, False))
+            # The bytes themselves, not a digest: comparing a few dozen KB is
+            # free, and hashlib.blake2b killed Home Assistant on some VMs
+            # (issue #262). CPython 3.14's BLAKE2 picks its AVX2 code from
+            # the CPUID bits alone, without asking whether the OS enabled AVX
+            # (OSXSAVE/XGETBV); a hypervisor that advertises AVX2 but hides
+            # XSAVE gets SIGILL on the first frame. Don't hash here.
+            key = (
+                payload,
+                filename,
+                manage_album,
+                str(self.device.model),
             )
-        )
-        if epoch == self._push_epoch:
-            self._last_push = (key, time.monotonic())
-        return True
+            last = self._last_push
+            if (
+                state_read
+                and last is not None
+                and last[0] == key
+                and time.monotonic() - last[1] < FORCED_REPUSH_INTERVAL
+                and not self._device_in_builtin_theme()
+            ):
+                _LOGGER.debug("Frame unchanged and still displayed; skipping upload")
+                return False
+
+            epoch = self._push_epoch
+            self._last_push = None
+            await self.device.display_rendered_dashboard(
+                RenderedDashboardRequest(
+                    image_data=payload,
+                    filename=filename,
+                    allow_destructive_album_management=manage_album,
+                    try_menu_navigation=False,
+                )
+            )
+            if epoch == self._push_epoch:
+                self._last_push = (key, time.monotonic())
+            return True
 
     def _device_in_builtin_theme(self) -> bool:
         """Return True when this cycle's device state reports a non-custom theme.
@@ -1684,17 +1759,18 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         If we were in builtin mode, this switches back to custom mode
         and ensures the device is in custom image mode.
         """
-        # If switching from builtin to custom, ensure device is in custom image mode
-        if self._display_mode == "builtin":
-            _LOGGER.debug("Switching from builtin to custom mode")
-            self._display_mode = "custom"
-        self._custom_display_requested = True
-        # A manual refresh always re-pushes the frame, even if the theme
-        # switch below fails
-        self._invalidate_push()
+        async with self._device_mode_lock:
+            # If switching from builtin to custom, ensure device is in custom image mode
+            if self._display_mode == "builtin":
+                _LOGGER.debug("Switching from builtin to custom mode")
+                self._display_mode = "custom"
+            self._custom_display_requested = True
+            # A manual refresh always re-pushes the frame, even if the theme
+            # switch below fails
+            self._invalidate_push()
 
-        # Ensure device is in custom image mode
-        await self.device.set_theme_custom()
+            # Ensure device is in custom image mode
+            await self.device.set_theme_custom()
 
         # A manual refresh bypasses the forecast and picture caches
         get_forecast_cache(self.hass).invalidate()

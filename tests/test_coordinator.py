@@ -3040,3 +3040,247 @@ async def test_pro_brightness_poll_reports_the_percentage(hass) -> None:
         await coordinator._async_update_data()
 
     assert coordinator.device_brightness_percent == 66
+
+
+class TestBuiltinModeUploadRace:
+    """Regression tests for issue #344: frame uploads racing built-in mode selection."""
+
+    @staticmethod
+    def _options() -> dict[str, object]:
+        return {
+            CONF_REFRESH_INTERVAL: 10,
+            CONF_SCREENS: [
+                {
+                    "name": "Test",
+                    CONF_LAYOUT: LAYOUT_GRID_2X2,
+                    CONF_WIDGETS: [{"type": "clock", "slot": 0}],
+                }
+            ],
+        }
+
+    @pytest.mark.asyncio
+    async def test_display_select_builtin_mode_not_clobbered_by_inflight_upload(
+        self, hass, coordinator_device
+    ) -> None:
+        """Selecting a built-in mode while an upload is in flight wins on the device."""
+        import asyncio
+
+        from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
+
+        device_theme = 3
+        theme_calls: list[int] = []
+        upload_started = asyncio.Event()
+        allow_upload_finish = asyncio.Event()
+
+        async def slow_display_rendered_dashboard(_request) -> None:
+            nonlocal device_theme
+            # Simulate slow POST /doUpload followed by set_image() -> set_theme_custom().
+            upload_started.set()
+            await allow_upload_finish.wait()
+            device_theme = 3
+            theme_calls.append(3)
+
+        async def set_theme(theme: int) -> None:
+            nonlocal device_theme
+            device_theme = theme
+            theme_calls.append(theme)
+
+        coordinator_device.builtin_modes = {"Weather Clock Today": 1, "Photo Album": 7}
+        coordinator_device.display_rendered_dashboard = AsyncMock(
+            side_effect=slow_display_rendered_dashboard
+        )
+        coordinator_device.set_theme = AsyncMock(side_effect=set_theme)
+
+        config_entry = MagicMock()
+        config_entry.entry_id = "test_entry"
+        config_entry.title = "Test Display"
+        coordinator = GeekMagicCoordinator(
+            hass, coordinator_device, self._options(), config_entry=config_entry
+        )
+        coordinator.config_entry = config_entry
+        select = GeekMagicDisplaySelect(coordinator)
+        select.hass = hass
+        object.__setattr__(select, "async_write_ha_state", MagicMock())
+
+        with (
+            patch.object(
+                coordinator, "_render_display", return_value=(b"jpeg", b"png", "dashboard.jpg")
+            ),
+            patch.object(coordinator, "async_request_refresh", AsyncMock()),
+        ):
+            update_task = asyncio.create_task(coordinator._async_update_data())
+            await upload_started.wait()
+
+            # User switches Display select to built-in theme 7 while upload is in flight.
+            select_task = asyncio.create_task(select.async_select_option("Photo Album"))
+            await asyncio.sleep(0)
+            # The theme switch must wait for the in-flight push rather than racing ahead of it.
+            assert theme_calls == []
+
+            allow_upload_finish.set()
+            await asyncio.gather(update_task, select_task)
+
+        assert device_theme == 7
+        assert theme_calls == [3, 7]
+        assert coordinator.display_mode == "builtin"
+        assert coordinator.builtin_theme == 7
+        assert coordinator._last_push is None
+
+    @pytest.mark.asyncio
+    async def test_builtin_mode_selected_during_executor_render_skips_upload(
+        self, hass, coordinator_device
+    ) -> None:
+        """Switching to built-in mode while rendering in the executor aborts the push."""
+        import asyncio
+
+        render_started = asyncio.Event()
+        allow_render_finish = asyncio.Event()
+        device_theme = 3
+
+        async def set_theme(theme: int) -> None:
+            nonlocal device_theme
+            device_theme = theme
+
+        coordinator_device.set_theme = AsyncMock(side_effect=set_theme)
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, self._options())
+
+        async def slow_executor_job(_func, *_args):
+            render_started.set()
+            await allow_render_finish.wait()
+            return (b"jpeg", b"png", "dashboard.jpg")
+
+        with patch.object(hass, "async_add_executor_job", side_effect=slow_executor_job):
+            update_task = asyncio.create_task(coordinator._async_update_data())
+            await render_started.wait()
+
+            await coordinator.async_set_builtin_mode(7)
+            assert device_theme == 7
+
+            allow_render_finish.set()
+            result = await update_task
+
+        coordinator_device.display_rendered_dashboard.assert_not_awaited()
+        assert device_theme == 7
+        assert coordinator.display_mode == "builtin"
+        assert coordinator.builtin_theme == 7
+        assert coordinator.last_image is None
+        assert result["builtin_mode"] is True
+        assert result["theme"] == 7
+
+    @pytest.mark.asyncio
+    async def test_builtin_mode_selected_during_gather_inputs_skips_render_and_upload(
+        self, hass, coordinator_device
+    ) -> None:
+        """Switching to built-in mode while gathering inputs skips render and upload."""
+        import asyncio
+
+        gather_started = asyncio.Event()
+        allow_gather_finish = asyncio.Event()
+        coordinator_device.set_theme = AsyncMock()
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, self._options())
+
+        async def slow_gather(_screen: int) -> None:
+            gather_started.set()
+            await allow_gather_finish.wait()
+
+        render_mock = MagicMock(return_value=(b"jpeg", b"png", "dashboard.jpg"))
+        with (
+            patch.object(coordinator, "_async_gather_inputs", side_effect=slow_gather),
+            patch.object(coordinator, "_render_display", render_mock),
+        ):
+            update_task = asyncio.create_task(coordinator._async_update_data())
+            await gather_started.wait()
+
+            await coordinator.async_set_builtin_mode(5)
+            allow_gather_finish.set()
+            result = await update_task
+
+        render_mock.assert_not_called()
+        coordinator_device.display_rendered_dashboard.assert_not_awaited()
+        assert coordinator.display_mode == "builtin"
+        assert coordinator.builtin_theme == 5
+        assert result["builtin_mode"] is True
+
+    @pytest.mark.asyncio
+    async def test_stale_render_dropped_when_mode_bounces_during_executor_render(
+        self, hass, coordinator_device
+    ) -> None:
+        """A render whose push epoch changed before acquiring the lock is not uploaded."""
+        import asyncio
+
+        render_started = asyncio.Event()
+        allow_render_finish = asyncio.Event()
+        coordinator_device.set_theme = AsyncMock()
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, self._options())
+
+        async def slow_executor_job(_func, *_args):
+            render_started.set()
+            await allow_render_finish.wait()
+            return (b"stale-jpeg", b"stale-png", "dashboard.jpg")
+
+        with patch.object(hass, "async_add_executor_job", side_effect=slow_executor_job):
+            update_task = asyncio.create_task(coordinator._async_update_data())
+            await render_started.wait()
+
+            # User bounces builtin -> custom while the old frame is still rendering.
+            await coordinator.async_set_builtin_mode(7)
+            coordinator.set_display_mode("custom", 0)
+
+            allow_render_finish.set()
+            result = await update_task
+
+        coordinator_device.display_rendered_dashboard.assert_not_awaited()
+        assert result["uploaded"] is False
+        assert result["stale"] is True
+        assert coordinator.last_image is None
+
+    @pytest.mark.asyncio
+    async def test_notification_restore_builtin_serialized_with_inflight_upload(
+        self, hass, coordinator_device
+    ) -> None:
+        """Restoring a built-in theme after a notification cannot be clobbered by an upload."""
+        import asyncio
+
+        device_theme = 3
+        theme_calls: list[int] = []
+        upload_started = asyncio.Event()
+        allow_upload_finish = asyncio.Event()
+
+        async def slow_display_rendered_dashboard(_request) -> None:
+            nonlocal device_theme
+            upload_started.set()
+            await allow_upload_finish.wait()
+            device_theme = 3
+            theme_calls.append(3)
+
+        async def set_theme(theme: int) -> None:
+            nonlocal device_theme
+            device_theme = theme
+            theme_calls.append(theme)
+
+        coordinator_device.display_rendered_dashboard = AsyncMock(
+            side_effect=slow_display_rendered_dashboard
+        )
+        coordinator_device.set_theme = AsyncMock(side_effect=set_theme)
+        coordinator = GeekMagicCoordinator(hass, coordinator_device, self._options())
+
+        with (
+            patch.object(
+                coordinator, "_render_display", return_value=(b"jpeg", b"png", "dashboard.jpg")
+            ),
+            patch.object(coordinator, "async_request_refresh", AsyncMock()),
+        ):
+            update_task = asyncio.create_task(coordinator._async_update_data())
+            await upload_started.wait()
+
+            restore_task = asyncio.create_task(coordinator._async_finish_notification(4))
+            await asyncio.sleep(0)
+            assert theme_calls == []
+
+            allow_upload_finish.set()
+            await asyncio.gather(update_task, restore_task)
+
+        assert device_theme == 4
+        assert theme_calls == [3, 4]
+        assert coordinator.display_mode == "builtin"
+        assert coordinator.builtin_theme == 4

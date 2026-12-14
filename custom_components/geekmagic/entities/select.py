@@ -126,8 +126,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
             # Built-in mode selected - set device theme and enter builtin mode
             theme = builtin_modes[option]
             _LOGGER.debug("Switching to built-in mode: %s (theme=%d)", option, theme)
-            await self.coordinator.device.set_theme(theme)
-            self.coordinator.set_display_mode("builtin", theme)
+            await self.coordinator.async_set_builtin_mode(theme)
             # Don't refresh - just poll state to update UI
             await self.coordinator.async_request_refresh()
         else:
