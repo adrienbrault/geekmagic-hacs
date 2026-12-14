@@ -28,9 +28,11 @@ from PIL import Image as PILImage
 
 from .animation import frame_timing
 from .const import (
+    CONF_CUSTOM_SLOTS,
     CONF_LAYOUT,
     CONF_SCREEN_THEME,
     CONF_WIDGETS,
+    LAYOUT_CUSTOM,
     LAYOUT_FULLSCREEN,
     LAYOUT_GRID_2X2,
     LAYOUT_GRID_2X3,
@@ -56,6 +58,7 @@ from .const import (
 )
 from .htmldoc import image_data_uri
 from .layouts.corner_hero import HeroCornerBL, HeroCornerBR, HeroCornerTL, HeroCornerTR
+from .layouts.custom import CustomLayout
 from .layouts.fullscreen import FullscreenLayout
 from .layouts.grid import Grid2x2, Grid2x3, Grid3x2, Grid3x3
 from .layouts.hero import HeroLayout
@@ -181,8 +184,12 @@ def build_layout(view_config: dict[str, Any]) -> Layout:
     the default one, a view without widgets shows a clock, and widgets
     beyond the layout's slots (or of an unknown type) are left out.
     """
-    layout_class = LAYOUT_CLASSES.get(view_config.get(CONF_LAYOUT, LAYOUT_GRID_2X2), Grid2x2)
-    layout = layout_class()
+    layout_type = view_config.get(CONF_LAYOUT, LAYOUT_GRID_2X2)
+    if layout_type == LAYOUT_CUSTOM:
+        layout: Layout = CustomLayout(custom_slots=view_config.get(CONF_CUSTOM_SLOTS))
+    else:
+        layout_class = LAYOUT_CLASSES.get(layout_type, Grid2x2)
+        layout = layout_class()
     layout.theme = get_theme(view_config.get(CONF_SCREEN_THEME, THEME_WATCHOS))
 
     widgets_config = view_config.get(CONF_WIDGETS, [])

@@ -51,6 +51,19 @@ import {
   swapSlots,
   widgetAt,
 } from "../view-ops";
+import {
+  canSplitHorizontal,
+  canSplitVertical,
+  crampedDevices,
+  findDividers,
+  mergeSlots,
+  mergeableNeighbors,
+  moveDivider,
+  normalizeBaseRects,
+  splitSlot,
+  type Divider,
+} from "../custom-layout";
+import type { Rect } from "../types";
 import { kilobytes, plural, slotCount } from "../format";
 import { previewCell, previewSize, previewUrl } from "../widget-previews";
 import { everyMinute } from "../minute-timer";
@@ -61,7 +74,6 @@ import "./gm-menu";
 import "./gm-screen";
 import "./gm-widget-options";
 
-type Rect = [number, number, number, number];
 type Tab = "widget" | "view";
 
 const SHARED_SCOPE = "__shared__";
@@ -116,6 +128,26 @@ export class GmViewEditor extends LitElement {
   /** Per-display slot overrides draft (entry_id -> slot -> {entity_id, label}). */
   @state() private _overridesDraft: Record<string, ViewOverrides> = {};
   @state() private _savedOverrides = "{}";
+  @state() private _previewWidth = 240;
+  @state() private _previewHeight = 240;
+  @state() private _activeDragDiv: Divider | null = null;
+  @state() private _hoveredDiv: Divider | null = null;
+  @state() private _hoveredSlot: number | null = null;
+  @state() private _hoveredSeam: string | null = null;
+  @state() private _undoStack: ViewConfig[] = [];
+  @state() private _splitPreview: { slot: number; axis: "h" | "v"; parts: 2 | 3 } | null = null;
+  @state() private _mergePreview: [number, number] | null = null;
+  @state() private _disabledSplitHint: string | null = null;
+  private _onKeyDown = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (this._undoStack.length) {
+        e.preventDefault();
+        this._undo();
+      }
+    }
+  };
 
   private _renderScope(): { entryId?: string; overrides?: ViewOverrides } {
     if (!this._selectedDeviceId) return {};
@@ -262,6 +294,9 @@ export class GmViewEditor extends LitElement {
     if (changed.has("view") && this.view && this.view.id !== this._draft?.id) {
       this._draft = cloneView(this.view);
       this._saved = JSON.stringify(this._draft);
+      this._undoStack = [];
+      this._splitPreview = null;
+      this._mergePreview = null;
       this._slot = 0;
       this._initOverrides(this.view.id);
       this._selectedDeviceId =
@@ -293,9 +328,11 @@ export class GmViewEditor extends LitElement {
       const content = this.renderRoot.querySelector(".content");
       if (content) this._resize.observe(content);
     });
+    window.addEventListener("keydown", this._onKeyDown);
   }
 
   disconnectedCallback(): void {
+    window.removeEventListener("keydown", this._onKeyDown);
     this._stopMinute?.();
     this._queue.dispose();
     this._autoplay.dispose();
@@ -309,10 +346,109 @@ export class GmViewEditor extends LitElement {
   // ---- edits ---------------------------------------------------------------
 
   private get _slotCount(): number {
+    if (this._draft.layout === "custom" && this._draft.custom_slots?.length) {
+      return this._draft.custom_slots.length;
+    }
     return slotCount(this.config, this._draft.layout);
   }
 
-  private _edit(next: ViewConfig, { render = true } = {}): void {
+  private _logicalRects(): Rect[] {
+    if (this._draft.layout === "custom" && this._draft.custom_slots?.length) {
+      return this._draft.custom_slots;
+    }
+    const preset = this.config.layout_types[this._draft.layout]?.rects ?? [[0, 0, 1, 1]];
+    return normalizeBaseRects(preset);
+  }
+
+  private _splitCell(slot: number, axis: "h" | "v", parts: 2 | 3 = 2): void {
+    const rects = this._logicalRects();
+    const ok =
+      axis === "h"
+        ? canSplitHorizontal(rects, slot, this._previewWidth, parts)
+        : canSplitVertical(rects, slot, this._previewHeight, parts);
+    if (!ok) return;
+    this._splitPreview = null;
+    this._slot = slot;
+    this._edit(splitSlot(this._draft, rects, slot, axis, parts));
+  }
+
+  private _mergePair(a: number, b: number): void {
+    const rects = this._logicalRects();
+    this._mergePreview = null;
+    const { view, selectedSlot } = mergeSlots(this._draft, rects, a, b);
+    this._slot = selectedSlot;
+    this._edit(view);
+  }
+
+  private _undo(): void {
+    if (!this._undoStack.length) return;
+    const prev = this._undoStack[this._undoStack.length - 1];
+    this._undoStack = this._undoStack.slice(0, -1);
+    this._splitPreview = null;
+    this._mergePreview = null;
+    this._draft = prev;
+    this._slot = Math.min(this._slot, this._slotCount - 1);
+    this._autoplay.edit(prev);
+    this._queue.now(prev);
+    if (this._tab === "view") this._scheduleThemeTiles();
+  }
+
+  private _startDividerDrag(event: PointerEvent, divider: Divider): void {
+    event.stopPropagation();
+    event.preventDefault();
+    const overlay = (event.currentTarget as HTMLElement).closest(".overlay") as HTMLElement | null;
+    if (!overlay) return;
+    const beforeDrag = cloneView(this._draft);
+    let movedAny = false;
+    const startRects = this._logicalRects();
+    let currentDivider: Divider = { ...divider };
+    let currentRects = startRects;
+    this._activeDragDiv = currentDivider;
+
+    const onMove = (ev: PointerEvent) => {
+      const box = overlay.getBoundingClientRect();
+      const frac =
+        divider.axis === "v"
+          ? (ev.clientX - box.left) / box.width
+          : (ev.clientY - box.top) / box.height;
+      const { view, pos } = moveDivider(
+        this._draft,
+        currentRects,
+        currentDivider,
+        frac,
+        this._previewWidth,
+        this._previewHeight
+      );
+      if (pos !== currentDivider.pos && view.custom_slots) {
+        movedAny = true;
+        currentDivider = { ...currentDivider, pos };
+        currentRects = view.custom_slots;
+        this._activeDragDiv = currentDivider;
+        this._edit(view, { render: false, record: false });
+      }
+    };
+
+    const onUp = () => {
+      this._activeDragDiv = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      if (movedAny) {
+        this._undoStack = [...this._undoStack.slice(-39), beforeDrag];
+        this._autoplay.edit(this._draft);
+        this._queue.now(this._draft);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
+  private _edit(next: ViewConfig, { render = true, record = true } = {}): void {
+    if (record && this._draft) {
+      this._undoStack = [...this._undoStack.slice(-39), cloneView(this._draft)];
+    }
     this._draft = next;
     if (render) {
       // The animation showed the old frame: back to the (updating) still,
@@ -337,7 +473,8 @@ export class GmViewEditor extends LitElement {
   }
 
   private _setLayout(layout: string): void {
-    const next = { ...this._draft, layout };
+    const next: ViewConfig = { ...this._draft, layout };
+    if (layout !== "custom") delete next.custom_slots;
     this._edit(next);
     this._slot = Math.min(this._slot, slotCount(this.config, layout) - 1);
   }
@@ -405,7 +542,8 @@ export class GmViewEditor extends LitElement {
   private async _renderThemeTiles(): Promise<void> {
     const generation = ++this._themeGeneration;
     const draft = this._draft;
-    const key = (theme: string) => `${theme}|${draft.layout}|${JSON.stringify(draft.widgets)}`;
+    const key = (theme: string) =>
+      `${theme}|${draft.layout}|${JSON.stringify(draft.custom_slots ?? null)}|${JSON.stringify(draft.widgets)}`;
     const themes = Object.keys(this.config.themes).filter((t) => !this._themeTiles.has(key(t)));
     await limited(themes, 2, async (theme) => {
       if (generation !== this._themeGeneration) return;
@@ -421,7 +559,9 @@ export class GmViewEditor extends LitElement {
 
   private _themeTile(theme: string): string | undefined {
     const d = this._draft;
-    return this._themeTiles.get(`${theme}|${d.layout}|${JSON.stringify(d.widgets)}`);
+    return this._themeTiles.get(
+      `${theme}|${d.layout}|${JSON.stringify(d.custom_slots ?? null)}|${JSON.stringify(d.widgets)}`
+    );
   }
 
   // ---- render -----------------------------------------------------------------
@@ -444,6 +584,14 @@ export class GmViewEditor extends LitElement {
               ><span class="dot"></span><span class="unsaved-text">Unsaved changes</span></span
             >`
           : nothing}
+        <ha-button
+          appearance="plain"
+          size="s"
+          ?disabled=${!this._undoStack.length}
+          title="Undo last change (⌘Z)"
+          @click=${this._undo}
+          >Undo</ha-button
+        >
         <ha-button
           variant="brand"
           appearance="accent"
@@ -479,11 +627,37 @@ export class GmViewEditor extends LitElement {
     return this._width >= 1100 ? 480 : 360;
   }
 
+  /** Apply the same visual outer padding & inter-cell gap that CustomLayout paints. */
+  private _insetCustomRects(rects: Rect[]): Rect[] {
+    const pw = this._previewWidth || 240;
+    const ph = this._previewHeight || 240;
+    const padX = 2 / pw;
+    const padY = 2 / ph;
+    const aw = 1 - 2 * padX;
+    const ah = 1 - 2 * padY;
+    const halfGapX = 4 / pw;
+    const halfGapY = 4 / ph;
+    const eps = 0.002;
+    return rects.map(([rx, ry, rw, rh]) => {
+      const x1 = padX + rx * aw + (rx > eps ? halfGapX : 0);
+      const y1 = padY + ry * ah + (ry > eps ? halfGapY : 0);
+      const x2 = padX + (rx + rw) * aw - (rx + rw < 1 - eps ? halfGapX : 0);
+      const y2 = padY + (ry + rh) * ah - (ry + rh < 1 - eps ? halfGapY : 0);
+      return [x1, y1, Math.max(0.01, x2 - x1), Math.max(0.01, y2 - y1)];
+    });
+  }
+
   private _rects(): Rect[] {
     const count = this._slotCount;
+    if (this._activeDragDiv && this._draft.layout === "custom" && this._draft.custom_slots?.length) {
+      return this._insetCustomRects(this._draft.custom_slots.slice(0, count));
+    }
     const fromPreview = this._preview.result?.slots;
     if (fromPreview && fromPreview.length === count) {
       return fromPreview.map(([x1, y1, x2, y2]) => [x1 / 240, y1 / 240, (x2 - x1) / 240, (y2 - y1) / 240]);
+    }
+    if (this._draft.layout === "custom" && this._draft.custom_slots?.length) {
+      return this._insetCustomRects(this._draft.custom_slots.slice(0, count));
     }
     return (this.config.layout_types[this._draft.layout]?.rects ?? []).slice(0, count);
   }
@@ -641,6 +815,16 @@ export class GmViewEditor extends LitElement {
     </div>`;
   }
 
+  private _renderCellLayoutControls() {
+    if (this._draft.layout !== "custom") return nothing;
+    const cramped = crampedDevices(this._logicalRects(), this.devices, this._draft.id);
+    if (!cramped.length) return nothing;
+    return html`<ha-alert alert-type="warning">
+      Some cells in this custom layout are under 70×64 px on ${cramped.join(", ")} and may
+      look cramped there.
+    </ha-alert>`;
+  }
+
   private _renderStage(narrow: boolean) {
     const size = this._screenSize(narrow);
     const hidden = overflowWidgets(this._draft, this._slotCount);
@@ -659,8 +843,22 @@ export class GmViewEditor extends LitElement {
           img-class="preview-image"
           alt="Preview of ${this._draft.name}"
           ?busy=${this._preview.loading || this._animation.loading}
+          ?dim=${Boolean(this._activeDragDiv || this._hoveredDiv || this._splitPreview || this._mergePreview)}
         >
-          <div class="overlay" role="listbox" aria-label="Slots" @keydown=${this._overlayKeys}>
+          <div
+            class="overlay ${this._activeDragDiv || this._hoveredDiv || this._splitPreview || this._mergePreview ? "previewing" : ""} ${this._hoveredSlot !== null && this._hoveredSlot !== this._slot ? "hovering-other" : ""}"
+            role="listbox"
+            aria-label="Slots"
+            @keydown=${this._overlayKeys}
+            @mouseleave=${() => {
+              this._hoveredSlot = null;
+              this._hoveredSeam = null;
+              this._hoveredDiv = null;
+              this._splitPreview = null;
+              this._mergePreview = null;
+              this._disabledSplitHint = null;
+            }}
+          >
             ${this._rects().map(([x, y, w, h], slot) => {
               const widget = widgetAt(this._draft, slot);
               const selected = slot === this._slot;
@@ -678,6 +876,13 @@ export class GmViewEditor extends LitElement {
                 title=${severity ? found.map((p) => p.text).join("\n") : nothing}
                 tabindex=${selected ? 0 : -1}
                 draggable=${widget?.type && !this._selectedDeviceId ? "true" : "false"}
+                @mouseenter=${() => {
+                  this._hoveredSlot = slot;
+                  this._hoveredDiv = null;
+                  this._hoveredSeam = null;
+                  this._mergePreview = null;
+                  this._disabledSplitHint = null;
+                }}
                 @click=${() => this._select(slot)}
                 @dragstart=${(e: DragEvent) => {
                   if (this._selectedDeviceId) return;
@@ -708,6 +913,295 @@ export class GmViewEditor extends LitElement {
                   : nothing}
               </button>`;
             })}
+            ${(() => {
+              if (this._selectedDeviceId) return nothing;
+              const logical = this._logicalRects();
+              const visual = this._rects();
+              const cellDivs = findDividers(logical, "cell");
+              const alignedDivs = findDividers(logical, "aligned").filter(
+                (d) => d.before.length > 1 || d.after.length > 1
+              );
+              const divStyle = (d: Divider) =>
+                d.axis === "v"
+                  ? `left:${d.pos * 100}%;top:${d.span[0] * 100}%;height:${(d.span[1] - d.span[0]) * 100}%`
+                  : `top:${d.pos * 100}%;left:${d.span[0] * 100}%;width:${(d.span[1] - d.span[0]) * 100}%`;
+
+              // Floating split pill on the hovered (or selected) cell
+              const pillSlot = this._hoveredSlot ?? this._slot;
+              const selRect = visual[pillSlot];
+              const logRect = logical[pillSlot];
+              const cellPxW = logRect ? Math.round(logRect[2] * this._previewWidth) : 0;
+              const cellPxH = logRect ? Math.round(logRect[3] * this._previewHeight) : 0;
+              const atMax = logical.length >= 12;
+              const canH2 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 2);
+              const canH3 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 3);
+              const canV2 = canSplitVertical(logical, pillSlot, this._previewHeight, 2);
+              const canV3 = canSplitVertical(logical, pillSlot, this._previewHeight, 3);
+              const h2Reason = atMax
+                ? "Maximum 12 cells reached"
+                : `Too narrow to split (${cellPxW}px wide; needs ≥140px)`;
+              const v2Reason = atMax
+                ? "Maximum 12 cells reached"
+                : `Too short to split (${cellPxH}px tall; needs ≥128px)`;
+
+              // Ghost preview for split hover: 2 (or 3) dashed child boxes with gap
+              const sp = this._splitPreview;
+              const spRect = sp ? visual[sp.slot] : null;
+              const gapX = 4 / (this._previewWidth || 240);
+              const gapY = 4 / (this._previewHeight || 240);
+              const splitBoxes =
+                sp && spRect
+                  ? Array.from({ length: sp.parts }, (_, i) => {
+                      const start = i / sp.parts;
+                      const end = (i + 1) / sp.parts;
+                      if (sp.axis === "h") {
+                        const x1 = spRect[0] + spRect[2] * start + (i > 0 ? gapX : 0);
+                        const x2 = spRect[0] + spRect[2] * end - (i < sp.parts - 1 ? gapX : 0);
+                        return `left:${x1 * 100}%;top:${spRect[1] * 100}%;width:${Math.max(0.01, x2 - x1) * 100}%;height:${spRect[3] * 100}%`;
+                      }
+                      const y1 = spRect[1] + spRect[3] * start + (i > 0 ? gapY : 0);
+                      const y2 = spRect[1] + spRect[3] * end - (i < sp.parts - 1 ? gapY : 0);
+                      return `left:${spRect[0] * 100}%;top:${y1 * 100}%;width:${spRect[2] * 100}%;height:${Math.max(0.01, y2 - y1) * 100}%`;
+                    })
+                  : [];
+
+              // Ghost preview for merge hover
+              const mp = this._mergePreview;
+              let mergeBoxStyle = "";
+              if (mp && visual[mp[0]] && visual[mp[1]]) {
+                const a = visual[mp[0]];
+                const b = visual[mp[1]];
+                const mx1 = Math.min(a[0], b[0]);
+                const my1 = Math.min(a[1], b[1]);
+                const mx2 = Math.max(a[0] + a[2], b[0] + b[2]);
+                const my2 = Math.max(a[1] + a[3], b[1] + b[3]);
+                mergeBoxStyle = `left:${mx1 * 100}%;top:${my1 * 100}%;width:${(mx2 - mx1) * 100}%;height:${(my2 - my1) * 100}%`;
+              }
+
+              // Ghost preview for resize hover/drag: 2 dashed group boxes (before & after the seam)
+              const activeDiv = !mp && !sp ? (this._activeDragDiv ?? this._hoveredDiv) : null;
+              const groupBox = (indices: number[]) => {
+                const rs = indices.map((i) => visual[i]).filter(Boolean);
+                if (!rs.length) return null;
+                const gx1 = Math.min(...rs.map((r) => r[0]));
+                const gy1 = Math.min(...rs.map((r) => r[1]));
+                const gx2 = Math.max(...rs.map((r) => r[0] + r[2]));
+                const gy2 = Math.max(...rs.map((r) => r[1] + r[3]));
+                const wPx = Math.round((gx2 - gx1) * this._previewWidth);
+                const hPx = Math.round((gy2 - gy1) * this._previewHeight);
+                return {
+                  style: `left:${gx1 * 100}%;top:${gy1 * 100}%;width:${(gx2 - gx1) * 100}%;height:${(gy2 - gy1) * 100}%`,
+                  dim: `${wPx}×${hPx}`,
+                };
+              };
+              const resizeBoxes = activeDiv
+                ? [groupBox(activeDiv.before), groupBox(activeDiv.after)].filter(
+                    (b): b is { style: string; dim: string } => b !== null
+                  )
+                : [];
+
+              let actionHint: { text: string; disabled?: boolean } | null = null;
+              if (!this._activeDragDiv) {
+                if (this._mergePreview) {
+                  actionHint = { text: "Click to merge these two cells" };
+                } else if (this._splitPreview) {
+                  actionHint = {
+                    text: `Click to split into ${this._splitPreview.parts} ${
+                      this._splitPreview.axis === "h" ? "columns" : "rows"
+                    }`,
+                  };
+                } else if (this._disabledSplitHint) {
+                  actionHint = { text: this._disabledSplitHint, disabled: true };
+                } else if (this._hoveredDiv) {
+                  const isFull =
+                    this._hoveredDiv.before.length > 1 || this._hoveredDiv.after.length > 1;
+                  actionHint = {
+                    text: isFull ? "Drag to resize entire seam" : "Drag to resize this cell edge",
+                  };
+                }
+              }
+
+              return html`
+                ${sp
+                  ? splitBoxes.map((s) => html`<div class="ghost-merge-box" style=${s}></div>`)
+                  : nothing}
+                ${mergeBoxStyle
+                  ? html`<div class="ghost-merge-box" style=${mergeBoxStyle}></div>`
+                  : nothing}
+                ${resizeBoxes.map(
+                  (box) => html`<div class="ghost-merge-box" style=${box.style}>
+                    ${this._activeDragDiv
+                      ? html`<span class="resize-dim">${box.dim}</span>`
+                      : nothing}
+                  </div>`
+                )}
+                ${this._activeDragDiv
+                  ? html`<div
+                      class="layout-divider dragging ${this._activeDragDiv.axis}"
+                      style=${divStyle(this._activeDragDiv)}
+                    ></div>`
+                  : nothing}
+                ${selRect && !this._activeDragDiv && !this._hoveredDiv
+                  ? html`<div
+                      class="cell-split-pill"
+                      style="left:${(selRect[0] + selRect[2]) * 100}%;top:${selRect[1] * 100}%"
+                      @pointerdown=${(e: Event) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        class="reset pill-icon ${canH2 ? "" : "disabled"}"
+                        aria-disabled=${canH2 ? "false" : "true"}
+                        aria-label=${canH2 ? "Split into 2 columns" : h2Reason}
+                        @mouseenter=${() => {
+                          if (canH2) {
+                            this._disabledSplitHint = null;
+                            this._splitPreview = { slot: pillSlot, axis: "h", parts: 2 };
+                          } else {
+                            this._disabledSplitHint = h2Reason;
+                          }
+                        }}
+                        @mouseleave=${() => {
+                          this._splitPreview = null;
+                          this._disabledSplitHint = null;
+                        }}
+                        @click=${() => {
+                          if (canH2) this._splitCell(pillSlot, "h", 2);
+                        }}
+                      >Split ⬌</button>
+                      ${canH3
+                        ? html`<button
+                            type="button"
+                            class="reset pill-icon"
+                            aria-label="Split into 3 columns"
+                            @mouseenter=${() => {
+                              this._disabledSplitHint = null;
+                              this._splitPreview = { slot: pillSlot, axis: "h", parts: 3 };
+                            }}
+                            @mouseleave=${() => (this._splitPreview = null)}
+                            @click=${() => this._splitCell(pillSlot, "h", 3)}
+                          >3⬌</button>`
+                        : nothing}
+                      <button
+                        type="button"
+                        class="reset pill-icon ${canV2 ? "" : "disabled"}"
+                        aria-disabled=${canV2 ? "false" : "true"}
+                        aria-label=${canV2 ? "Split into 2 rows" : v2Reason}
+                        @mouseenter=${() => {
+                          if (canV2) {
+                            this._disabledSplitHint = null;
+                            this._splitPreview = { slot: pillSlot, axis: "v", parts: 2 };
+                          } else {
+                            this._disabledSplitHint = v2Reason;
+                          }
+                        }}
+                        @mouseleave=${() => {
+                          this._splitPreview = null;
+                          this._disabledSplitHint = null;
+                        }}
+                        @click=${() => {
+                          if (canV2) this._splitCell(pillSlot, "v", 2);
+                        }}
+                      >Split ⬍</button>
+                      ${canV3
+                        ? html`<button
+                            type="button"
+                            class="reset pill-icon"
+                            aria-label="Split into 3 rows"
+                            @mouseenter=${() => {
+                              this._disabledSplitHint = null;
+                              this._splitPreview = { slot: pillSlot, axis: "v", parts: 3 };
+                            }}
+                            @mouseleave=${() => (this._splitPreview = null)}
+                            @click=${() => this._splitCell(pillSlot, "v", 3)}
+                          >3⬍</button>`
+                        : nothing}
+                    </div>`
+                  : nothing}
+                ${cellDivs.map((div) => {
+                  const seamKey = `${div.axis}:${Math.round(div.pos * 100)}`;
+                  const mergingThis =
+                    this._mergePreview !== null &&
+                    this._mergePreview[0] === div.before[0] &&
+                    this._mergePreview[1] === div.after[0];
+                  const hintVisible = this._hoveredSeam === seamKey;
+                  return html`<div
+                    class="layout-divider ${div.axis} ${hintVisible ? "seam-hint" : ""} ${mergingThis ? "merging-hide-line" : ""}"
+                    style=${divStyle(div)}
+                    role="separator"
+                    aria-orientation=${div.axis === "v" ? "vertical" : "horizontal"}
+                    aria-label="Drag to resize this cell edge"
+                    @mouseenter=${() => {
+                      this._hoveredSeam = seamKey;
+                      this._hoveredDiv = div;
+                    }}
+                    @mouseleave=${() => {
+                      this._hoveredDiv = null;
+                      this._mergePreview = null;
+                      if (this._hoveredSeam === seamKey) this._hoveredSeam = null;
+                    }}
+                    @pointerdown=${(e: PointerEvent) => this._startDividerDrag(e, div)}
+                  >
+                    <button
+                      type="button"
+                      class="reset merge-chip"
+                      aria-label="Merge these two cells"
+                      @pointerdown=${(e: Event) => e.stopPropagation()}
+                      @mouseenter=${() => (this._mergePreview = [div.before[0], div.after[0]])}
+                      @mouseleave=${() => (this._mergePreview = null)}
+                      @click=${(e: Event) => {
+                        e.stopPropagation();
+                        this._mergePair(div.before[0], div.after[0]);
+                      }}
+                    >
+                      ${div.axis === "v" ? "⇄" : "⇅"}
+                    </button>
+                  </div>`;
+                })}
+                ${alignedDivs.map((div) => {
+                  const seamKey = `${div.axis}:${Math.round(div.pos * 100)}`;
+                  const hasCellPairs = cellDivs.some(
+                    (c) => c.axis === div.axis && Math.abs(c.pos - div.pos) < 0.015
+                  );
+                  const activeSeam = this._hoveredSeam === seamKey;
+                  const hintVisible = hasCellPairs && activeSeam;
+                  return html`<div
+                    class="layout-divider full-seam ${div.axis} ${activeSeam ? "active-seam" : ""}"
+                    style=${divStyle(div)}
+                  >
+                    <div
+                      class="junction-hit ${div.axis} ${hasCellPairs ? "" : "full"} ${hintVisible ? "hint" : ""}"
+                      role="separator"
+                      aria-orientation=${div.axis === "v" ? "vertical" : "horizontal"}
+                      aria-label="Drag to resize entire seam"
+                      @mouseenter=${() => {
+                        this._hoveredSeam = seamKey;
+                        this._hoveredDiv = div;
+                      }}
+                      @mouseleave=${() => {
+                        this._hoveredDiv = null;
+                        if (this._hoveredSeam === seamKey) this._hoveredSeam = null;
+                      }}
+                      @pointerdown=${(e: PointerEvent) => this._startDividerDrag(e, div)}
+                    >
+                      ${hasCellPairs
+                        ? html`<span class="seam-chip" aria-hidden="true"
+                            >${div.axis === "v" ? "⇔" : "⇕"}</span
+                          >`
+                        : nothing}
+                    </div>
+                  </div>`;
+                })}
+                ${actionHint
+                  ? html`<div
+                      class="action-hint ${actionHint.disabled ? "disabled" : ""}"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      ${actionHint.text}
+                    </div>`
+                  : nothing}
+              `;
+            })()}
           </div>
           ${this._renderAnimationState()}
           <div slot="empty" class="screen-empty">
@@ -715,6 +1209,7 @@ export class GmViewEditor extends LitElement {
           </div>
         </gm-screen>
         ${this._renderAnimationAlerts()}
+        ${this._renderCellLayoutControls()}
         <div class="stage-caption">
           ${empty
             ? html`<p><strong>Pick a cell to add a widget.</strong></p>
@@ -1572,6 +2067,293 @@ export class GmViewEditor extends LitElement {
       .override-banner ha-button {
         flex: none;
         white-space: nowrap;
+      }
+      .cell-split-bar {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .cell-split-btn {
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        background: var(--secondary-background-color);
+        border: 1px solid var(--divider-color);
+        color: var(--primary-text-color);
+        cursor: pointer;
+      }
+      .cell-split-btn:hover:not(:disabled) {
+        border-color: var(--primary-color);
+      }
+      .cell-split-btn.active {
+        background: var(--primary-color);
+        border-color: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+      }
+      .cell-split-btn:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .layout-divider {
+        position: absolute;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+      }
+      .layout-divider.v {
+        width: 14px;
+        margin-left: -7px;
+        cursor: col-resize;
+      }
+      .layout-divider.h {
+        height: 14px;
+        margin-top: -7px;
+        cursor: row-resize;
+      }
+      .layout-divider.full-seam {
+        pointer-events: none;
+        z-index: 7;
+      }
+      .layout-divider.full-seam.active-seam {
+        z-index: 9;
+      }
+      .junction-hit {
+        pointer-events: auto;
+        position: absolute;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .seam-chip {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        background: rgba(18, 22, 30, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        color: rgba(255, 255, 255, 0.85);
+        font-size: 11px;
+        line-height: 20px;
+        text-align: center;
+        opacity: 0;
+        transform: scale(0.85);
+        transition: opacity 0.14s ease, transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+        pointer-events: none;
+      }
+      .junction-hit.hint .seam-chip {
+        opacity: 0.75;
+        transform: scale(0.95);
+      }
+      .junction-hit:hover .seam-chip {
+        opacity: 1;
+        transform: scale(1);
+        background: var(--primary-color);
+        border-color: var(--primary-color);
+        color: #fff;
+      }
+      .junction-hit.v {
+        width: 14px;
+        height: max(33.33%, 44px);
+        cursor: col-resize;
+      }
+      .junction-hit.h {
+        height: 14px;
+        width: max(33.33%, 44px);
+        cursor: row-resize;
+      }
+      .junction-hit.v.full {
+        height: 100%;
+      }
+      .junction-hit.h.full {
+        width: 100%;
+      }
+      .layout-divider::after {
+        content: "";
+        border-radius: 99px;
+        background: var(--primary-color);
+        opacity: 0;
+        transition: opacity 0.12s ease;
+      }
+      .layout-divider.v::after {
+        width: 2px;
+        height: calc(100% - 8px);
+      }
+      .layout-divider.h::after {
+        height: 2px;
+        width: calc(100% - 8px);
+      }
+      .layout-divider:hover::after,
+      .layout-divider.dragging::after {
+        opacity: 1;
+      }
+      .layout-divider.merging-hide-line::after {
+        opacity: 0;
+      }
+      .layout-divider.seam-hint .merge-chip {
+        opacity: 0.7;
+        transform: scale(0.92);
+      }
+      .layout-divider.dragging {
+        pointer-events: none;
+        z-index: 10;
+      }
+      .overlay.hovering-other:not(.previewing) .slot-hit.selected:not(.empty) {
+        background: transparent;
+        box-shadow: none;
+      }
+      .overlay.hovering-other:not(.previewing) .slot-hit.selected.empty {
+        background-color: transparent;
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
+      }
+      .overlay.previewing .slot-hit.selected,
+      .overlay.previewing .slot-hit.empty,
+      .overlay.previewing .slot-hit:hover {
+        border-color: transparent;
+        background: transparent;
+        background-image: none;
+        box-shadow: none;
+        outline: none;
+      }
+      .overlay.previewing .slot-hit.empty ha-svg-icon {
+        opacity: 0.45;
+      }
+      .resize-dim {
+        position: absolute;
+        bottom: 4px;
+        right: 6px;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.78);
+        color: #fff;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      .merge-chip {
+        position: absolute;
+        z-index: 8;
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        background: rgba(18, 22, 30, 0.92);
+        border: 1px solid var(--primary-color);
+        color: #fff;
+        font-size: 11px;
+        line-height: 20px;
+        text-align: center;
+        cursor: pointer;
+        opacity: 0;
+        transform: scale(0.85);
+        transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
+        pointer-events: none;
+      }
+      .layout-divider:hover .merge-chip {
+        opacity: 1;
+        transform: scale(1);
+        pointer-events: auto;
+      }
+      .merge-chip:hover {
+        background: var(--primary-color);
+      }
+      .cell-split-pill {
+        position: absolute;
+        z-index: 9;
+        transform: translate(calc(-100% - 6px), 6px);
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 7px;
+        background: rgba(16, 20, 28, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        backdrop-filter: blur(6px);
+        opacity: 0;
+        transition: opacity 0.14s ease;
+      }
+      .overlay:hover .cell-split-pill,
+      .cell-split-pill:focus-within {
+        opacity: 1;
+      }
+      .pill-icon {
+        position: relative;
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-size: 11px;
+        line-height: 16px;
+        color: rgba(255, 255, 255, 0.9);
+        cursor: pointer;
+      }
+      .pill-icon:hover:not(.disabled) {
+        background: var(--primary-color);
+        color: #fff;
+      }
+      .pill-icon.disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .action-hint {
+        position: absolute;
+        left: 50%;
+        bottom: 10px;
+        transform: translateX(-50%);
+        z-index: 15;
+        max-width: calc(100% - 20px);
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: rgba(14, 17, 23, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+        backdrop-filter: blur(8px);
+        color: rgba(255, 255, 255, 0.94);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 16px;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        animation: hint-in 0.12s ease-out;
+      }
+      .action-hint.disabled {
+        border-color: rgba(255, 166, 0, 0.45);
+        color: #ffd180;
+      }
+      @keyframes hint-in {
+        from {
+          opacity: 0;
+          transform: translate(-50%, 4px);
+        }
+        to {
+          opacity: 1;
+          transform: translate(-50%, 0);
+        }
+      }
+      .ghost-split-line {
+        position: absolute;
+        z-index: 8;
+        pointer-events: none;
+      }
+      .ghost-split-line.v {
+        width: 0;
+        border-left: 2px dashed var(--primary-color);
+        transform: translateX(-1px);
+      }
+      .ghost-split-line.h {
+        height: 0;
+        border-top: 2px dashed var(--primary-color);
+        transform: translateY(-1px);
+      }
+      .ghost-merge-box {
+        position: absolute;
+        box-sizing: border-box;
+        z-index: 5;
+        pointer-events: none;
+        border-radius: 6px;
+        border: 2px dashed var(--primary-color);
+        background: rgba(56, 189, 248, 0.16);
       }
     `,
   ];

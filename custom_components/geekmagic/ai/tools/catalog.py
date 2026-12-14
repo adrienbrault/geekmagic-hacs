@@ -6,7 +6,8 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from ...const import LAYOUT_NAMES, LAYOUT_SLOT_COUNTS, THEME_OPTIONS
+from ...const import LAYOUT_CUSTOM, LAYOUT_NAMES, LAYOUT_SLOT_COUNTS, THEME_OPTIONS
+from ...layouts.custom import MAX_CUSTOM_SLOTS
 from ...problems import NUMERIC_WIDGETS
 from ...view import build_layout
 from ...widgets import WIDGET_TYPE_SCHEMAS
@@ -84,14 +85,22 @@ class GetCatalogTool(ReadOnlyTool):
                 entry["note"] = note
             widgets[widget_type] = entry
         widgets["html"]["template"] = TEMPLATE_REFERENCE
+        layouts: dict[str, Any] = {
+            layout_id: {
+                "name": LAYOUT_NAMES.get(layout_id, layout_id),
+                "slots": _layout_slots(layout_id),
+            }
+            for layout_id in LAYOUT_SLOT_COUNTS
+        }
+        layouts[LAYOUT_CUSTOM] = {
+            "name": LAYOUT_NAMES.get(LAYOUT_CUSTOM, "Custom"),
+            "description": (
+                f"Custom grid defined by custom_slots: list of 1..{MAX_CUSTOM_SLOTS} normalized "
+                "[x, y, w, h] rects in 0..1 (non-overlapping, theme padding/gaps applied)."
+            ),
+        }
         return {
-            "layouts": {
-                layout_id: {
-                    "name": LAYOUT_NAMES.get(layout_id, layout_id),
-                    "slots": _layout_slots(layout_id),
-                }
-                for layout_id in LAYOUT_SLOT_COUNTS
-            },
+            "layouts": layouts,
             "themes": dict(THEME_OPTIONS),
             "widget_types": widgets,
             "notes": {

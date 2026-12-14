@@ -9,9 +9,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from ...const import (
+    CONF_CUSTOM_SLOTS,
     CONF_SKIPPED_VIEWS,
     CONF_VIEW_OVERRIDES,
     DOMAIN,
+    LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     THEME_WATCHOS,
 )
@@ -66,6 +68,12 @@ class GetViewsTool(ReadOnlyTool):
                 "view_id": view["id"],
                 "name": view.get("name"),
                 "layout": view.get("layout"),
+                **(
+                    {CONF_CUSTOM_SLOTS: slots}
+                    if view.get("layout") == LAYOUT_CUSTOM
+                    and (slots := view.get(CONF_CUSTOM_SLOTS))
+                    else {}
+                ),
                 "theme": view.get("theme"),
                 "widgets": [
                     {"slot": stored_slot(w), "type": w.get("type")}
@@ -116,6 +124,10 @@ class CreateViewTool(GeekMagicTool):
         {
             vol.Required("name", description="View name"): str,
             vol.Optional("layout", description="Layout id (default grid_2x2)"): str,
+            vol.Optional(
+                "custom_slots",
+                description="For layout='custom': list of normalized [x, y, w, h] rects in 0..1",
+            ): list,
             vol.Optional("theme", description="Theme id (default watchos)"): str,
             vol.Optional(
                 "widgets",
@@ -128,14 +140,18 @@ class CreateViewTool(GeekMagicTool):
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         layout = args.get("layout", LAYOUT_GRID_2X2)
         theme = args.get("theme", THEME_WATCHOS)
-        errors = layout_theme_errors(layout, theme)
+        custom_slots = args.get(CONF_CUSTOM_SLOTS)
+        errors = layout_theme_errors(layout, theme, custom_slots=custom_slots)
         raise_errors(errors, "View not created")
+        view_shape: dict[str, Any] = {"layout": layout}
+        if custom_slots is not None:
+            view_shape[CONF_CUSTOM_SLOTS] = custom_slots
         widgets: list[dict[str, Any]] = []
         for index, item in enumerate(args.get("widgets") or []):
             where = f"widgets[{index}]."
             if not isinstance(item, dict):
                 errors.append(f"{where[:-1]}: expected a widget, as geekmagic__set_widget takes it")
-            elif widget := widget_from_args(hass, {"layout": layout}, item, errors, where):
+            elif widget := widget_from_args(hass, view_shape, item, errors, where):
                 if slot_widget({"widgets": widgets}, widget["slot"]) is not None:
                     errors.append(f"{where}slot: slot {widget['slot']} has two widgets")
                 widgets.append(widget)
@@ -143,7 +159,11 @@ class CreateViewTool(GeekMagicTool):
         widgets.sort(key=lambda w: w["slot"])
         store = get_store(hass)
         view_id = await store.async_create_view(
-            name=args["name"], layout=layout, theme=theme, widgets=widgets
+            name=args["name"],
+            layout=layout,
+            theme=theme,
+            widgets=widgets,
+            custom_slots=custom_slots,
         )
         view = store.get_view(view_id)
         assert view is not None
@@ -193,14 +213,24 @@ class UpdateViewTool(GeekMagicTool):
             vol.Required("view", description="View id or name"): str,
             vol.Optional("name", description="New name"): str,
             vol.Optional("layout", description="New layout id"): str,
+            vol.Optional(
+                "custom_slots",
+                description="For layout='custom': list of normalized [x, y, w, h] rects in 0..1",
+            ): list,
             vol.Optional("theme", description="New theme id"): str,
         }
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         view = find_view(hass, args["view"])
-        raise_errors(layout_theme_errors(args.get("layout"), args.get("theme")))
-        updates = {k: args[k] for k in ("name", "layout", "theme") if k in args}
+        raise_errors(
+            layout_theme_errors(
+                args.get("layout"),
+                args.get("theme"),
+                custom_slots=args.get(CONF_CUSTOM_SLOTS),
+            )
+        )
+        updates = {k: args[k] for k in ("name", "layout", "theme", CONF_CUSTOM_SLOTS) if k in args}
         await async_save_view(hass, view["id"], **updates)
         return await async_report(hass, view, render=bool(set(updates) - {"name"}))
 

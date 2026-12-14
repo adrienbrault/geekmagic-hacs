@@ -16,11 +16,13 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 
 from ..const import (
+    CONF_CUSTOM_SLOTS,
     CONF_ENABLE_ANIMATIONS,
     CONF_SCREEN_CYCLE_INTERVAL,
     DEFAULT_ENABLE_ANIMATIONS,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
+    LAYOUT_CUSTOM,
     MAX_IMAGE_SIZE,
 )
 from ..problems import view_problems
@@ -91,6 +93,11 @@ def describe_view(
         "view_id": view.get("id"),
         "name": view.get("name"),
         "layout": view.get("layout"),
+        **(
+            {CONF_CUSTOM_SLOTS: view[CONF_CUSTOM_SLOTS]}
+            if view.get("layout") == LAYOUT_CUSTOM and view.get(CONF_CUSTOM_SLOTS)
+            else {}
+        ),
         "theme": view.get("theme"),
         "slots": slots,
     }

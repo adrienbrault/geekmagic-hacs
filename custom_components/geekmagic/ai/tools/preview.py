@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ...const import LAYOUT_FULLSCREEN, LAYOUT_SLOT_COUNTS, THEME_WATCHOS
+from ...const import CONF_CUSTOM_SLOTS, LAYOUT_FULLSCREEN, THEME_WATCHOS
 from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
@@ -29,7 +29,7 @@ from ..drafts import (
 from ..lookup import find_view
 from ..render import SHEET_FRAMES
 from ..report import async_report
-from ..validation import check_entity, raise_errors, slot_widget, widget_entity
+from ..validation import check_entity, raise_errors, slot_widget, view_slot_count, widget_entity
 from .base import ReadOnlyTool
 from .widgets import WIDGET_ARGS
 
@@ -60,6 +60,10 @@ class RenderViewTool(ReadOnlyTool):
         {
             vol.Required("view", description="View id or name"): str,
             vol.Optional("layout", description="Unsaved layout id"): str,
+            vol.Optional(
+                "custom_slots",
+                description="For layout='custom': list of normalized [x, y, w, h] rects in 0..1",
+            ): list,
             vol.Optional("theme", description="Unsaved theme id"): str,
             vol.Optional("set_widgets", description=f"Unsaved widgets: [{WIDGET_ARGS}, ...]"): [
                 dict
@@ -151,7 +155,9 @@ class EvalTemplateTool(ReadOnlyTool):
         if ref := args.get("view"):
             view = find_view(hass, ref)
             cell = {"layout": view.get("layout"), "theme": view.get("theme")}
-            count = LAYOUT_SLOT_COUNTS.get(str(view.get("layout")), 1)
+            if CONF_CUSTOM_SLOTS in view:
+                cell[CONF_CUSTOM_SLOTS] = view[CONF_CUSTOM_SLOTS]
+            count = view_slot_count(view)
             if not isinstance(args.get("slot"), int) or not 0 <= args["slot"] < count:
                 errors.append(f"slot: which slot of {view.get('name')} to run in, 0 to {count - 1}")
             else:

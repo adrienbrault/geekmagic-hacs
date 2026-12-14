@@ -222,10 +222,10 @@ def _draft_widgets(
     """A copy of ``view`` with the layout, theme and widget changes ``args`` give."""
     draft = copy.deepcopy(view)
     changes: list[str] = []
-    for key in ("layout", "theme"):
+    for key in ("layout", "theme", "custom_slots"):
         if args.get(key) and not errors:
             draft[key] = args[key]
-            changes.append(f"{key} {args[key]}")
+            changes.append(f"{key} updated" if key == "custom_slots" else f"{key} {args[key]}")
     for slot in args.get("clear_slots") or []:
         draft["widgets"] = [w for w in draft.get("widgets", []) if stored_slot(w) != slot]
         changes.append(f"slot {slot} cleared")
@@ -248,7 +248,9 @@ def _draft_widgets(
 
 def make_draft(hass: HomeAssistant, view: dict[str, Any], args: dict[str, Any]) -> Draft:
     """``view`` with the unsaved changes and stand-in values ``args`` give, or raise."""
-    errors = layout_theme_errors(args.get("layout"), args.get("theme"))
+    errors = layout_theme_errors(
+        args.get("layout"), args.get("theme"), custom_slots=args.get("custom_slots")
+    )
     # Stand-ins first: a widget may show an entity that only exists as a stand-in
     stand_ins = stand_in_states(hass, args["states"], errors) if "states" in args else {}
     forecasts = stand_in_forecasts(args["forecasts"], errors) if "forecasts" in args else {}

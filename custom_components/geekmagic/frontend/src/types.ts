@@ -60,12 +60,16 @@ export interface Route {
 }
 
 // GeekMagic specific types
+export type Rect = [number, number, number, number];
+
 export interface ViewConfig {
   id: string;
   name: string;
   layout: string;
   theme: string;
   widgets: WidgetConfig[];
+  /** Normalized [x, y, w, h] rects when layout === "custom". */
+  custom_slots?: Rect[];
   created_at?: string;
   updated_at?: string;
 }

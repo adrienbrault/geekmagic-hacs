@@ -202,6 +202,7 @@ def ws_views_get(
         vol.Optional("layout", default=LAYOUT_GRID_2X2): str,
         vol.Optional("theme", default=THEME_CLASSIC): str,
         vol.Optional("widgets", default=[]): list,
+        vol.Optional("custom_slots"): vol.Any(list, None),
     }
 )
 @websocket_api.async_response
@@ -217,6 +218,7 @@ async def ws_views_create(
         layout=msg["layout"],
         theme=msg["theme"],
         widgets=msg["widgets"],
+        custom_slots=msg.get("custom_slots"),
     )
     connection.send_result(
         msg["id"],
@@ -236,6 +238,7 @@ async def ws_views_create(
         vol.Optional("layout"): str,
         vol.Optional("theme"): str,
         vol.Optional("widgets"): list,
+        vol.Optional("custom_slots"): vol.Any(list, None),
     }
 )
 @websocket_api.async_response
@@ -254,7 +257,7 @@ async def ws_views_update(
 
     # Build update dict from optional fields
     updates = {}
-    for key in ("name", "layout", "theme", "widgets"):
+    for key in ("name", "layout", "theme", "widgets", "custom_slots"):
         if key in msg:
             updates[key] = msg[key]
 
