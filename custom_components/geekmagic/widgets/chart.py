@@ -387,7 +387,7 @@ class ChartWidget(Widget):
                 caption, m, tm, current_value=current_value, unit=unit, color=color
             )
             footer, footer_h = self._footer(
-                data, self.show_range and has_data and not binary, m, tm
+                data, self.show_range and has_data and not binary, m, tm, unit=unit
             )
         else:
             # Compact tiles keep the caption AND a small tinted value:
@@ -493,13 +493,16 @@ class ChartWidget(Widget):
         enabled: bool,
         m: PlotMetrics,
         tm: TextMetrics,
+        *,
+        unit: str = "",
     ) -> tuple[str, float]:
         """Low / period / high strip — typographic, not arrow soup.
 
         ``L``/``H`` are tracked caps in the tertiary tone with the numbers
         a step larger in the secondary tone, and the period sits centered
-        as a quiet tag. Both the tag and the letters drop out (in that
-        order) when the numbers alone need the width.
+        as a quiet tag. Units appear on the bounds when they fit without
+        crowding out the letters or period; the unit, period tag, and
+        letters drop out (in that order) when width is tight.
 
         The bounds are the series' true extremes, so a spike the averaged
         line flattens still reads as ``H``; the period is the span the line
@@ -521,15 +524,24 @@ class ChartWidget(Widget):
             num_w + (letter_w if show_letters else 0.0) + period_w <= m.inner_w
         )
 
+        # A touch under .t-label's own size so the letters and bound units
+        # stay clearly subordinate to the numbers they annotate.
+        letter_px = min(m.label_px, m.detail_px * 0.82)
+        unit_w = 2.0 * tm.width(unit, letter_px, "semibold") if unit else 0.0
+        used_w = num_w + (letter_w if show_letters else 0.0) + (period_w if show_period else 0.0)
+        show_unit = bool(unit) and (used_w + unit_w + 12.0 <= m.inner_w)
+
         group = "display: flex; align-items: baseline; gap: 0.42em"
         num = (
             f"font-size: {m.detail_px:.1f}px; font-weight: 700; line-height: 1; "
             "letter-spacing: -0.01em; color: var(--text-secondary); white-space: nowrap"
         )
-
-        # A touch under .t-label's own size so the letters stay clearly
-        # subordinate to the numbers they annotate.
-        letter_px = min(m.label_px, m.detail_px * 0.82)
+        unit_html = (
+            f'<span class="t-unit" style="font-size: {letter_px:.1f}px; '
+            f'color: var(--text-tertiary)">{escape(unit)}</span>'
+            if show_unit
+            else ""
+        )
 
         def bound(letter: str, text: str) -> str:
             tag = (
@@ -537,7 +549,10 @@ class ChartWidget(Widget):
                 if show_letters
                 else ""
             )
-            return f'<span style="{group}">{tag}<span style="{num}">{escape(text)}</span></span>'
+            return (
+                f'<span style="{group}">{tag}'
+                f'<span style="{num}">{escape(text)}{unit_html}</span></span>'
+            )
 
         period_html = (
             f'<span class="t-label hide-small">{escape(period)}</span>' if show_period else ""

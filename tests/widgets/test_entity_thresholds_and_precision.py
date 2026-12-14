@@ -219,6 +219,10 @@ class TestChartPrecision:
         assert match, fragment
         return match.group(1)
 
+    @staticmethod
+    def _footer_bound_values(fragment: str) -> list[str]:
+        return re.findall(r"color: var\(--text-secondary\)[^>]*>([^<]+)", fragment)
+
     def test_precision_schema_matches_entity_and_gauge(self) -> None:
         def option(cls: type[Widget]) -> dict[str, Any]:
             return next(o for o in cls.SCHEMA["options"] if o["key"] == "precision")
@@ -230,8 +234,7 @@ class TestChartPrecision:
         entity = _entity("23.456", entity_id="sensor.temp", unit="°C")
         fragment = self._chart().render_html(CELL_FULL, _state(entity, [95.4, 125.67]))
         assert self._header_value(fragment) == "23.5"
-        assert ">95.4</span>" in fragment
-        assert ">126</span>" in fragment
+        assert self._footer_bound_values(fragment) == ["95.4", "126"]
 
     @pytest.mark.parametrize(
         ("precision", "expected_val", "expected_lo", "expected_hi"),
@@ -254,8 +257,7 @@ class TestChartPrecision:
             CELL_FULL, _state(entity, self.HISTORY)
         )
         assert self._header_value(fragment) == expected_val
-        assert f">{expected_lo}</span>" in fragment
-        assert f">{expected_hi}</span>" in fragment
+        assert self._footer_bound_values(fragment) == [expected_lo, expected_hi]
 
     def test_precision_applies_to_large_range_bounds(self) -> None:
         entity = _entity("123.456", entity_id="sensor.power", unit="W")
@@ -263,8 +265,24 @@ class TestChartPrecision:
             CELL_FULL, _state(entity, [100.123, 250.789])
         )
         assert self._header_value(fragment) == "123.46"
-        assert ">100.12</span>" in fragment
-        assert ">250.79</span>" in fragment
+        assert self._footer_bound_values(fragment) == ["100.12", "250.79"]
+
+    def test_footer_shows_unit_when_room_and_drops_when_tight(self) -> None:
+        entity = _entity("0.432", entity_id="sensor.price", unit="£")
+        wide = self._chart(precision=3).render_html(
+            CellContext(width=228, height=111),
+            _state(entity, [0.412, 0.458]),
+        )
+        # Unit appears twice in footer (L and H) plus once in header
+        assert wide.count(">£</span>") == 3
+
+        long_unit = _entity("123.45", entity_id="sensor.solar", unit="kWh/m²")
+        tight = self._chart(precision=2).render_html(
+            CellContext(width=111, height=111),
+            _state(long_unit, [100.12, 250.79]),
+        )
+        # Header has the unit once, footer drops it when tight
+        assert tight.count(">kWh/m²</span>") == 1
 
     def test_precision_formats_compact_tile_value(self) -> None:
         entity = _entity("23.456", entity_id="sensor.temp", unit="°C")
@@ -283,7 +301,7 @@ class TestChartPrecision:
             CELL_FULL, _state(entity, [-0.04, 1.0])
         )
         assert self._header_value(fragment) == expected
-        assert f">{expected}</span>" in fragment
+        assert self._footer_bound_values(fragment)[0] == expected
 
     @pytest.mark.parametrize(
         ("precision", "expected"),
