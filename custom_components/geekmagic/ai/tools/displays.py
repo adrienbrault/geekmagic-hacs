@@ -16,9 +16,9 @@ from ...const import (
     DEFAULT_ENABLE_ANIMATIONS,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
 )
+from ...runtime import get_coordinator
 from ...services import with_assigned_views
 from ...view import build_layout
-from ...websocket import _get_coordinator
 from ..lookup import display_name, find_display, find_view, get_store
 from ..report import animations_switch, display_settings
 from .base import GeekMagicTool
@@ -86,7 +86,7 @@ class AssignViewsTool(GeekMagicTool):
             assigned.append(find_view(hass, ref)["id"])
         assigned = list(dict.fromkeys(assigned))
 
-        coordinator = _get_coordinator(hass, entry.entry_id)
+        coordinator = get_coordinator(hass, entry.entry_id)
         show = find_view(hass, args["show"])["id"] if "show" in args else None
         if show is not None and show not in assigned:
             raise HomeAssistantError(
@@ -145,7 +145,7 @@ class ShowViewTool(GeekMagicTool):
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         entry = find_display(hass, args["display"])
         view = find_view(hass, args["view"])
-        coordinator = _get_coordinator(hass, entry.entry_id)
+        coordinator = get_coordinator(hass, entry.entry_id)
         if coordinator is None:
             raise HomeAssistantError(f"{entry.title} isn't connected ({entry.state.value})")
         try:

@@ -45,8 +45,7 @@ def render(fit: str) -> Image.Image:
     layout.theme = DEFAULT_THEME
     layout.set_widget(0, widget(source="/local/x.png", fit=fit))
     renderer = Renderer()
-    img, draw = renderer.create_canvas(background=layout.theme.background)
-    layout.render(renderer, draw, {0: state(banded_picture())})
+    img = layout.render_image(renderer, {0: state(banded_picture())})
     return renderer.finalize(img).convert("RGB")
 
 

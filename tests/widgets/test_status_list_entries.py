@@ -17,6 +17,7 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image
 
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 from custom_components.geekmagic.frame import FrameInputs
@@ -223,10 +224,9 @@ class TestRenderPaths:
         assert set(states[0].entities) == {"binary_sensor.garage_door", "binary_sensor.back_door"}
 
         renderer = Renderer()
-        img, draw = renderer.create_canvas()
-        before = img.tobytes()
-        await hass.async_add_executor_job(layout.render, renderer, draw, states)
-        assert img.tobytes() != before
+        img = await hass.async_add_executor_job(layout.render_image, renderer, states)
+        blank = Image.new("RGB", img.size, layout.theme.background)
+        assert img.tobytes() != blank.tobytes()
         _no_render_errors(caplog)
 
     def test_websocket_preview_states(self):

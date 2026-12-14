@@ -361,8 +361,7 @@ def fluid_widget(slot: int, spec: tuple[str, str, str, str]) -> HtmlWidget:
 
 
 def render_layout(renderer: Renderer, layout, states: dict[int, WidgetState], path: Path) -> None:
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     save_sample(renderer.finalize(img), path)
 
 

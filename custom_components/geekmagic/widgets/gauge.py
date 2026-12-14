@@ -8,15 +8,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, svg_arc, svg_ring
-from ._cardfit import fit_caption_sized as measured_caption
+from ._cardfit import CAPTION_MIN_KEEP, fit_caption_sized
 from ._gauge import (
-    CAPTION_MIN_KEEP,
     CAPTION_MIN_PX,
     STROKE_UNITS,
     bar_html,
     caption_band,
     cell_box,
-    fit_caption_sized,
     hero_font_css,
     hero_font_resolved_px,
     hero_metrics,
@@ -288,16 +286,15 @@ class GaugeWidget(Widget):
             cap_px = (
                 min(label_px(ctx) * 1.4, value_px * 0.38) if value_px else min(hole * 0.20, 26.0)
             )
-            if no_value:
-                text, caption_px = fit_caption_sized(
-                    ctx, name, width_px=hole * 0.86, max_px=max(CAPTION_MIN_PX, cap_px), min_keep=0
-                )
-            else:
-                # The measured fitter drops trailing words before it cuts
-                # letters: "LIVING ROOM" beats "LIVING ROOM HUMID…".
-                text, caption_px = measured_caption(
-                    name, ctx, hole * 0.86, max_px=max(CAPTION_MIN_PX, cap_px)
-                )
+            # The measured fitter drops trailing words before it cuts
+            # letters: "LIVING ROOM" beats "LIVING ROOM HUMID…".
+            text, caption_px = fit_caption_sized(
+                name,
+                ctx,
+                hole * 0.86,
+                max_px=max(CAPTION_MIN_PX, cap_px),
+                min_keep=0 if no_value else CAPTION_MIN_KEEP,
+            )
             if text:
                 gap = f"margin-top: {value_px * 0.16:.1f}px" if value_px else ""
                 label_html += (
@@ -427,9 +424,9 @@ class GaugeWidget(Widget):
             return "", 0.0
         cap_px = label_px(ctx) if no_value else min(label_px(ctx), room)
         text, px = fit_caption_sized(
-            ctx,
             name,
-            width_px=width_px,
+            ctx,
+            width_px,
             max_px=max(CAPTION_MIN_PX, cap_px),
             min_keep=0 if no_value else CAPTION_MIN_KEEP,
         )

@@ -283,8 +283,7 @@ def test_view_with_one_bad_colour_still_builds():
 
     states = _frame_states(make_hass(), {0: placed[0], 1: placed[1], 2: placed[2]})
     renderer = Renderer()
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     assert renderer.to_png(img)
 
 
@@ -354,6 +353,5 @@ def test_screen_still_renders_around_a_broken_widget(monkeypatch: pytest.MonkeyP
 
     states = _frame_states(make_hass(), widgets)
     renderer = Renderer()
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     assert renderer.to_png(img)

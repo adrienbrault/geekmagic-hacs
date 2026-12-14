@@ -31,13 +31,13 @@ from ..engine_probe import async_engine_ready
 from ..frame import FrameInputs
 from ..problems import Problem, render_checked
 from ..renderer import Renderer
+from ..runtime import PREVIEW_IMAGE_TIMEOUT
 from ..view import (
     assemble_widget_states,
     build_layout,
     layout_widgets,
     render_animated,
 )
-from ..websocket import PREVIEW_IMAGE_TIMEOUT
 from .drafts import Draft, apply_histories
 
 if TYPE_CHECKING:

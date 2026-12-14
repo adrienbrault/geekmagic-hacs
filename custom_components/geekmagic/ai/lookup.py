@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from ..const import DOMAIN
-from ..websocket import _get_coordinator, _notify_coordinators_of_view_change
+from ..runtime import get_coordinator, notify_coordinators_of_view_change
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -57,10 +57,10 @@ def find_display(hass: HomeAssistant, ref: str) -> ConfigEntry:
 
 
 def display_name(hass: HomeAssistant, entry: ConfigEntry) -> str:
-    coordinator = _get_coordinator(hass, entry.entry_id)
+    coordinator = get_coordinator(hass, entry.entry_id)
     return coordinator.device_name if coordinator else entry.title
 
 
 async def async_save_view(hass: HomeAssistant, view_id: str, **updates: Any) -> None:
     await get_store(hass).async_update_view(view_id, **updates)
-    await _notify_coordinators_of_view_change(hass, view_id)
+    await notify_coordinators_of_view_change(hass, view_id)

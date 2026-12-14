@@ -169,21 +169,6 @@ LAYOUT_HERO_SIMPLE = "hero_simple"  # 1 large hero + 1 footer
 LAYOUT_FULLSCREEN = "fullscreen"  # Single widget, full display, no padding
 LAYOUT_CUSTOM = "custom"  # User-defined split/merge grid layout
 
-# Widget types
-WIDGET_CAMERA = "camera"
-WIDGET_CLOCK = "clock"
-WIDGET_ENTITY = "entity"
-WIDGET_MEDIA = "media"
-WIDGET_CHART = "chart"
-WIDGET_TEXT = "text"
-WIDGET_GAUGE = "gauge"
-WIDGET_PROGRESS = "progress"
-WIDGET_MULTI_PROGRESS = "multi_progress"
-WIDGET_MULTI_ENTITY = "multi_entity"
-WIDGET_STATUS = "status"
-WIDGET_STATUS_LIST = "status_list"
-WIDGET_WEATHER = "weather"
-
 # Layout slot counts
 LAYOUT_SLOT_COUNTS = {
     LAYOUT_GRID_2X2: 4,

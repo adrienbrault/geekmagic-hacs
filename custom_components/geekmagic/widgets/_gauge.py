@@ -20,6 +20,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from ..htmldoc import css_rgba
+from ._cellkit import label_px
 from .helpers import truncate_text
 
 if TYPE_CHECKING:
@@ -51,11 +52,6 @@ def cell_box(ctx: CellContext) -> tuple[float, float]:
     """
     pad = ctx.width * 0.03
     return ctx.width - 2 * pad, max(8.0, ctx.height - 2 * pad)
-
-
-def label_px(ctx: CellContext) -> float:
-    """Rendered size of the kit's ``.t-label`` at this cell size."""
-    return max(12.0, min(0.12 * min(ctx.width, ctx.height), 0.09 * ctx.width, 18.0))
 
 
 def reading_of(entity: EntityState | None, attribute: str | None = None) -> float | None:
@@ -110,6 +106,7 @@ STACK_MIN_CELL_H = 64.0
 # Characters that must survive truncation for a caption to be worth
 # drawing ("NET…" is noise, "NETW…" is not). Pass 0 when the caption is
 # the only thing the cell has left to say.
+# Mirrors ``_cardfit.CAPTION_MIN_KEEP``.
 CAPTION_MIN_KEEP = 4
 
 

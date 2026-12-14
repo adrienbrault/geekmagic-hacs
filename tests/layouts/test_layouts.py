@@ -4,12 +4,15 @@ import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 
 import pytest
+from PIL import Image
 
+from custom_components.geekmagic import engine
 from custom_components.geekmagic.layouts.base import Slot
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.grid import Grid2x2, Grid2x3, Grid3x3, GridLayout
@@ -20,7 +23,8 @@ from custom_components.geekmagic.layouts.split import (
     ThreeColumnLayout,
 )
 from custom_components.geekmagic.renderer import Renderer
-from custom_components.geekmagic.widgets.base import WidgetConfig
+from custom_components.geekmagic.view import render_still
+from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
 from custom_components.geekmagic.widgets.clock import ClockWidget
 from custom_components.geekmagic.widgets.state import WidgetState
 
@@ -31,26 +35,19 @@ def renderer():
     return Renderer()
 
 
-@pytest.fixture
-def canvas(renderer):
-    """Create a canvas for drawing."""
-    return renderer.create_canvas()
-
-
-def render_with_clock(renderer, canvas, layout):
+def render_with_clock(renderer, layout):
     """Place a clock in slot 0, render, and return (img, changed).
 
-    ``changed`` is True when the render modified the blank canvas.
+    ``changed`` is True when the render drew over the theme's background:
+    a frame still flat in that colour is a render that painted nothing.
     """
-    img, draw = canvas
-    before = img.tobytes()
-
     config = WidgetConfig(widget_type="clock", slot=0)
     layout.set_widget(0, ClockWidget(config))
 
     states = {0: WidgetState(now=datetime.now(tz=UTC))}
-    layout.render(renderer, draw, states)
-    return img, before != img.tobytes()
+    img = layout.render_image(renderer, states)
+    blank = Image.new("RGB", img.size, layout.theme.background)
+    return img, img.tobytes() != blank.tobytes()
 
 
 class TestSlot:
@@ -129,9 +126,9 @@ class TestGridLayout:
         layout.set_widget(0, widget)
         assert layout.slots[0].widget is widget
 
-    def test_render(self, renderer, canvas):
+    def test_render(self, renderer):
         """Test rendering layout with widgets."""
-        img, changed = render_with_clock(renderer, canvas, GridLayout(rows=2, cols=2))
+        img, changed = render_with_clock(renderer, GridLayout(rows=2, cols=2))
         assert img.size == (480, 480)
         assert changed
 
@@ -197,9 +194,9 @@ class TestHeroLayout:
             assert x1 >= 0 and y1 >= 0
             assert x2 <= 240 and y2 <= 240
 
-    def test_render(self, renderer, canvas):
+    def test_render(self, renderer):
         """Test rendering hero layout."""
-        img, changed = render_with_clock(renderer, canvas, HeroLayout())
+        img, changed = render_with_clock(renderer, HeroLayout())
         assert img.size == (480, 480)
         assert changed
 
@@ -255,9 +252,9 @@ class TestSplitLayout:
             assert x1 >= 0 and y1 >= 0
             assert x2 <= 240 and y2 <= 240
 
-    def test_render(self, renderer, canvas):
+    def test_render(self, renderer):
         """Test rendering split layout."""
-        img, changed = render_with_clock(renderer, canvas, SplitHorizontal())
+        img, changed = render_with_clock(renderer, SplitHorizontal())
         assert img.size == (480, 480)
         assert changed
 
@@ -287,9 +284,9 @@ class TestThreeColumnLayout:
         assert middle_width > left_width
         assert middle_width > right_width
 
-    def test_render(self, renderer, canvas):
+    def test_render(self, renderer):
         """Test rendering three column layout."""
-        img, changed = render_with_clock(renderer, canvas, ThreeColumnLayout())
+        img, changed = render_with_clock(renderer, ThreeColumnLayout())
         assert img.size == (480, 480)
         assert changed
 
@@ -324,9 +321,9 @@ class TestFullscreenLayout:
         assert (x1, y1) == (0, 0)
         assert (x2, y2) == (240, 240)
 
-    def test_render(self, renderer, canvas):
+    def test_render(self, renderer):
         """Test rendering fullscreen layout."""
-        img, changed = render_with_clock(renderer, canvas, FullscreenLayout())
+        img, changed = render_with_clock(renderer, FullscreenLayout())
         assert img.size == (480, 480)
         assert changed
 
@@ -501,3 +498,50 @@ class TestMonochromeThemes:
         assert "rgb(50, 215, 75)" not in cells[0][1]
         # The placed widget keeps its configuration: copies are rendered.
         assert widget.config.options["attributes"][0]["color"] == [50, 215, 75]
+
+
+class _Exploding(Widget):
+    """A widget whose ``render_html`` raises: its cell costs itself only."""
+
+    def render_html(self, ctx, state):
+        raise RuntimeError("boom")
+
+
+class TestRenderImage:
+    """``Layout.render_image`` is the frame: no Pillow canvas in between."""
+
+    def test_returns_the_supersampled_frame(self, renderer):
+        layout = Grid2x2()
+        layout.set_widget(0, ClockWidget(WidgetConfig(widget_type="clock", slot=0)))
+        img = layout.render_image(renderer, {0: WidgetState(now=datetime.now(tz=UTC))})
+        assert img.mode == "RGB"
+        assert img.size == (renderer.width * renderer.scale, renderer.height * renderer.scale)
+        # The clock drew: the frame is not a flat fill of the background.
+        assert img.tobytes() != Image.new("RGB", img.size, layout.theme.background).tobytes()
+
+    def test_matches_render_still(self, renderer):
+        """``view.render_still`` is this frame, not a canvas wrapped around it."""
+        layout = Grid2x2()
+        layout.set_widget(0, ClockWidget(WidgetConfig(widget_type="clock", slot=0)))
+        states = {0: WidgetState(now=datetime.now(tz=UTC))}
+        assert (
+            layout.render_image(renderer, states).tobytes()
+            == render_still(renderer, layout, states).tobytes()
+        )
+
+    def test_collects_what_a_cell_could_not_draw(self, renderer):
+        layout = Grid2x2()
+        layout.set_widget(0, _Exploding(WidgetConfig(widget_type="x", slot=0)))
+        problems: dict[int, list[str]] = {}
+        img = layout.render_image(renderer, {}, problems)
+        assert img.size == (renderer.width * renderer.scale, renderer.height * renderer.scale)
+        assert "RuntimeError" in problems[0][0]
+
+    def test_paints_the_install_hint_without_an_engine(self, renderer):
+        with (
+            patch.object(engine, "_gate", engine._Gate.BLOCKED),
+            patch.object(engine, "_blocked_reason", "test"),
+        ):
+            img = Grid2x2().render_image(renderer, {})
+        assert img.mode == "RGB"
+        assert img.tobytes() != Image.new("RGB", img.size, (0, 0, 0)).tobytes()

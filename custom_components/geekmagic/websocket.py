@@ -38,6 +38,7 @@ from .frame import FrameInputs, resolve_display_context
 from .layouts.custom import validate_custom_slots
 from .problems import Problem, merge, render_checked, view_problems
 from .renderer import Renderer
+from .runtime import PREVIEW_IMAGE_TIMEOUT, get_coordinator, notify_coordinators_of_view_change
 from .services import (
     normalize_view_overrides,
     set_view_overrides,
@@ -61,12 +62,6 @@ if TYPE_CHECKING:
     from .store import GeekMagicStore
 
 _LOGGER = logging.getLogger(__name__)
-
-# Upper bound, in seconds, for each camera snapshot and album-art fetch of a
-# preview render. Shorter than the device's: the user is waiting on the
-# editor, and a slow picture should cost them the picture (placeholder or
-# text fallback), not the preview.
-PREVIEW_IMAGE_TIMEOUT = 5
 
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
@@ -309,7 +304,7 @@ async def ws_views_update(
     await store.async_update_view(view_id, **updates)
 
     # Notify all coordinators that use this view to refresh
-    await _notify_coordinators_of_view_change(hass, view_id)
+    await notify_coordinators_of_view_change(hass, view_id)
 
     connection.send_result(msg["id"], {"view": store.get_view(view_id)})
 
@@ -403,7 +398,7 @@ def ws_devices_list(
     """
     devices = []
     for entry in hass.config_entries.async_entries(DOMAIN):
-        coordinator = _get_coordinator(hass, entry.entry_id)
+        coordinator = get_coordinator(hass, entry.entry_id)
         devices.append(
             _loaded_device(hass, entry, coordinator)
             if coordinator
@@ -758,14 +753,6 @@ def _known_problems(
 # =============================================================================
 
 
-def _get_coordinator(hass: HomeAssistant, entry_id: str) -> GeekMagicCoordinator | None:
-    """Get coordinator by entry ID."""
-    data = hass.data.get(DOMAIN, {}).get(entry_id)
-    if data and hasattr(data, "device"):
-        return data
-    return None
-
-
 def _entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry | None:
     """This integration's config entry ``entry_id``, loaded or not."""
     entry = hass.config_entries.async_get_entry(entry_id)
@@ -782,7 +769,7 @@ def _live_coordinator_or_error(
     ``not_loaded`` for a configured display Home Assistant hasn't set up
     (unreachable, disabled, failed), ``not_found`` for an unknown entry.
     """
-    coordinator = _get_coordinator(hass, msg["entry_id"])
+    coordinator = get_coordinator(hass, msg["entry_id"])
     if coordinator:
         return coordinator
     entry = _entry(hass, msg["entry_id"])
@@ -797,15 +784,3 @@ def _live_coordinator_or_error(
         "Home Assistant sets it up again once it can reach the display.",
     )
     return None
-
-
-async def _notify_coordinators_of_view_change(hass: HomeAssistant, view_id: str) -> None:
-    """Notify all coordinators using a view that it changed."""
-    for key, data in hass.data.get(DOMAIN, {}).items():
-        if key == "store" or not hasattr(data, "device"):
-            continue
-        coordinator: GeekMagicCoordinator = data
-        assigned = coordinator.options.get("assigned_views", [])
-        if view_id in assigned:
-            # Reload views from store and refresh display
-            await coordinator.async_reload_views()

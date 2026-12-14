@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 from ..history import Series, series_range
 from ..htmldoc import css_rgb, svg_sparkline
 from ._cardfit import fit_caption_sized
+from ._cellkit import label_px
 from ._textfit import TextMetrics, metrics_for
 from .base import Widget, WidgetConfig
 from .helpers import parse_precision
@@ -103,7 +104,7 @@ def plot_metrics(ctx: CellContext) -> PlotMetrics:
         pad_y=pad_y,
         inner_w=max(24.0, w - 2.0 * pad_x),
         inner_h=max(24.0, h - 2.0 * pad_y),
-        label_px=fit_px(12.0, min(0.12 * min(w, h), 0.09 * w), 18.0),
+        label_px=label_px(ctx),
         value_px=value_px,
         unit_px=value_px * 0.64,
         detail_px=fit_px(10.0, min(0.115 * min(w, h), 0.085 * w), 17.0),

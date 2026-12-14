@@ -87,8 +87,7 @@ def _state(entity: EntityState | None = None, history: list[float] | None = None
 
 def _render_layout(renderer: Renderer, layout: Layout, states: dict[int, WidgetState]) -> bytes:
     """Render a layout with per-slot states and encode as JPEG."""
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     return renderer.to_jpeg(img)
 
 

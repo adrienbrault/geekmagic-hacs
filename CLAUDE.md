@@ -340,7 +340,7 @@ boot, with no traceback, until the integration was deleted). Rules:
   and Core's `sys.path`) imports the package's submodules WITHOUT its
   `__init__`, so everything it reaches must stay HA-free: `htmldoc`,
   `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`,
-  `cellcheck`. It renders one neon 2x3 frame through `Layout.render`
+  `cellcheck`. It renders one neon 2x3 frame through `Layout.render_image`
   (its HTML cell runs `--text-shrink` down to the "…"), then lays its
   cells out as `cellcheck` does; a new engine capability adopted in
   production belongs in that frame too.
@@ -442,8 +442,8 @@ class Layout(ABC):
     def _calculate_slots(self) -> None:
         """Calculate slot rectangles (pure geometry)."""
 
-    def render(self, renderer, draw, widget_states) -> None:
-        """Composite backdrop + widget cells + overlay onto the canvas."""
+    def render_image(self, renderer, widget_states) -> Image.Image:
+        """Composite backdrop + widget cells + overlay engine-side."""
 ```
 
 ### AI agent tools (`ai/`, `llm.py`)

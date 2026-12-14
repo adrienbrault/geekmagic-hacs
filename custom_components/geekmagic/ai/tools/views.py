@@ -18,7 +18,7 @@ from ...const import (
     THEME_WATCHOS,
 )
 from ...layouts.custom import validate_custom_slots
-from ...websocket import _get_coordinator
+from ...runtime import get_coordinator
 from ...widgets import stored_slot
 from ..lookup import async_save_view, display_name, find_view, get_store
 from ..report import async_report, display_settings
@@ -87,7 +87,7 @@ class GetViewsTool(ReadOnlyTool):
         ]
         displays = []
         for entry in entries:
-            coordinator = _get_coordinator(hass, entry.entry_id)
+            coordinator = get_coordinator(hass, entry.entry_id)
             options = coordinator.options if coordinator else entry.options
             displays.append(
                 {

@@ -248,9 +248,7 @@ def render_still(
     ``cells``: documents already built by ``Layout.cell_documents``, for
     a caller that checks the same cells (``problems.render_checked``).
     """
-    img, draw = renderer.create_canvas(background=layout.theme.background)
-    layout.render(renderer, draw, widget_states, problems, cells)
-    return img
+    return layout.render_image(renderer, widget_states, problems, cells)
 
 
 @dataclass(frozen=True)
