@@ -172,6 +172,12 @@ class GeekMagicStore:
                     view.pop("custom_slots", None)
                 else:
                     view[key] = value
+        if (
+            updates.get("layout")
+            and updates["layout"] != "custom"
+            and "custom_slots" not in updates
+        ):
+            view.pop("custom_slots", None)
 
         view["updated_at"] = dt_util.utcnow().isoformat()
 
@@ -213,11 +219,13 @@ class GeekMagicStore:
             return None
 
         name = new_name or f"{source['name']} (Copy)"
+        slots = source.get("custom_slots")
         return await self.async_create_view(
             name=name,
             layout=source["layout"],
             theme=source["theme"],
             widgets=source.get("widgets", []).copy(),
+            custom_slots=[list(r) for r in slots] if isinstance(slots, list) else None,
         )
 
     async def async_migrate_from_screens(

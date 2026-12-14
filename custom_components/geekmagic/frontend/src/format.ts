@@ -17,9 +17,16 @@ export function slotCount(config: GeekMagicConfig | null, layout: string): numbe
 
 /** "Grid 2×2 · watchOS · 4 widgets" */
 export function viewMeta(config: GeekMagicConfig | null, view: ViewConfig): string {
-  const layout = config?.layout_types[view.layout]?.name ?? view.layout;
+  const layout =
+    view.layout === "custom"
+      ? "Custom"
+      : (config?.layout_types[view.layout]?.name ?? view.layout);
   const theme = config?.themes[view.theme] ?? view.theme;
-  const count = visibleCount(view, slotCount(config, view.layout));
+  const slots =
+    view.layout === "custom" && view.custom_slots?.length
+      ? view.custom_slots.length
+      : slotCount(config, view.layout);
+  const count = visibleCount(view, slots);
   return `${layout} · ${theme} · ${plural(count, "widget")}`;
 }
 

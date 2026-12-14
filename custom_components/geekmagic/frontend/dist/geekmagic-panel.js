@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 const ke = globalThis, Ge = ke.ShadowRoot && (ke.ShadyCSS === void 0 || ke.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, Ke = Symbol(), nt = /* @__PURE__ */ new WeakMap();
-let Et = class {
+let Ct = class {
   constructor(e, i, s) {
     if (this._$cssResult$ = !0, s !== Ke) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
     this.cssText = e, this.t = i;
@@ -22,13 +22,13 @@ let Et = class {
     return this.cssText;
   }
 };
-const Ft = (t) => new Et(typeof t == "string" ? t : t + "", void 0, Ke), K = (t, ...e) => {
+const Ft = (t) => new Ct(typeof t == "string" ? t : t + "", void 0, Ke), K = (t, ...e) => {
   const i = t.length === 1 ? t[0] : e.reduce((s, r, n) => s + ((a) => {
     if (a._$cssResult$ === !0) return a.cssText;
     if (typeof a == "number") return a;
     throw Error("Value passed to 'css' function must be a 'css' function result: " + a + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
   })(r) + t[n + 1], t[0]);
-  return new Et(i, t, Ke);
+  return new Ct(i, t, Ke);
 }, Gt = (t, e) => {
   if (Ge) t.adoptedStyleSheets = e.map((i) => i instanceof CSSStyleSheet ? i : i.styleSheet);
   else for (const i of e) {
@@ -284,7 +284,7 @@ ae.elementStyles = [], ae.shadowRootOptions = { mode: "open" }, ae[ue("elementPr
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const ge = globalThis, Ae = ge.trustedTypes, ct = Ae ? Ae.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, Ct = "$lit$", F = `lit$${Math.random().toFixed(9).slice(2)}$`, Ot = "?" + F, ti = `<${Ot}>`, ee = document, ve = () => ee.createComment(""), me = (t) => t === null || typeof t != "object" && typeof t != "function", Ze = Array.isArray, ii = (t) => Ze(t) || typeof (t == null ? void 0 : t[Symbol.iterator]) == "function", Te = `[ 	
+const ge = globalThis, Ae = ge.trustedTypes, ct = Ae ? Ae.createPolicy("lit-html", { createHTML: (t) => t }) : void 0, Et = "$lit$", F = `lit$${Math.random().toFixed(9).slice(2)}$`, Ot = "?" + F, ti = `<${Ot}>`, ee = document, ve = () => ee.createComment(""), me = (t) => t === null || typeof t != "object" && typeof t != "function", Ze = Array.isArray, ii = (t) => Ze(t) || typeof (t == null ? void 0 : t[Symbol.iterator]) == "function", Te = `[ 	
 \f\r]`, pe = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, dt = /-->/g, ht = />/g, Z = RegExp(`>|${Te}(?:([^\\s"'>=/]+)(${Te}*=${Te}*(?:[^ 	
 \f\r"'\`<>=]|("|')|))|$)`, "g"), pt = /'/g, ut = /"/g, Pt = /^(?:script|style|textarea|title)$/i, zt = (t) => (e, ...i) => ({ _$litType$: t, strings: e, values: i }), l = zt(1), si = zt(2), le = Symbol.for("lit-noChange"), p = Symbol.for("lit-nothing"), gt = /* @__PURE__ */ new WeakMap(), Y = ee.createTreeWalker(ee, 129);
 function Tt(t, e) {
@@ -299,7 +299,7 @@ const ri = (t, e) => {
     let d, g, h = -1, u = 0;
     for (; u < c.length && (a.lastIndex = u, g = a.exec(c), g !== null); ) u = a.lastIndex, a === pe ? g[1] === "!--" ? a = dt : g[1] !== void 0 ? a = ht : g[2] !== void 0 ? (Pt.test(g[2]) && (r = RegExp("</" + g[2], "g")), a = Z) : g[3] !== void 0 && (a = Z) : a === Z ? g[0] === ">" ? (a = r ?? pe, h = -1) : g[1] === void 0 ? h = -2 : (h = a.lastIndex - g[2].length, d = g[1], a = g[3] === void 0 ? Z : g[3] === '"' ? ut : pt) : a === ut || a === pt ? a = Z : a === dt || a === ht ? a = pe : (a = Z, r = void 0);
     const m = a === Z && t[o + 1].startsWith("/>") ? " " : "";
-    n += a === pe ? c + ti : h >= 0 ? (s.push(d), c.slice(0, h) + Ct + c.slice(h) + F + m) : c + F + (h === -2 ? o : m);
+    n += a === pe ? c + ti : h >= 0 ? (s.push(d), c.slice(0, h) + Et + c.slice(h) + F + m) : c + F + (h === -2 ? o : m);
   }
   return [Tt(t, n + (t[i] || "<?>") + (e === 2 ? "</svg>" : e === 3 ? "</math>" : "")), s];
 };
@@ -315,7 +315,7 @@ class fe {
     }
     for (; (r = Y.nextNode()) !== null && c.length < o; ) {
       if (r.nodeType === 1) {
-        if (r.hasAttributes()) for (const h of r.getAttributeNames()) if (h.endsWith(Ct)) {
+        if (r.hasAttributes()) for (const h of r.getAttributeNames()) if (h.endsWith(Et)) {
           const u = g[a++], m = r.getAttribute(h).split(F), f = /([.?@])?(.*)/.exec(u);
           c.push({ type: 1, index: n, name: f[2], strings: m, ctor: f[1] === "." ? ai : f[1] === "?" ? oi : f[1] === "@" ? li : De }), r.removeAttribute(h);
         } else h.startsWith(F) && (c.push({ type: 6, index: n }), r.removeAttribute(h));
@@ -829,9 +829,9 @@ function Fe(t, e) {
   return ((i = t == null ? void 0 : t.layout_types[e]) == null ? void 0 : i.slots) ?? 4;
 }
 function wi(t, e) {
-  var n;
-  const i = ((n = t == null ? void 0 : t.layout_types[e.layout]) == null ? void 0 : n.name) ?? e.layout, s = (t == null ? void 0 : t.themes[e.theme]) ?? e.theme, r = xi(e, Fe(t, e.layout));
-  return `${i} · ${s} · ${q(r, "widget")}`;
+  var a, o;
+  const i = e.layout === "custom" ? "Custom" : ((a = t == null ? void 0 : t.layout_types[e.layout]) == null ? void 0 : a.name) ?? e.layout, s = (t == null ? void 0 : t.themes[e.theme]) ?? e.theme, r = e.layout === "custom" && ((o = e.custom_slots) != null && o.length) ? e.custom_slots.length : Fe(t, e.layout), n = xi(e, r);
+  return `${i} · ${s} · ${q(n, "widget")}`;
 }
 function ki(t, e, i) {
   return t.label ? t.label : t.entity_id ? e(t.entity_id) ?? t.entity_id : i;
@@ -996,7 +996,7 @@ const Me = K`
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
   play: "M8,5.14V19.14L19,12.14L8,5.14Z"
 };
-function Ei(t, e = 1500) {
+function Ci(t, e = 1500) {
   const s = 6e4 - t % 6e4 + e;
   return s > 6e4 ? s - 6e4 : s;
 }
@@ -1005,7 +1005,7 @@ function Nt(t, e = 1500) {
   const s = () => {
     i = setTimeout(() => {
       s(), t();
-    }, Ei(Date.now(), e));
+    }, Ci(Date.now(), e));
   };
   return s(), () => clearTimeout(i);
 }
@@ -1041,7 +1041,7 @@ function Ht(t) {
     alert: "error"
   };
 }
-function Ci(t) {
+function Ei(t) {
   return t.some((e) => {
     const i = Ht(e).kind;
     return i === "retrying" || i === "starting";
@@ -1084,7 +1084,7 @@ function Ye(t, e) {
   if (t.index !== void 0 && t.index !== null)
     return e[t.index];
 }
-var Ti = Object.defineProperty, Li = Object.getOwnPropertyDescriptor, Ee = (t, e, i, s) => {
+var Ti = Object.defineProperty, Li = Object.getOwnPropertyDescriptor, Ce = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Li(e, i) : e, n = t.length - 1, a; n >= 0; n--)
     (a = t[n]) && (r = (s ? a(e, i, r) : a(r)) || r);
   return s && r && Ti(e, i, r), r;
@@ -1152,16 +1152,16 @@ de.styles = K`
       margin-top: 24px;
     }
   `;
-Ee([
+Ce([
   k()
 ], de.prototype, "heading", 2);
-Ee([
+Ce([
   k({ type: Boolean, reflect: !0 })
 ], de.prototype, "open", 2);
-Ee([
+Ce([
   gi("dialog")
 ], de.prototype, "_dialog", 2);
-de = Ee([
+de = Ce([
   se("gm-dialog")
 ], de);
 const Ni = 8;
@@ -3270,7 +3270,7 @@ let y = class extends V {
   }
   /** Render the draft in every theme (lazily, two at a time). */
   async _renderThemeTiles() {
-    const t = ++this._themeGeneration, e = this._draft, i = (r) => `${r}|${e.layout}|${JSON.stringify(e.widgets)}`, s = Object.keys(this.config.themes).filter((r) => !this._themeTiles.has(i(r)));
+    const t = ++this._themeGeneration, e = this._draft, i = (r) => `${r}|${e.layout}|${JSON.stringify(e.custom_slots ?? null)}|${JSON.stringify(e.widgets)}`, s = Object.keys(this.config.themes).filter((r) => !this._themeTiles.has(i(r)));
     await qe(s, 2, async (r) => {
       if (t === this._themeGeneration)
         try {
@@ -3283,7 +3283,9 @@ let y = class extends V {
   }
   _themeTile(t) {
     const e = this._draft;
-    return this._themeTiles.get(`${t}|${e.layout}|${JSON.stringify(e.widgets)}`);
+    return this._themeTiles.get(
+      `${t}|${e.layout}|${JSON.stringify(e.custom_slots ?? null)}|${JSON.stringify(e.widgets)}`
+    );
   }
   // ---- render -----------------------------------------------------------------
   render() {
@@ -3555,25 +3557,25 @@ let y = class extends V {
       const o = this._logicalRects(), c = this._rects(), d = wt(o, "cell"), g = wt(o, "aligned").filter(
         (v) => v.before.length > 1 || v.after.length > 1
       ), h = (v) => v.axis === "v" ? `left:${v.pos * 100}%;top:${v.span[0] * 100}%;height:${(v.span[1] - v.span[0]) * 100}%` : `top:${v.pos * 100}%;left:${v.span[0] * 100}%;width:${(v.span[1] - v.span[0]) * 100}%`, u = this._hoveredSlot ?? this._slot, m = c[u], f = o[u], b = f ? Math.round(f[2] * this._previewWidth) : 0, A = f ? Math.round(f[3] * this._previewHeight) : 0, M = o.length >= 12, x = je(o, u, this._previewWidth, 2), W = je(o, u, this._previewWidth, 3), he = Ie(o, u, this._previewHeight, 2), qt = Ie(o, u, this._previewHeight, 3), et = M ? "Maximum 12 cells reached" : `Too narrow to split (${b}px wide; needs ≥140px)`, tt = M ? "Maximum 12 cells reached" : `Too short to split (${A}px tall; needs ≥128px)`, R = this._splitPreview, L = R ? c[R.slot] : null, it = 4 / (this._previewWidth || 240), st = 4 / (this._previewHeight || 240), Bt = R && L ? Array.from({ length: R.parts }, (v, S) => {
-        const C = S / R.parts, z = (S + 1) / R.parts;
+        const E = S / R.parts, z = (S + 1) / R.parts;
         if (R.axis === "h") {
-          const xe = L[0] + L[2] * C + (S > 0 ? it : 0), Pe = L[0] + L[2] * z - (S < R.parts - 1 ? it : 0);
+          const xe = L[0] + L[2] * E + (S > 0 ? it : 0), Pe = L[0] + L[2] * z - (S < R.parts - 1 ? it : 0);
           return `left:${xe * 100}%;top:${L[1] * 100}%;width:${Math.max(0.01, Pe - xe) * 100}%;height:${L[3] * 100}%`;
         }
-        const O = L[1] + L[3] * C + (S > 0 ? st : 0), j = L[1] + L[3] * z - (S < R.parts - 1 ? st : 0);
+        const O = L[1] + L[3] * E + (S > 0 ? st : 0), j = L[1] + L[3] * z - (S < R.parts - 1 ? st : 0);
         return `left:${L[0] * 100}%;top:${O * 100}%;width:${L[2] * 100}%;height:${Math.max(0.01, j - O) * 100}%`;
       }) : [], ne = this._mergePreview;
-      let Ce = "";
+      let Ee = "";
       if (ne && c[ne[0]] && c[ne[1]]) {
-        const v = c[ne[0]], S = c[ne[1]], C = Math.min(v[0], S[0]), z = Math.min(v[1], S[1]), O = Math.max(v[0] + v[2], S[0] + S[2]), j = Math.max(v[1] + v[3], S[1] + S[3]);
-        Ce = `left:${C * 100}%;top:${z * 100}%;width:${(O - C) * 100}%;height:${(j - z) * 100}%`;
+        const v = c[ne[0]], S = c[ne[1]], E = Math.min(v[0], S[0]), z = Math.min(v[1], S[1]), O = Math.max(v[0] + v[2], S[0] + S[2]), j = Math.max(v[1] + v[3], S[1] + S[3]);
+        Ee = `left:${E * 100}%;top:${z * 100}%;width:${(O - E) * 100}%;height:${(j - z) * 100}%`;
       }
       const Oe = !ne && !R ? this._activeDragDiv ?? this._hoveredDiv : null, rt = (v) => {
         const S = v.map((I) => c[I]).filter(Boolean);
         if (!S.length) return null;
-        const C = Math.min(...S.map((I) => I[0])), z = Math.min(...S.map((I) => I[1])), O = Math.max(...S.map((I) => I[0] + I[2])), j = Math.max(...S.map((I) => I[1] + I[3])), xe = Math.round((O - C) * this._previewWidth), Pe = Math.round((j - z) * this._previewHeight);
+        const E = Math.min(...S.map((I) => I[0])), z = Math.min(...S.map((I) => I[1])), O = Math.max(...S.map((I) => I[0] + I[2])), j = Math.max(...S.map((I) => I[1] + I[3])), xe = Math.round((O - E) * this._previewWidth), Pe = Math.round((j - z) * this._previewHeight);
         return {
-          style: `left:${C * 100}%;top:${z * 100}%;width:${(O - C) * 100}%;height:${(j - z) * 100}%`,
+          style: `left:${E * 100}%;top:${z * 100}%;width:${(O - E) * 100}%;height:${(j - z) * 100}%`,
           dim: `${xe}×${Pe}`
         };
       }, Wt = Oe ? [rt(Oe.before), rt(Oe.after)].filter(
@@ -3586,7 +3588,7 @@ let y = class extends V {
         text: this._hoveredDiv.before.length > 1 || this._hoveredDiv.after.length > 1 ? "Drag to resize entire seam" : "Drag to resize this cell edge"
       })), l`
                 ${R ? Bt.map((v) => l`<div class="ghost-merge-box" style=${v}></div>`) : p}
-                ${Ce ? l`<div class="ghost-merge-box" style=${Ce}></div>` : p}
+                ${Ee ? l`<div class="ghost-merge-box" style=${Ee}></div>` : p}
                 ${Wt.map(
         (v) => l`<div class="ghost-merge-box" style=${v.style}>
                     ${this._activeDragDiv ? l`<span class="resize-dim">${v.dim}</span>` : p}
@@ -3653,9 +3655,9 @@ let y = class extends V {
                           >3⬍</button>` : p}
                     </div>` : p}
                 ${d.map((v) => {
-        const S = `${v.axis}:${Math.round(v.pos * 100)}`, C = this._mergePreview !== null && this._mergePreview[0] === v.before[0] && this._mergePreview[1] === v.after[0], z = this._hoveredSeam === S;
+        const S = `${v.axis}:${Math.round(v.pos * 100)}`, E = this._mergePreview !== null && this._mergePreview[0] === v.before[0] && this._mergePreview[1] === v.after[0], z = this._hoveredSeam === S;
         return l`<div
-                    class="layout-divider ${v.axis} ${z ? "seam-hint" : ""} ${C ? "merging-hide-line" : ""}"
+                    class="layout-divider ${v.axis} ${z ? "seam-hint" : ""} ${E ? "merging-hide-line" : ""}"
                     style=${h(v)}
                     role="separator"
                     aria-orientation=${v.axis === "v" ? "vertical" : "horizontal"}
@@ -3684,15 +3686,15 @@ let y = class extends V {
                   </div>`;
       })}
                 ${g.map((v) => {
-        const S = `${v.axis}:${Math.round(v.pos * 100)}`, C = d.some(
+        const S = `${v.axis}:${Math.round(v.pos * 100)}`, E = d.some(
           (j) => j.axis === v.axis && Math.abs(j.pos - v.pos) < 0.015
-        ), z = this._hoveredSeam === S, O = C && z;
+        ), z = this._hoveredSeam === S, O = E && z;
         return l`<div
                     class="layout-divider full-seam ${v.axis} ${z ? "active-seam" : ""}"
                     style=${h(v)}
                   >
                     <div
-                      class="junction-hit ${v.axis} ${C ? "" : "full"} ${O ? "hint" : ""}"
+                      class="junction-hit ${v.axis} ${E ? "" : "full"} ${O ? "hint" : ""}"
                       role="separator"
                       aria-orientation=${v.axis === "v" ? "vertical" : "horizontal"}
                       aria-label="Drag to resize entire seam"
@@ -3704,7 +3706,7 @@ let y = class extends V {
         }}
                       @pointerdown=${(j) => this._startDividerDrag(j, v)}
                     >
-                      ${C ? l`<span class="seam-chip" aria-hidden="true"
+                      ${E ? l`<span class="seam-chip" aria-hidden="true"
                             >${v.axis === "v" ? "⇔" : "⇕"}</span
                           >` : p}
                     </div>
@@ -4900,7 +4902,7 @@ $([
 y = $([
   se("gm-view-editor")
 ], y);
-var ks = Object.defineProperty, Ss = Object.getOwnPropertyDescriptor, E = (t, e, i, s) => {
+var ks = Object.defineProperty, Ss = Object.getOwnPropertyDescriptor, C = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Ss(e, i) : e, n = t.length - 1, a; n >= 0; n--)
     (a = t[n]) && (r = (s ? a(e, i, r) : a(r)) || r);
   return s && r && ks(e, i, r), r;
@@ -4947,7 +4949,7 @@ let D = class extends V {
   }
   /** Re-check devices/list periodically, only while a display isn't loaded. */
   _syncRecheck() {
-    const t = this.isConnected && Ci(this._devices);
+    const t = this.isConnected && Ei(this._devices);
     t && !this._recheck ? this._recheck = setInterval(() => {
       document.visibilityState === "visible" && this._refreshDevices();
     }, As) : !t && this._recheck && (clearInterval(this._recheck), this._recheck = void 0);
@@ -5378,61 +5380,61 @@ D.styles = [
       }
     `
 ];
-E([
+C([
   k({ attribute: !1 })
 ], D.prototype, "hass", 2);
-E([
+C([
   k({ type: Boolean })
 ], D.prototype, "narrow", 2);
-E([
+C([
   k({ attribute: !1 })
 ], D.prototype, "route", 2);
-E([
+C([
   k({ attribute: !1 })
 ], D.prototype, "panel", 2);
-E([
+C([
   _()
 ], D.prototype, "_config", 2);
-E([
+C([
   _()
 ], D.prototype, "_views", 2);
-E([
+C([
   _()
 ], D.prototype, "_devices", 2);
-E([
+C([
   _()
 ], D.prototype, "_loadError", 2);
-E([
+C([
   _()
 ], D.prototype, "_editing", 2);
-E([
+C([
   _()
 ], D.prototype, "_editingDeviceId", 2);
-E([
+C([
   _()
 ], D.prototype, "_thumbs", 2);
-E([
+C([
   _()
 ], D.prototype, "_failedThumbs", 2);
-E([
+C([
   _()
 ], D.prototype, "_createOpen", 2);
-E([
+C([
   _()
 ], D.prototype, "_newName", 2);
-E([
+C([
   _()
 ], D.prototype, "_creating", 2);
-E([
+C([
   _()
 ], D.prototype, "_createError", 2);
-E([
+C([
   _()
 ], D.prototype, "_deleting", 2);
-E([
+C([
   _()
 ], D.prototype, "_width", 2);
-D = E([
+D = C([
   se("geekmagic-panel")
 ], D);
 export {

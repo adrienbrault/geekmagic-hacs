@@ -62,3 +62,28 @@ class TestCustomLayout:
         assert normalize_custom_slots([["bad", 0, 1, 1], [-0.1, 0, 0.5, 0.5]]) == list(
             DEFAULT_CUSTOM_SLOTS
         )
+
+    async def test_store_duplicate_and_switch_away_custom_slots(self, hass):
+        from custom_components.geekmagic.store import GeekMagicStore
+
+        store = GeekMagicStore(hass)
+        await store.async_load()
+        slots = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]]
+        vid = await store.async_create_view(
+            name="Orig",
+            layout=LAYOUT_CUSTOM,
+            theme="watchos",
+            widgets=[{"type": "clock", "slot": 0}],
+            custom_slots=slots,
+        )
+        copy_id = await store.async_duplicate_view(vid, "Copy")
+        assert copy_id is not None
+        copied = store.get_view(copy_id)
+        assert copied is not None
+        assert copied["layout"] == LAYOUT_CUSTOM
+        assert copied[CONF_CUSTOM_SLOTS] == slots
+        # Switching back to a preset cleans up stale custom_slots.
+        await store.async_update_view(vid, layout="grid_2x2")
+        updated = store.get_view(vid)
+        assert updated is not None
+        assert CONF_CUSTOM_SLOTS not in updated

@@ -542,7 +542,8 @@ export class GmViewEditor extends LitElement {
   private async _renderThemeTiles(): Promise<void> {
     const generation = ++this._themeGeneration;
     const draft = this._draft;
-    const key = (theme: string) => `${theme}|${draft.layout}|${JSON.stringify(draft.widgets)}`;
+    const key = (theme: string) =>
+      `${theme}|${draft.layout}|${JSON.stringify(draft.custom_slots ?? null)}|${JSON.stringify(draft.widgets)}`;
     const themes = Object.keys(this.config.themes).filter((t) => !this._themeTiles.has(key(t)));
     await limited(themes, 2, async (theme) => {
       if (generation !== this._themeGeneration) return;
@@ -558,7 +559,9 @@ export class GmViewEditor extends LitElement {
 
   private _themeTile(theme: string): string | undefined {
     const d = this._draft;
-    return this._themeTiles.get(`${theme}|${d.layout}|${JSON.stringify(d.widgets)}`);
+    return this._themeTiles.get(
+      `${theme}|${d.layout}|${JSON.stringify(d.custom_slots ?? null)}|${JSON.stringify(d.widgets)}`
+    );
   }
 
   // ---- render -----------------------------------------------------------------
