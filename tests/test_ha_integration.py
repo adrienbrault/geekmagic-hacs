@@ -840,7 +840,9 @@ class TestDeviceRegistry:
         migrated = registry.async_get(live.entity_id)
         assert migrated is not None
         assert migrated.unique_id == f"{entry.entry_id}_preview"
-        assert registry.async_get(stale.entity_id).unique_id == f"{DEVICE_HOST}_preview"
+        stale_entry = registry.async_get(stale.entity_id)
+        assert stale_entry is not None
+        assert stale_entry.unique_id == f"{DEVICE_HOST}_preview"
 
     async def test_setup_removes_legacy_preview_host_device(
         self, hass: HomeAssistant, aioclient_mock

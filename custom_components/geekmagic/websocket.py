@@ -802,7 +802,7 @@ def ws_entities_list(
     area_registry = ar.async_get(hass)
     device_registry = dr.async_get(hass)
 
-    results = []
+    results: list[dict[str, Any]] = []
     for state in hass.states.async_all():
         entity_id = state.entity_id
         domain = entity_id.split(".")[0]

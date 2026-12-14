@@ -92,8 +92,14 @@ class DeviceTransport:
     ) -> dict[str, object]:
         """Fetch a JSON object from the device."""
         session = await self.get_session()
-        kwargs = {"timeout": request_timeout} if request_timeout is not None else {}
-        async with session.get(f"{self.base_url}{path}", **kwargs) as response:
+        url = f"{self.base_url}{path}"
+        # timeout=None would disable the session's timeout, not inherit it.
+        request = (
+            session.get(url)
+            if request_timeout is None
+            else session.get(url, timeout=request_timeout)
+        )
+        async with request as response:
             response.raise_for_status()
             data = await response.json(content_type=None)
             if not isinstance(data, dict):
@@ -108,8 +114,13 @@ class DeviceTransport:
         """Fetch text from the device."""
         try:
             session = await self.get_session()
-            kwargs = {"timeout": request_timeout} if request_timeout is not None else {}
-            async with session.get(f"{self.base_url}{path}", **kwargs) as response:
+            url = f"{self.base_url}{path}"
+            request = (
+                session.get(url)
+                if request_timeout is None
+                else session.get(url, timeout=request_timeout)
+            )
+            async with request as response:
                 response.raise_for_status()
                 return await response.text()
         except aiohttp.ClientResponseError as err:

@@ -21,7 +21,7 @@ import asyncio
 import logging
 import time
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import callback
@@ -165,7 +165,9 @@ class ForecastCache:
             _LOGGER.debug("No forecast returned for %s", entity_id)
             return
 
-        forecast = forecast_response.get("forecast", [])
+        # HA types an action's response as generic JSON; weather.get_forecasts
+        # answers {"<entity_id>": {"forecast": [one dict per day]}}.
+        forecast = cast("list[dict[str, Any]]", forecast_response.get("forecast", []))
         self._forecasts[entity_id] = forecast
         self._next_fetch[entity_id] = now + WEATHER_FORECAST_TTL
         _LOGGER.debug("Fetched %d forecast days for %s", len(forecast), entity_id)

@@ -1,12 +1,8 @@
 # Requires: uv installed globally (curl -LsSf https://astral.sh/uv/install.sh | sh)
-# Local hooks use `uv run` to leverage uv.lock for exact dependency versions.
+# Local hooks use `uv run` to resolve the dev dependency group. uv.lock is
+# gitignored on purpose: CI resolves fresh so an upstream HA release turns a
+# check red here before it reaches users.
 repos:
-  - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.7.12
-    hooks:
-      - id: uv-lock
-        name: uv lock (sync pyproject.toml → uv.lock)
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.9
     hooks:

@@ -40,7 +40,7 @@ from custom_components.geekmagic.layouts.hero import HeroLayout
 from custom_components.geekmagic.layouts.split import SplitVertical
 from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.widgets import WIDGET_CLASSES
-from custom_components.geekmagic.widgets.base import WidgetConfig
+from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 
 if TYPE_CHECKING:
@@ -65,7 +65,7 @@ async def _display_debug_image(device: GeekMagicDevice, jpeg_data: bytes) -> Non
     )
 
 
-def _widget(widget_type: str, slot: int, **kwargs) -> object:
+def _widget(widget_type: str, slot: int, **kwargs) -> Widget:
     """Create a widget instance from its type string."""
     options = kwargs.pop("options", {})
     config = WidgetConfig(widget_type=widget_type, slot=slot, options=options, **kwargs)

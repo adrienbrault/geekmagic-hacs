@@ -110,7 +110,7 @@ def _notification_seconds(value: object) -> float:
     if isinstance(value, bool) or value is None:
         return DEFAULT_NOTIFICATION_SECONDS
     try:
-        seconds = float(value)  # type: ignore[arg-type]
+        seconds = float(value)  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError, OverflowError):
         return DEFAULT_NOTIFICATION_SECONDS
     if not math.isfinite(seconds):

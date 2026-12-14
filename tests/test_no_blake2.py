@@ -25,7 +25,11 @@ def _uses(tree: ast.AST) -> set[str]:
             found.add(node.attr)
         elif isinstance(node, ast.ImportFrom):
             found.update(alias.name for alias in node.names if alias.name in FORBIDDEN)
-        elif isinstance(node, ast.Constant) and node.value in FORBIDDEN:
+        elif (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value in FORBIDDEN
+        ):
             found.add(node.value)  # hashlib.new("blake2b")
     return found
 

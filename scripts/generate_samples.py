@@ -125,6 +125,7 @@ SAMPLE_TIME = datetime(2025, 1, 15, 10, 30, 0, tzinfo=UTC)
 def build_widget_states(
     layout: Layout,
     hass: MockHass,
+    *,
     chart_history: dict[int, list[float]] | None = None,
     images: dict[int, Image.Image] | None = None,
     now: datetime | None = None,
@@ -1489,7 +1490,7 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
                 build_widget_states(
                     layout,
                     hass,
-                    slot_chart_history,
+                    chart_history=slot_chart_history,
                     images=slot_images,
                     candlestick_data=slot_candlestick,
                     radar=fake_radar if widget_name == "radar" else None,
@@ -2685,7 +2686,7 @@ def generate_charts_dashboard(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, door_chart)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+    layout.render(renderer, draw, build_widget_states(layout, hass, chart_history=chart_history))
     save_image(renderer, img, "15_charts_dashboard", output_dir)
 
 
@@ -2999,7 +3000,9 @@ def generate_layout_samples(renderer: Renderer, output_dir: Path) -> None:
             if needs_history:
                 chart_history[i] = chart_temp_history
 
-        layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+        layout.render(
+            renderer, draw, build_widget_states(layout, hass, chart_history=chart_history)
+        )
         save_image(renderer, img, f"layout_{layout_name}", layouts_dir)
 
     print(f"Generated layout samples in {layouts_dir}")
@@ -3208,7 +3211,9 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
             layout.set_widget(i, widget)
 
         img, draw = renderer.create_canvas(background=theme.background)
-        layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+        layout.render(
+            renderer, draw, build_widget_states(layout, hass, chart_history=chart_history)
+        )
         save_image(renderer, img, f"layout_theme_{theme_name}", layouts_dir)
 
     print(f"Generated {len(THEMES)} theme samples in {layouts_dir}")

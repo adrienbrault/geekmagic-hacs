@@ -740,7 +740,7 @@ Tests are organized by component:
 - `tests/test_device.py` - HTTP client tests
 - `tests/test_renderer.py` - Canvas/encoding tests
 - `tests/test_config_flow.py` - Config flow and options flow tests
-- `tests/test_integration.py` - Integration setup/teardown tests
+- `tests/test_ha_integration.py` - Integration setup/teardown tests
 - `tests/widgets/test_widgets.py` - Widget tests
 - `tests/layouts/test_layouts.py` - Layout tests
 - `tests/test_panel_contract.py` - Panel ↔ widget contract (see below)

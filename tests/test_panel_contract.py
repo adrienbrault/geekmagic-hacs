@@ -339,7 +339,7 @@ def test_screen_still_renders_around_a_broken_widget(monkeypatch: pytest.MonkeyP
     """The device path: build every slot, resolve states, composite the frame."""
     monkeypatch.setitem(WIDGET_CLASSES, "unbuildable", _UnbuildableWidget)
     layout = Grid2x2()
-    widgets = {}
+    widgets: dict[int, Widget] = {}
     for config in (
         {"slot": 0, "type": "clock"},
         {"slot": 1, "type": "unbuildable"},
@@ -347,8 +347,10 @@ def test_screen_still_renders_around_a_broken_widget(monkeypatch: pytest.MonkeyP
     ):
         widget = build_widget(config)
         assert widget is not None
-        layout.set_widget(config["slot"], widget)
-        widgets[config["slot"]] = widget
+        slot = config["slot"]
+        assert isinstance(slot, int)
+        layout.set_widget(slot, widget)
+        widgets[slot] = widget
 
     states = _frame_states(make_hass(), widgets)
     renderer = Renderer()

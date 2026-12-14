@@ -96,7 +96,7 @@ def test_html_widgets_get_the_list_as_a_variable() -> None:
 def engine():
     engine = get_engine()
     if engine is None:
-        pytest.skip(reason="blitz-py is not installed")
+        pytest.skip(reason="blitz-py is not installed")  # ty: ignore[unknown-argument]
     return engine
 
 

@@ -288,6 +288,7 @@ async def _maybe_takeover_album(
 async def _run_render_test(
     device: GeekMagicDevice,
     dashboard: str,
+    *,
     filename: str,
     takeover_album: bool,
     try_enter_picture: bool,
@@ -347,6 +348,7 @@ async def _run_render_test(
 async def _run_upload_file(
     device: GeekMagicDevice,
     path: Path,
+    *,
     takeover_album: bool,
     try_enter_picture: bool,
     hold_seconds: float,
@@ -434,22 +436,22 @@ async def run(
             return await _run_render_test(
                 device,
                 args.dashboard,
-                args.filename,
-                args.takeover_album,
-                args.try_enter_picture,
-                args.hold_seconds,
-                not args.no_restore,
-                sleep,
+                filename=args.filename,
+                takeover_album=args.takeover_album,
+                try_enter_picture=args.try_enter_picture,
+                hold_seconds=args.hold_seconds,
+                restore=not args.no_restore,
+                sleep=sleep,
             )
         if args.command == "upload-file":
             return await _run_upload_file(
                 device,
                 args.path,
-                args.takeover_album,
-                args.try_enter_picture,
-                args.hold_seconds,
-                not args.no_restore,
-                sleep,
+                takeover_album=args.takeover_album,
+                try_enter_picture=args.try_enter_picture,
+                hold_seconds=args.hold_seconds,
+                restore=not args.no_restore,
+                sleep=sleep,
             )
         if args.command == "brightness":
             return await _run_brightness(device, args)
