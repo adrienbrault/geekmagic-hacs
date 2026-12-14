@@ -4,10 +4,10 @@
 
 **Turn a GeekMagic display into a small Home Assistant dashboard.**
 
-<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/hero.png" alt="GeekMagic Display running Home Assistant dashboard" width="260" align="left" hspace="12">
+<img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/hero.png" alt="GeekMagic SmallTV-Max and SmallTV running Home Assistant dashboards" width="400" align="left" hspace="12">
 
 - **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
-- **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
+- **Works with** the SmallTV-Max (480×272), SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
 - **18 widgets, 19 layouts, 18 themes**, readable from across a desk.
 - **A visual editor** in the sidebar, previewing the display's exact frame.
 - **Views** made once, shared between displays and cycled automatically.

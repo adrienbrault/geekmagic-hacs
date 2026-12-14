@@ -31,6 +31,7 @@ from custom_components.geekmagic.layouts.corner_hero import (
     HeroCornerTL,
     HeroCornerTR,
 )
+from custom_components.geekmagic.layouts.custom import CustomLayout
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.grid import Grid2x2, Grid2x3, Grid3x2, Grid3x3
 from custom_components.geekmagic.layouts.hero import HeroLayout
@@ -2427,6 +2428,124 @@ def generate_overview(renderer: Renderer, output_dir: Path) -> None:
     save_image(renderer, img, "21_overview", output_dir)
 
 
+def generate_smalltv_max_overview(output_dir: Path) -> None:
+    """Generate a 480x272 asymmetric custom-layout overview for SmallTV-Max.
+
+    Composited onto the SmallTV-Max screen in the README's dual-device hero photo.
+    """
+    max_renderer = Renderer(width=480, height=272)
+    hass = MockHass()
+    create_weather_states(hass)
+    hass.states.set(
+        "sensor.living_room_temp", "22.5", {"unit_of_measurement": "°C", "friendly_name": "Room"}
+    )
+    hass.states.set(
+        "sensor.outside_humidity", "54", {"unit_of_measurement": "%", "friendly_name": "Humidity"}
+    )
+    hass.states.set("sensor.cpu_load", "31", {"unit_of_measurement": "%", "friendly_name": "CPU"})
+    hass.states.set("camera.front_door", "idle", {"friendly_name": "Front Door"})
+    hass.states.set(
+        "media_player.living_room",
+        "playing",
+        {
+            "media_title": "Midnight City",
+            "media_artist": "M83",
+            "media_duration": 244,
+            "media_position": 148,
+            "friendly_name": "Living Room",
+        },
+    )
+
+    layout = CustomLayout(
+        custom_slots=[
+            (0.00, 0.00, 0.30, 0.34),
+            (0.30, 0.00, 0.42, 0.34),
+            (0.72, 0.00, 0.28, 0.34),
+            (0.00, 0.34, 0.42, 0.66),
+            (0.42, 0.34, 0.30, 0.66),
+            (0.72, 0.34, 0.28, 0.38),
+            (0.72, 0.72, 0.28, 0.28),
+        ]
+    )
+    layout.set_size(480, 272)
+    img, draw = max_renderer.create_canvas()
+
+    widgets = [
+        ClockWidget(WidgetConfig(widget_type="clock", slot=0, options={"show_date": False})),
+        ChartWidget(
+            WidgetConfig(
+                widget_type="chart",
+                slot=1,
+                entity_id="sensor.living_room_temp",
+                label="LIVING ROOM",
+                color=(255, 55, 95),
+            )
+        ),
+        EntityWidget(
+            WidgetConfig(
+                widget_type="entity",
+                slot=2,
+                entity_id="sensor.outside_humidity",
+                label="HUM",
+                options={"layout": "inline", "icon": "mdi:water-percent"},
+            )
+        ),
+        CameraWidget(
+            WidgetConfig(
+                widget_type="camera",
+                slot=3,
+                entity_id="camera.front_door",
+                label="FRONT DOOR",
+                options={"show_label": True},
+            )
+        ),
+        WeatherWidget(
+            WidgetConfig(
+                widget_type="weather",
+                slot=4,
+                entity_id="weather.home",
+                options={"show_forecast": True, "forecast_days": 3},
+            )
+        ),
+        MediaWidget(
+            WidgetConfig(
+                widget_type="media",
+                slot=5,
+                entity_id="media_player.living_room",
+            )
+        ),
+        ChartWidget(
+            WidgetConfig(
+                widget_type="chart",
+                slot=6,
+                entity_id="sensor.cpu_load",
+                label="CPU",
+                color=COLOR_LIME,
+            )
+        ),
+    ]
+    for widget in widgets:
+        layout.set_widget(widget.config.slot, widget)
+
+    front_door_path = Path(__file__).resolve().parent / "hero" / "front-door.jpg"
+    if front_door_path.exists():
+        with Image.open(front_door_path) as opened:
+            cam_img = opened.convert("RGB")
+    else:
+        cam_img = create_fake_camera_snapshot()
+
+    temp_hist = [21.5, 21.6, 21.7, 21.6, 21.8, 21.9, 22.0, 22.1, 22.0, 22.2, 22.4, 22.5]
+    cpu_hist = [28, 35, 22, 41, 33, 52, 46, 39, 29, 34, 26, 31]
+    states = build_widget_states(
+        layout,
+        hass,
+        chart_history={1: temp_hist, 6: cpu_hist},
+        images={3: cam_img, 5: create_fake_album_art()},
+    )
+    layout.render(max_renderer, draw, states)
+    save_image(max_renderer, img, "smalltv_max_overview", output_dir)
+
+
 def generate_binary_sensor_states(renderer: Renderer, output_dir: Path) -> None:
     """Generate sample showing binary sensor device class icons and state translations.
 
@@ -3376,6 +3495,7 @@ def main() -> None:
     generate_batteries(renderer, output_dir)
     generate_security(renderer, output_dir)
     generate_overview(renderer, output_dir)
+    generate_smalltv_max_overview(output_dir)
     generate_binary_sensor_states(renderer, output_dir)
     generate_domain_icons(renderer, output_dir)
     generate_gauge_sizes_2x2(renderer, output_dir)
