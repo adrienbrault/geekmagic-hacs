@@ -3276,10 +3276,10 @@ let b = class extends V {
    * A text edit. One undo step per typing burst, not per keystroke: typing a
    * 40-character name shouldn't push 40 snapshots out of the undo stack.
    */
-  _editText(t, e) {
+  _editText(t, e, i = !0) {
     clearTimeout(this._typingTimer);
-    const i = this._typingField !== e;
-    this._edit(t, { render: !1, record: i }), i && (this._typingField = e), this._typingTimer = setTimeout(() => this._typingField = null, 600);
+    const s = this._typingField !== e;
+    this._edit(t, { render: i, record: s }), s && (this._typingField = e), this._typingTimer = setTimeout(() => this._typingField = null, 600);
   }
   _select(t) {
     this._slot = Math.max(0, Math.min(t, this._slotCount - 1)), this._changingType = !1, this._tab = "widget";
@@ -3372,7 +3372,11 @@ let b = class extends V {
           class="title-input"
           aria-label="View name"
           .value=${this._draft.name}
-          @input=${(e) => this._editText({ ...this._draft, name: e.target.value }, "title")}
+          @input=${(e) => this._editText(
+      { ...this._draft, name: e.target.value },
+      "title",
+      !1
+    )}
         />
         ${this.dirty ? l`<span class="unsaved" title="Unsaved changes"
               ><span class="dot"></span><span class="unsaved-text">Unsaved changes</span></span

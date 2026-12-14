@@ -516,10 +516,10 @@ export class GmViewEditor extends LitElement {
    * A text edit. One undo step per typing burst, not per keystroke: typing a
    * 40-character name shouldn't push 40 snapshots out of the undo stack.
    */
-  private _editText(next: ViewConfig, field: string): void {
+  private _editText(next: ViewConfig, field: string, render = true): void {
     clearTimeout(this._typingTimer);
     const fresh = this._typingField !== field;
-    this._edit(next, { render: false, record: fresh });
+    this._edit(next, { render, record: fresh });
     // A recorded step clears the burst: re-arm it for the keystrokes to come.
     if (fresh) this._typingField = field;
     this._typingTimer = setTimeout(() => (this._typingField = null), 600);
@@ -659,7 +659,11 @@ export class GmViewEditor extends LitElement {
           aria-label="View name"
           .value=${this._draft.name}
           @input=${(e: Event) =>
-            this._editText({ ...this._draft, name: (e.target as HTMLInputElement).value }, "title")}
+            this._editText(
+              { ...this._draft, name: (e.target as HTMLInputElement).value },
+              "title",
+              false
+            )}
         />
         ${this.dirty
           ? html`<span class="unsaved" title="Unsaved changes"
