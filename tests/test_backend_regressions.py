@@ -148,8 +148,9 @@ async def test_album_art_over_the_cap_is_refused(hass, fake_art, monkeypatch) ->
     monkeypatch.setattr(entity_images, "MAX_SOURCE_BYTES", 1024)
     fake_art(200, [b"x" * 600, b"x" * 600])
 
-    with pytest.raises(PictureFetchError, match="larger than 1024 bytes"):
+    with pytest.raises(PictureFetchError, match="larger than 1024 bytes") as exc_info:
         await async_fetch_media_art(hass, ART_URL)
+    assert exc_info.value.__cause__ is None
 
 
 @pytest.mark.asyncio
@@ -185,6 +186,14 @@ def test_slots_that_only_touch_are_allowed() -> None:
     """A shared edge is not shared area: the default 2x2 must stay valid."""
     errors: list[str] = []
     rects = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]]
+    assert validate_custom_slots(rects, "", errors) == rects
+    assert errors == []
+
+
+def test_diagonally_disjoint_slots_are_allowed() -> None:
+    """Rects separated on both axes have negative shared_w and shared_h."""
+    errors: list[str] = []
+    rects = [[0.0, 0.0, 0.25, 0.25], [0.75, 0.75, 0.25, 0.25]]
     assert validate_custom_slots(rects, "", errors) == rects
     assert errors == []
 

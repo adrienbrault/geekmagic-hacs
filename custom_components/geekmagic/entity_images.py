@@ -144,8 +144,6 @@ async def async_fetch_media_art(hass: HomeAssistant, picture: str) -> bytes:
     else:
         raise PictureFetchError(picture, f"unsupported entity_picture scheme: {picture[:40]!r}")
 
-    image_data: bytes | None = None
-    status = 0
     try:
         # HA's managed session, so media proxy requests carry the right
         # auth/cookies and SSL handling.
@@ -155,14 +153,12 @@ async def async_fetch_media_art(hass: HomeAssistant, picture: str) -> bytes:
         ) as response:
             status = response.status
             if status == 200:
-                image_data = await _read_capped(response, image_url)
+                return await _read_capped(response, image_url)
+    except PictureFetchError:
+        raise
     except Exception as e:
         raise PictureFetchError(image_url, str(e) or type(e).__name__) from e
-    if status != 200:
-        raise PictureFetchError(image_url, f"HTTP {status}")
-    if image_data is None:
-        raise PictureFetchError(image_url, f"larger than {MAX_SOURCE_BYTES} bytes")
-    return image_data
+    raise PictureFetchError(image_url, f"HTTP {status}")
 
 
 async def _read_capped(response: ClientResponse, image_url: str) -> bytes:

@@ -78,7 +78,7 @@ def validate_custom_slots(raw: object, where: str, errors: list[str]) -> list[li
             errors.append(f"{where}custom_slots[{idx}]: rect extends past 1.0")
             continue
         cleaned.append([x, y, min(w, 1.0 - x), min(h, 1.0 - y)])
-    if (pair := overlapping_pair(cleaned)) is not None:
+    if len(cleaned) == len(raw) and (pair := overlapping_pair(cleaned)) is not None:
         errors.append(f"{where}custom_slots: slots {pair[0]} and {pair[1]} overlap")
     return cleaned if not errors else None
 
@@ -95,7 +95,7 @@ def overlapping_pair(rects: list[list[float]]) -> tuple[int, int] | None:
             x2, y2, w2, h2 = rects[j]
             shared_w = min(x1 + w1, x2 + w2) - max(x1, x2)
             shared_h = min(y1 + h1, y2 + h2) - max(y1, y2)
-            if shared_w * shared_h > 1e-6:
+            if shared_w > 0 and shared_h > 0 and shared_w * shared_h > 1e-6:
                 return i, j
     return None
 
