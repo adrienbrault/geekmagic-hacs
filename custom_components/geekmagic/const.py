@@ -82,6 +82,7 @@ CONF_REFRESH_INTERVAL = "refresh_interval"
 CONF_JPEG_QUALITY = "jpeg_quality"
 CONF_DISPLAY_ROTATION = "display_rotation"
 CONF_LAYOUT = "layout"
+CONF_CUSTOM_SLOTS = "custom_slots"
 CONF_WIDGETS = "widgets"
 CONF_MANAGE_PRO_ALBUM = "manage_pro_album"
 CONF_PROFILE_ID = "profile_id"
@@ -168,6 +169,7 @@ LAYOUT_HERO_BL = "hero_corner_bl"  # 2x2 hero bottom-left
 LAYOUT_HERO_BR = "hero_corner_br"  # 2x2 hero bottom-right
 LAYOUT_HERO_SIMPLE = "hero_simple"  # 1 large hero + 1 footer
 LAYOUT_FULLSCREEN = "fullscreen"  # Single widget, full display, no padding
+LAYOUT_CUSTOM = "custom"  # User-defined split/merge grid layout
 
 # Widget types
 WIDGET_CAMERA = "camera"

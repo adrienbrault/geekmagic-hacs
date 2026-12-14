@@ -110,6 +110,7 @@ class GeekMagicStore:
         layout: str = LAYOUT_GRID_2X2,
         theme: str = THEME_CLASSIC,
         widgets: list[dict[str, Any]] | None = None,
+        custom_slots: list[list[float]] | None = None,
     ) -> str:
         """Create a new view.
 
@@ -118,6 +119,7 @@ class GeekMagicStore:
             layout: Layout type
             theme: Theme name
             widgets: List of widget configurations
+            custom_slots: Optional normalized [x, y, w, h] rects for custom layouts
 
         Returns:
             ID of the created view
@@ -125,7 +127,7 @@ class GeekMagicStore:
         view_id = f"view_{uuid4().hex[:8]}"
         now = dt_util.utcnow().isoformat()
 
-        self._data["views"][view_id] = {
+        entry: dict[str, Any] = {
             "id": view_id,
             "name": name,
             "layout": layout,
@@ -134,6 +136,9 @@ class GeekMagicStore:
             "created_at": now,
             "updated_at": now,
         }
+        if custom_slots is not None:
+            entry["custom_slots"] = custom_slots
+        self._data["views"][view_id] = entry
 
         await self.async_save()
         _LOGGER.debug("Created view %s: %s", view_id, name)
@@ -160,10 +165,13 @@ class GeekMagicStore:
         view = self._data["views"][view_id]
 
         # Only update allowed fields
-        allowed_fields = {"name", "layout", "theme", "widgets"}
+        allowed_fields = {"name", "layout", "theme", "widgets", "custom_slots"}
         for key, value in updates.items():
             if key in allowed_fields:
-                view[key] = value
+                if key == "custom_slots" and value is None:
+                    view.pop("custom_slots", None)
+                else:
+                    view[key] = value
 
         view["updated_at"] = dt_util.utcnow().isoformat()
 
