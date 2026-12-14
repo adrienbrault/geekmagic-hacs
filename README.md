@@ -8,7 +8,7 @@
 
 - **No flashing.** Keeps the stock firmware: Home Assistant renders each screen with [Blitz](https://github.com/DioxusLabs/blitz) and uploads it over Wi-Fi.
 - **Works with** the SmallTV Ultra, SmallTV-PRO and Smart Weather Clock.
-- **18 widgets, 19 layouts, 17 themes**, readable from across a desk.
+- **18 widgets, 19 layouts, 18 themes**, readable from across a desk.
 - **A visual editor** in the sidebar, previewing the display's exact frame.
 - **Views** made once, shared between displays and cycled automatically.
 - **Automations**: brightness, sleep and the view are entities, and `geekmagic.notify` shows alerts and camera snapshots. Views can also be added to or removed from the rotation from an automation.
@@ -77,7 +77,7 @@ Build views and assign them to displays from a **GeekMagic** sidebar panel. The 
 
 - **18 widget types**: entity, date/time, gauge (bar/ring/arc), progress, multi progress, multi entity, clock, weather, status, status list, climate, chart, candlestick, media player, camera (also shows `image.*` entities such as Frigate detections), image, text, and a free-form HTML widget
 - **19 layouts**: fullscreen, grids, splits, columns/rows, hero variants and sidebars
-- **17 themes**: complete design systems (type, shapes, chrome, effects), not just palettes; the default is watchOS-inspired
+- **18 themes**: complete design systems (type, shapes, chrome, effects), not just palettes; the default is watchOS-inspired
 - **Visual configuration**: a GeekMagic sidebar panel with a live preview
 - **Global views**: create views once, assign them to any number of devices, and cycle through them automatically
 - **HTML widget**: design your own cells with HTML/CSS and Jinja, with forecasts, history, pictures and the built-in rings, sparklines and icons, optionally animated
@@ -167,9 +167,9 @@ See [all layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/
 
 ## Themes
 
-Choose from **17 built-in themes** that go beyond colours: each applies a complete design system with its own typography (rounded Nunito on most themes), spacing, shapes, tinted gauge tracks, and visual effects.
+Choose from **18 built-in themes** that go beyond colours: each applies a complete design system with its own typography (rounded Nunito on most themes), spacing, shapes, tinted gauge tracks, and visual effects.
 
-The default `watchOS` theme is inspired by Apple's watchOS Human Interface Guidelines: true-black background, Apple system colors, opacity-based text hierarchy, tinted Activity-ring style gauges, and no card chrome, so widgets float on the background for maximum information density. `StandBy` is the same system on translucent cards, like iOS StandBy widgets; `Night` is a red-on-black bedside mode that overrides every widget colour.
+The default `watchOS` theme is inspired by Apple's watchOS Human Interface Guidelines: true-black background, Apple system colors, opacity-based text hierarchy, tinted Activity-ring style gauges, and no card chrome, so widgets float on the background for maximum information density. `StandBy` is the same system on translucent cards, like iOS StandBy widgets; `Night` is a warm ember bedside mode and `Bedside` is a dimmer pure-red-only mode for 1% brightness in a dark room.
 
 | watchOS | StandBy | Night | Classic |
 |:-:|:-:|:-:|:-:|
@@ -180,8 +180,8 @@ The default `watchOS` theme is inspired by Apple's watchOS Human Interface Guide
 | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_ocean.png" alt="Ocean"><br>Deep blue, nautical | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_sunset.png" alt="Sunset"><br>Warm coral/orange | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_forest.png" alt="Forest"><br>Natural earth tones | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_light.png" alt="Light"><br>Clean white background |
 | **Candy** | **Blueprint** | **Ink** | **Aurora** |
 | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_candy.png" alt="Candy"><br>Playful pastels | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_blueprint.png" alt="Blueprint"><br>Engineering drawing on drafting-grid paper | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_ink.png" alt="Ink"><br>Warm newsprint with one pot of red ink | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_aurora.png" alt="Aurora"><br>Luminous mesh-gradient poster, frosted glass |
-| **Brutal** | | | |
-| <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_brutal.png" alt="Brutal"><br>Neo-brutalism: hard borders, harder shadows | | | |
+| **Brutal** | **Bedside** | | |
+| <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_brutal.png" alt="Brutal"><br>Neo-brutalism: hard borders, harder shadows | <img src="https://raw.githubusercontent.com/adrienbrault/geekmagic-hacs/main/samples/layouts/layout_theme_bedside.png" alt="Bedside"><br>Dim pure-red LED clock on true black | | |
 
 ### StandBy and Night
 
@@ -232,7 +232,7 @@ After installation, a **GeekMagic** item appears in your sidebar.
 - **Animated views play on their own**: a view with [animated widgets](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/html-widget.md#animated-widgets-opt-in) shows its still, then the GIF an unrotated display is sent; after an edit the still updates at once and the animation follows a second later (a recently rendered version plays instantly), and a playing GIF re-renders each minute so a clock in it stays current
 - **Problems are marked on the cell**: text the cell cuts off, a template error, an entity that doesn't exist, a gauge on something that isn't a number, a widget that failed to draw... A cell with one gets a marker on the preview, and its tab lists what's wrong (hovering the cell shows the list too). These are the checks [AI agents](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/ai-agents.md) get with every render
 - **Widgets** are picked from a grouped list, each previewed as it renders in a cell the size of the one you're filling; only the options that apply to your choices are shown
-- **Layout & theme**: 19 layouts drawn as tiles, and 17 themes shown as your own view in each theme
+- **Layout & theme**: 19 layouts drawn as tiles, and 18 themes shown as your own view in each theme
 - **Per-display overrides**: when a view is shared across multiple displays, pick a display above the preview to override any slot's entity or label for that display only (and preview `display.area_name` / `display.name` templates live) — no need to duplicate the view per room
 - **Save** keeps you in the editor; leaving with unsaved changes asks first
 
