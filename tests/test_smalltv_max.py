@@ -22,6 +22,7 @@ from custom_components.geekmagic.device import GeekMagicDevice, RenderedDashboar
 from custom_components.geekmagic.profiles import (
     MAX_BUILTIN_MODES,
     MAX_CUSTOM_THEME,
+    MaxDeviceConfig,
     SmallTvMaxProfile,
     detect_firmware_profile,
 )
@@ -352,6 +353,7 @@ class TestCoordinatorSmallTvMax:
         device.get_space = AsyncMock(return_value=MagicMock(total=756, free=595))
         device.set_theme_custom = AsyncMock()
         device.display_rendered_dashboard = AsyncMock()
+        device.profile.get_max_config = AsyncMock(return_value=MaxDeviceConfig())
 
         coordinator = GeekMagicCoordinator(
             hass=hass,

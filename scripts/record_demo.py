@@ -182,6 +182,40 @@ class DemoCursor:
         if pause_after_ms > 0:
             self.page.wait_for_timeout(pause_after_ms)
 
+    def drag_divider(
+        self,
+        locator: Any,
+        dx: float,
+        dy: float,
+        *,
+        along: float = 0.22,
+        hold_before_ms: int = 550,
+        steps: int = 26,
+        pause_after_ms: int = 600,
+    ) -> None:
+        """Drag a ``.layout-divider`` or ``.junction-hit`` by ``(dx, dy)`` px.
+
+        ``along`` picks the point along the divider's long axis (default 0.22)
+        so drags on cell dividers stay clear of the centered ``.merge-chip``.
+        """
+        locator.wait_for(state="visible", timeout=15_000)
+        box = locator.bounding_box()
+        if not box:
+            raise RuntimeError("Divider locator has no bounding box")
+        if box["height"] > box["width"]:
+            sx = box["x"] + box["width"] / 2.0
+            sy = box["y"] + box["height"] * along
+        else:
+            sx = box["x"] + box["width"] * along
+            sy = box["y"] + box["height"] / 2.0
+        self.drag(
+            (sx, sy),
+            (sx + dx, sy + dy),
+            hold_before_ms=hold_before_ms,
+            steps=steps,
+            pause_after_ms=pause_after_ms,
+        )
+
     def drag(
         self,
         start: tuple[float, float],
@@ -266,148 +300,183 @@ def _select_preview_size(page: Any, cursor: DemoCursor, width: int, height: int)
         _wait_preview_settled(page, extra_ms=500)
 
 
+def _overlay_size(page: Any) -> tuple[float, float]:
+    """Return (width, height) in px of gm-view-editor .overlay."""
+    box = page.locator("gm-view-editor .overlay[role='listbox']").first.bounding_box()
+    if not box:
+        raise RuntimeError("Editor .overlay not found")
+    return (box["width"], box["height"])
+
+
+def _find_max_device_id(page: Any) -> str | None:
+    """Return the HA device_id of the SmallTV-Max device, if configured."""
+    return page.evaluate(
+        """() => {
+          const hass = document.querySelector("home-assistant")?.hass;
+          if (!hass || !hass.devices) return null;
+          const dev = Object.values(hass.devices).find(
+            (d) => (d.model || "").toLowerCase().includes("max")
+                || (d.name || "").toLowerCase().includes("max")
+          );
+          if (dev) return dev.id;
+          const ent = Object.values(hass.entities || {}).find(
+            (e) => e.platform === "geekmagic" && e.entity_id.includes("startup_screen")
+          );
+          return ent ? ent.device_id : null;
+        }"""
+    )
+
+
 def scenario_custom_layout(page: Any, url: str) -> None:
-    """240x240 custom layout walkthrough: split, single/full seam resize, merge, undo."""
+    """240x240 custom layout walkthrough: single/full seam drags, merge, H/V splits, undo."""
     _open_panel(page, url)
     cursor = DemoCursor(page, start=(420.0, 280.0))
     _open_view(page, cursor, "01 Overview (watchOS)")
     _select_preview_size(page, cursor, 240, 240)
+    ow, oh = _overlay_size(page)
 
-    # 1. Hover bottom-left cell (CPU) to show floating split pill & disabled split hint.
-    cursor.move_to(*_overlay_point(page, 0.25, 0.72), steps=22)
-    page.wait_for_timeout(500)
-    pill_v = page.locator("gm-view-editor .cell-split-pill .pill-icon").nth(1)
-    cursor.hover(pill_v, hold_ms=900)
-
-    # 2. Hover vertical seam between CPU & Lamp, then drag single-cell edge right.
-    cursor.drag(
-        _overlay_point(page, 0.50, 0.78),
-        _overlay_point(page, 0.62, 0.78),
-        hold_before_ms=700,
-        steps=26,
-        pause_after_ms=600,
-    )
+    # 1. Drag bottom vertical single-cell seam right (avoiding center merge chip via along=0.22).
+    bottom_v_div = page.locator("gm-view-editor .layout-divider.v:not(.full-seam)").last
+    cursor.drag_divider(bottom_v_div, dx=ow * 0.12, dy=0, along=0.22, hold_before_ms=650)
     _wait_preview_settled(page, extra_ms=500)
 
-    # 3. Hover horizontal center junction to show full-seam resize, then drag upward.
-    cursor.drag(
-        _overlay_point(page, 0.50, 0.50),
-        _overlay_point(page, 0.50, 0.40),
-        hold_before_ms=800,
-        steps=26,
-        pause_after_ms=600,
-    )
+    # 2. Drag full horizontal seam upward via its center junction-hit.
+    full_h_junc = page.locator("gm-view-editor .layout-divider.full-seam.h .junction-hit").first
+    cursor.drag_divider(full_h_junc, dx=0, dy=-oh * 0.12, along=0.5, hold_before_ms=700)
     _wait_preview_settled(page, extra_ms=500)
 
-    # 4. Hover bottom vertical seam's merge chip, preview merge, and click to merge.
-    cursor.move_to(*_overlay_point(page, 0.62, 0.72), steps=20)
-    page.wait_for_timeout(500)
-    merge_chip = page.locator("gm-view-editor .layout-divider.v .merge-chip").last
-    cursor.hover(merge_chip, hold_ms=850)
-    cursor.click(merge_chip, pause_before_ms=120, pause_after_ms=400)
-    _wait_preview_settled(page, extra_ms=600)
-
-    # 5. Hover the newly merged wide bottom cell, preview Split ⬌, and split it back.
-    cursor.move_to(*_overlay_point(page, 0.50, 0.72), steps=20)
-    page.wait_for_timeout(450)
-    split_h = page.locator("gm-view-editor .cell-split-pill .pill-icon").first
-    cursor.hover(split_h, hold_ms=850)
-    cursor.click(split_h, pause_before_ms=120, pause_after_ms=400)
+    # 3. Hover bottom vertical seam's merge chip, preview merge, and click to merge into wide cell.
+    bottom_v_div = page.locator("gm-view-editor .layout-divider.v:not(.full-seam)").last
+    cursor.hover(bottom_v_div, hold_ms=350)
+    merge_chip = bottom_v_div.locator(".merge-chip")
+    cursor.hover(merge_chip, hold_ms=750)
+    cursor.click(merge_chip, pause_before_ms=100, pause_after_ms=350)
     _wait_preview_settled(page, extra_ms=550)
 
-    # 6. Click Undo twice to showcase instant undo history.
+    # 4. Hover wide bottom cell, preview Split ⬌, and click to split into 2 columns.
+    cursor.move_to(*_overlay_point(page, 0.50, 0.72), steps=20)
+    page.wait_for_timeout(400)
+    split_h = (
+        page.locator("gm-view-editor .cell-split-pill .pill-icon").filter(has_text="Split ⬌").first
+    )
+    cursor.hover(split_h, hold_ms=750)
+    cursor.click(split_h, pause_before_ms=100, pause_after_ms=350)
+    _wait_preview_settled(page, extra_ms=550)
+
+    # 5. Hover tall bottom-left cell (149px tall >= 128px), preview Split ⬍, and split vertically.
+    cursor.move_to(*_overlay_point(page, 0.25, 0.72), steps=20)
+    page.wait_for_timeout(400)
+    split_v = (
+        page.locator("gm-view-editor .cell-split-pill .pill-icon").filter(has_text="Split ⬍").first
+    )
+    cursor.hover(split_v, hold_ms=750)
+    cursor.click(split_v, pause_before_ms=100, pause_after_ms=350)
+    _wait_preview_settled(page, extra_ms=550)
+
+    # 6. Click Undo twice to showcase instant layout undo history.
     undo_btn = page.locator("gm-view-editor .toolbar").get_by_role("button", name="Undo")
-    cursor.click(undo_btn, pause_before_ms=250, pause_after_ms=500)
-    _wait_preview_settled(page, extra_ms=400)
-    cursor.click(undo_btn, pause_before_ms=150, pause_after_ms=650)
-    _wait_preview_settled(page, extra_ms=600)
+    cursor.click(undo_btn, pause_before_ms=250, pause_after_ms=450)
+    _wait_preview_settled(page, extra_ms=350)
+    cursor.click(undo_btn, pause_before_ms=150, pause_after_ms=600)
+    _wait_preview_settled(page, extra_ms=550)
 
 
 def scenario_smalltv_max(page: Any, url: str) -> None:
-    """480x272 SmallTV-Max walkthrough configuring multiple creative widescreen views."""
+    """480x272 SmallTV-Max walkthrough: device page controls, panel overview, widescreen layouts."""
     _open_panel(page, url)
     cursor = DemoCursor(page, start=(420.0, 260.0))
 
-    # --- View 1: Widescreen Desk Command Center (01 Overview -> 480x272) ---
+    # --- Part 1: SmallTV-Max Device Page (Startup Screen, Buzzer, Auto Sleep, OTA, Diagnostics) ---
+    dev_id = _find_max_device_id(page)
+    if dev_id:
+        page.goto(f"{url}/config/devices/device/{dev_id}", wait_until="domcontentloaded")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(1_000)
+        cursor.install()
+        cursor.move_to(620.0, 340.0, steps=18)
+        page.wait_for_timeout(900)
+        page.mouse.wheel(0, 420)
+        page.wait_for_timeout(1_100)
+        page.mouse.wheel(0, -420)
+        page.wait_for_timeout(400)
+
+    # --- Part 2: GeekMagic Panel showing 240x240 & 480x272 displays ---
+    _open_panel(page, url)
+    cursor.install()
+    cursor.move_to(520.0, 220.0, steps=16)
+    page.wait_for_timeout(900)
+
+    # --- Part 3: Widescreen Desk Command Center (01 Overview -> 480x272) ---
     _open_view(page, cursor, "01 Overview (watchOS)")
     _select_preview_size(page, cursor, 480, 272)
+    ow, oh = _overlay_size(page)
 
     # Merge left column (Clock + CPU) into a tall hero clock on the left.
-    cursor.move_to(*_overlay_point(page, 0.25, 0.50), steps=22)
-    page.wait_for_timeout(550)
-    left_merge = page.locator("gm-view-editor .layout-divider.h .merge-chip").first
-    cursor.hover(left_merge, hold_ms=800)
-    cursor.click(left_merge, pause_before_ms=120, pause_after_ms=400)
+    left_h_div = page.locator("gm-view-editor .layout-divider.h:not(.full-seam)").first
+    cursor.hover(left_h_div, hold_ms=350)
+    left_merge = left_h_div.locator(".merge-chip")
+    cursor.hover(left_merge, hold_ms=750)
+    cursor.click(left_merge, pause_before_ms=100, pause_after_ms=350)
     _wait_preview_settled(page, extra_ms=500)
 
-    # Split top-right cell horizontally into 2 side-by-side compact cells (3 cells on right).
-    cursor.move_to(*_overlay_point(page, 0.75, 0.25), steps=22)
-    page.wait_for_timeout(450)
-    split_h = page.locator("gm-view-editor .cell-split-pill .pill-icon").first
-    cursor.hover(split_h, hold_ms=800)
-    cursor.click(split_h, pause_before_ms=120, pause_after_ms=400)
-    _wait_preview_settled(page, extra_ms=500)
-
-    # Drag the vertical full seam slightly left so the right telemetry cluster gets room.
-    cursor.drag(
-        _overlay_point(page, 0.50, 0.50),
-        _overlay_point(page, 0.42, 0.50),
-        hold_before_ms=700,
-        steps=28,
-        pause_after_ms=650,
+    # Split top-right cell horizontally into 2 compact cells.
+    cursor.move_to(*_overlay_point(page, 0.75, 0.25), steps=20)
+    page.wait_for_timeout(400)
+    split_h = (
+        page.locator("gm-view-editor .cell-split-pill .pill-icon").filter(has_text="Split ⬌").first
     )
-    _wait_preview_settled(page, extra_ms=900)
+    cursor.hover(split_h, hold_ms=750)
+    cursor.click(split_h, pause_before_ms=100, pause_after_ms=350)
+    _wait_preview_settled(page, extra_ms=500)
 
-    # Return to panel home (discarding draft so dev HA stays pristine).
+    # Drag the full vertical seam left so the right telemetry cluster gets extra width.
+    full_v_junc = page.locator("gm-view-editor .layout-divider.full-seam.v .junction-hit").first
+    cursor.drag_divider(full_v_junc, dx=-ow * 0.10, dy=0, along=0.5, hold_before_ms=700)
+    _wait_preview_settled(page, extra_ms=800)
+
     _leave_view_discard(page, cursor)
 
-    # --- View 2: Wide Telemetry + Chart Strip (04 Charts -> 480x272) ---
+    # --- Part 4: Wide Telemetry + Chart Strip (04 Charts -> 480x272) ---
     _open_view(page, cursor, "04 Charts")
     _select_preview_size(page, cursor, 480, 272)
+    ow, oh = _overlay_size(page)
 
-    # Merge bottom row so the bottom sparkline spans full 480px width.
-    cursor.move_to(*_overlay_point(page, 0.50, 0.75), steps=22)
-    page.wait_for_timeout(500)
-    bottom_merge = page.locator("gm-view-editor .layout-divider.v .merge-chip").last
-    if bottom_merge.count() > 0:
-        cursor.hover(bottom_merge, hold_ms=800)
-        cursor.click(bottom_merge, pause_before_ms=120, pause_after_ms=400)
+    # Merge bottom row so the sparkline spans full 480px width.
+    bottom_v_div = page.locator("gm-view-editor .layout-divider.v:not(.full-seam)").last
+    if bottom_v_div.count() > 0:
+        cursor.hover(bottom_v_div, hold_ms=350)
+        bottom_merge = bottom_v_div.locator(".merge-chip")
+        cursor.hover(bottom_merge, hold_ms=750)
+        cursor.click(bottom_merge, pause_before_ms=100, pause_after_ms=350)
         _wait_preview_settled(page, extra_ms=500)
 
-    # Drag horizontal seam upward so the wide bottom chart gets extra vertical space.
-    cursor.drag(
-        _overlay_point(page, 0.50, 0.50),
-        _overlay_point(page, 0.50, 0.38),
-        hold_before_ms=700,
-        steps=26,
-        pause_after_ms=700,
-    )
-    _wait_preview_settled(page, extra_ms=900)
+    # Drag the full horizontal seam upward so the wide bottom chart gets extra height.
+    full_h_junc = page.locator("gm-view-editor .layout-divider.full-seam.h .junction-hit").first
+    cursor.drag_divider(full_h_junc, dx=0, dy=-oh * 0.12, along=0.5, hold_before_ms=700)
+    _wait_preview_settled(page, extra_ms=800)
 
     _leave_view_discard(page, cursor)
 
-    # --- View 3: Widescreen Home Status (05 Home status -> 480x272) ---
+    # --- Part 5: 3-column wide split on 480x272 (05 Home status) ---
     _open_view(page, cursor, "05 Home status")
     _select_preview_size(page, cursor, 480, 272)
-
-    # Show 3-column split capability on a wide 480x272 cell by merging top row then splitting 3-way.
-    cursor.move_to(*_overlay_point(page, 0.50, 0.25), steps=22)
-    page.wait_for_timeout(450)
-    top_merge = page.locator("gm-view-editor .layout-divider.v .merge-chip").first
-    if top_merge.count() > 0:
-        cursor.hover(top_merge, hold_ms=750)
-        cursor.click(top_merge, pause_before_ms=120, pause_after_ms=350)
+    top_v_div = page.locator("gm-view-editor .layout-divider.v:not(.full-seam)").first
+    if top_v_div.count() > 0:
+        cursor.hover(top_v_div, hold_ms=350)
+        top_merge = top_v_div.locator(".merge-chip")
+        cursor.hover(top_merge, hold_ms=700)
+        cursor.click(top_merge, pause_before_ms=100, pause_after_ms=350)
         _wait_preview_settled(page, extra_ms=450)
 
-        cursor.move_to(*_overlay_point(page, 0.50, 0.25), steps=20)
-        page.wait_for_timeout(450)
+        cursor.move_to(*_overlay_point(page, 0.35, 0.25), steps=18)
+        page.wait_for_timeout(400)
         split_3 = (
             page.locator("gm-view-editor .cell-split-pill .pill-icon").filter(has_text="3⬌").first
         )
         if split_3.count() > 0:
-            cursor.hover(split_3, hold_ms=850)
-            cursor.click(split_3, pause_before_ms=120, pause_after_ms=450)
-            _wait_preview_settled(page, extra_ms=900)
+            cursor.hover(split_3, hold_ms=750)
+            cursor.click(split_3, pause_before_ms=100, pause_after_ms=450)
+            _wait_preview_settled(page, extra_ms=850)
 
 
 SCENARIOS: dict[str, Callable[[Any, str], None]] = {
@@ -448,7 +517,7 @@ def _encode_video(src_webm: Path, dst: Path, *, fps: int = 24) -> None:
             str(fps),
             str(dst),
         ]
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)  # noqa: S603
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 def record(
