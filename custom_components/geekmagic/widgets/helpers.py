@@ -5,9 +5,11 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 from datetime import UTC, datetime, tzinfo
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _LOGGER = logging.getLogger(__name__)
@@ -489,6 +491,45 @@ def parse_color(
         except (ValueError, TypeError):
             return default
     return default
+
+
+def resolve_threshold_color(
+    value: float,
+    thresholds: list[dict[str, Any]] | None,
+) -> tuple[int, int, int] | None:
+    """Resolve an RGB color from threshold entries ``[{"value": ..., "color": [r, g, b]}]``.
+
+    Picks the color of the highest threshold whose ``value`` is ``<= value``.
+    Returns ``None`` if no thresholds are configured or none match.
+    """
+    if not thresholds or not isinstance(thresholds, list):
+        return None
+
+    valid: list[tuple[float, tuple[int, int, int]]] = []
+    for entry in thresholds:
+        if not isinstance(entry, dict):
+            continue
+        raw_val = entry.get("value", 0)
+        raw_color = entry.get("color")
+        if not isinstance(raw_color, list | tuple) or len(raw_color) != 3:
+            continue
+        try:
+            threshold_val = float(raw_val)
+            rgb = (
+                max(0, min(255, int(raw_color[0]))),
+                max(0, min(255, int(raw_color[1]))),
+                max(0, min(255, int(raw_color[2]))),
+            )
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(threshold_val):
+            valid.append((threshold_val, rgb))
+
+    matching: tuple[int, int, int] | None = None
+    for threshold_val, rgb in sorted(valid, key=lambda item: item[0]):
+        if value >= threshold_val:
+            matching = rgb
+    return matching
 
 
 def estimate_max_chars(
