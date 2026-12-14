@@ -49,7 +49,8 @@ from .image_source import get_image_cache, is_image_source
 from .layouts.fullscreen import FullscreenLayout
 from .layouts.hero import HeroLayout
 from .layouts.hero_simple import HeroSimpleLayout
-from .models import brightness_from_percent, brightness_to_percent
+from .models import MaxDeviceConfig, brightness_from_percent, brightness_to_percent
+from .profiles import SmallTvMaxProfile
 from .radar_source import get_radar_cache
 from .renderer import Renderer
 from .view import (
@@ -177,6 +178,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._device_brightness: int | None = None
         self._last_brightness_poll: float = 0  # Timestamp of last brightness poll
         self._brightness_poll_interval: float = 600  # 10 minutes
+        self._max_config: MaxDeviceConfig | None = None
+        self._last_max_config_poll: float = 0
 
         # Upload dedup (issue #96): what the device was last pushed, and when
         # (monotonic). None forces the next push; every invalidation also
@@ -1155,6 +1158,17 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 except Exception as e:
                     _LOGGER.debug("Failed to poll device brightness: %s", e)
 
+            # Poll SmallTV-Max device config on first update and every 10 minutes
+            if isinstance(self.device.profile, SmallTvMaxProfile) and (
+                self._max_config is None
+                or now - self._last_max_config_poll >= self._brightness_poll_interval
+            ):
+                try:
+                    self._max_config = await self.device.profile.get_max_config()
+                    self._last_max_config_poll = now
+                except Exception as e:
+                    _LOGGER.debug("Failed to poll SmallTV-Max config: %s", e)
+
             # Fetch device state and storage info. A state read that succeeds
             # THIS cycle is also what proves the device is still reachable
             # when an unchanged frame is not re-uploaded.
@@ -1634,6 +1648,55 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
     def entry(self):
         """Get config entry (alias for config_entry)."""
         return self.config_entry
+
+    @property
+    def max_config(self) -> MaxDeviceConfig | None:
+        """Return cached SmallTV-Max device configuration, if applicable."""
+        return self._max_config
+
+    async def async_set_max_startup_screen(self, screen: str) -> None:
+        """Set SmallTV-Max boot startup screen and update cache."""
+        if not isinstance(self.device.profile, SmallTvMaxProfile):
+            return
+        await self.device.profile.set_startup_screen(screen)
+        if self._max_config is None:
+            self._max_config = MaxDeviceConfig()
+        self._max_config.startup_screen = screen
+        self._preview_just_updated = False
+        self.async_update_listeners()
+
+    async def async_set_max_auto_sleep(self, enabled: bool) -> None:
+        """Toggle SmallTV-Max auto-sleep and update cache."""
+        if not isinstance(self.device.profile, SmallTvMaxProfile):
+            return
+        await self.device.profile.set_auto_sleep(enabled)
+        if self._max_config is None:
+            self._max_config = MaxDeviceConfig()
+        self._max_config.auto_sleep = enabled
+        self._preview_just_updated = False
+        self.async_update_listeners()
+
+    async def async_set_max_ota_auto(self, enabled: bool) -> None:
+        """Toggle SmallTV-Max remote OTA auto-check and update cache."""
+        if not isinstance(self.device.profile, SmallTvMaxProfile):
+            return
+        await self.device.profile.set_ota_auto(enabled)
+        if self._max_config is None:
+            self._max_config = MaxDeviceConfig()
+        self._max_config.ota_auto = enabled
+        self._preview_just_updated = False
+        self.async_update_listeners()
+
+    async def async_set_max_buzzer_profile(self, profile_id: int) -> None:
+        """Set SmallTV-Max buzzer profile and update cache."""
+        if not isinstance(self.device.profile, SmallTvMaxProfile):
+            return
+        await self.device.profile.set_buzzer_profile(profile_id)
+        if self._max_config is None:
+            self._max_config = MaxDeviceConfig()
+        self._max_config.buzzer_profile = profile_id
+        self._preview_just_updated = False
+        self.async_update_listeners()
 
     @property
     def device_state(self) -> DeviceState | None:

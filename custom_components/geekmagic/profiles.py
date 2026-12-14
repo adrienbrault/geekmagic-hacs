@@ -28,6 +28,7 @@ from .models import (
     DeviceFileBackup,
     DeviceState,
     FirmwareCapabilities,
+    MaxDeviceConfig,
     RenderedDashboardRequest,
     SdProPhoto,
     SdProPhotoSettings,
@@ -111,6 +112,18 @@ _MAX_SCREEN_TO_THEME: dict[str, int] = {
 MAX_DEFAULT_WIDTH = 480
 MAX_DEFAULT_HEIGHT = 272
 MAX_DEFAULT_FRAME_BYTES = 262144
+MAX_DEFAULT_BUZZER_PRESETS: dict[str, int] = {
+    "Soft Click": 0,
+    "Metal Tick": 1,
+    "Long Click": 2,
+    "Bright Tick": 3,
+    "Crisp Tick": 4,
+    "Triple Tick": 5,
+}
+MAX_STARTUP_SCREENS: dict[str, str] = {
+    "HA Screen": MAX_SCREEN_FRAME,
+    **{label: screen for label, _, screen in _MAX_BUILTIN_SCREENS},
+}
 
 # Connecting and the answer each get a few seconds: a device that accepted
 # the connection and then went silent is restarting, not slow.
@@ -1156,19 +1169,115 @@ class SmallTvMaxProfile(FirmwareProfile):
         theme = _MAX_SCREEN_TO_THEME.get(screen, -1 if screen else None)
         brightness = optional_int(data.get("brightness"))
         has_frame = bool(data.get("has_frame", False))
+        asleep = bool(data["asleep"]) if isinstance(data.get("asleep"), bool) else None
+        psram_free = optional_int(data.get("psram_free"))
+        receive_ms = data.get("receive_ms")
+        decode_ms = data.get("decode_ms")
+        commit_ms = data.get("commit_ms")
+        frame_total_ms: float | None = None
+        if (
+            isinstance(receive_ms, (int, float))
+            and isinstance(decode_ms, (int, float))
+            and isinstance(commit_ms, (int, float))
+        ):
+            frame_total_ms = round(float(receive_ms) + float(decode_ms) + float(commit_ms), 1)
         state = DeviceState(
             theme=theme,
             brightness=brightness,
             current_image=MAX_SCREEN_FRAME if has_frame else None,
+            asleep=asleep,
+            psram_free=psram_free,
+            frame_total_ms=frame_total_ms,
         )
         _LOGGER.debug(
-            "SmallTV-Max state: screen=%s (theme=%s), brightness=%s, has_frame=%s",
+            "SmallTV-Max state: screen=%s (theme=%s), brightness=%s, asleep=%s, has_frame=%s",
             screen,
             state.theme,
             state.brightness,
+            asleep,
             has_frame,
         )
         return state
+
+    async def get_max_config(self) -> MaxDeviceConfig:
+        """Read SmallTV-Max startup screen, auto-sleep, OTA auto, and buzzer config."""
+        cfg = MaxDeviceConfig(buzzer_presets=dict(MAX_DEFAULT_BUZZER_PRESETS))
+        try:
+            sys_data = await self.transport.get_json("/api/system")
+            if isinstance(sys_data.get("startup_screen"), str):
+                cfg.startup_screen = str(sys_data["startup_screen"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/system startup_screen: %s", err)
+        try:
+            disp = await self.transport.get_json("/api/display")
+            if isinstance(disp.get("auto_sleep"), bool):
+                cfg.auto_sleep = bool(disp["auto_sleep"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/display: %s", err)
+        try:
+            sys_cfg = await self.transport.get_json("/api/system/config")
+            if isinstance(sys_cfg.get("ota_auto"), bool):
+                cfg.ota_auto = bool(sys_cfg["ota_auto"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/system/config: %s", err)
+        try:
+            buz = await self.transport.get_json("/api/buzzer")
+            cfg.buzzer_profile = optional_int(buz.get("profile"))
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/buzzer: %s", err)
+        try:
+            presets = await self.transport.get_json("/api/buzzer/presets")
+            raw_list = presets.get("profiles")
+            if isinstance(raw_list, list):
+                parsed = {
+                    str(item["name"]): int(item["id"])
+                    for item in raw_list
+                    if isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and isinstance(item.get("id"), int)
+                }
+                if parsed:
+                    cfg.buzzer_presets = parsed
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/buzzer/presets: %s", err)
+        return cfg
+
+    async def set_startup_screen(self, screen: str) -> None:
+        """Set the boot startup screen on SmallTV-Max."""
+        status, body = await self.transport.post_form("/api/system/startup", {"screen": screen})
+        if status != 200:
+            raise RuntimeError(f"Failed to set startup screen to {screen}: HTTP {status} ({body})")
+
+    async def set_auto_sleep(self, enabled: bool) -> None:
+        """Toggle display auto-sleep while preserving existing schedule/brightness."""
+        disp = await self.transport.get_json("/api/display")
+        payload = {
+            "brightness": str(optional_int(disp.get("brightness")) or 80),
+            "auto_sleep": "true" if enabled else "false",
+            "sleep_start": str(disp.get("sleep_start") or "23:00"),
+            "sleep_end": str(disp.get("sleep_end") or "07:00"),
+            "sleep_brightness": str(optional_int(disp.get("sleep_brightness")) or 10),
+        }
+        status, body = await self.transport.post_form("/api/display", payload)
+        if status != 200:
+            raise RuntimeError(f"Failed to set auto_sleep={enabled}: HTTP {status} ({body})")
+
+    async def set_ota_auto(self, enabled: bool) -> None:
+        """Enable or disable automatic remote OTA checks on boot."""
+        status, body = await self.transport.post_form(
+            "/api/system/config",
+            {"ota_auto": "1" if enabled else "0"},
+        )
+        if status != 200:
+            raise RuntimeError(f"Failed to set ota_auto={enabled}: HTTP {status} ({body})")
+
+    async def set_buzzer_profile(self, profile_id: int) -> None:
+        """Select and persist a SmallTV-Max buzzer click profile."""
+        data = await self.transport.get_json(
+            f"/api/buzzer/set?profile={profile_id}&preview=1&persist=1"
+        )
+        if not data.get("ok"):
+            raise RuntimeError(f"Failed to set buzzer profile {profile_id}: {data}")
 
     async def get_space(self) -> SpaceInfo:
         """Get SmallTV-Max system info (NVS space) and verify reachability."""

@@ -30,6 +30,20 @@ class DeviceState:
     theme: int | None
     brightness: int | None
     current_image: str | None
+    asleep: bool | None = None
+    psram_free: int | None = None
+    frame_total_ms: float | None = None
+
+
+@dataclass
+class MaxDeviceConfig:
+    """SmallTV-Max device-level settings polled periodically."""
+
+    startup_screen: str | None = None
+    auto_sleep: bool | None = None
+    ota_auto: bool | None = None
+    buzzer_profile: int | None = None
+    buzzer_presets: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_OFF
+from homeassistant.const import STATE_OFF, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
@@ -18,6 +18,7 @@ from ..const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     DEFAULT_ENABLE_ANIMATIONS,
     DOMAIN,
+    MODEL_MAX,
 )
 from .base import GeekMagicEntity
 
@@ -64,6 +65,13 @@ async def async_setup_entry(
     ]
     if coordinator.device.capabilities.supports_animations:
         entities.append(GeekMagicAnimationsSwitch(coordinator))
+    if coordinator.device.model == MODEL_MAX:
+        entities.extend(
+            [
+                GeekMagicAutoSleepSwitch(coordinator),
+                GeekMagicAutoOtaSwitch(coordinator),
+            ]
+        )
 
     async_add_entities(entities)
 
@@ -237,3 +245,59 @@ class GeekMagicAnimationsSwitch(GeekMagicEntity, SwitchEntity):
         }
         self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
         _LOGGER.debug("Animated rendering disabled")
+
+
+class GeekMagicAutoSleepSwitch(GeekMagicEntity, SwitchEntity):
+    """Switch to toggle SmallTV-Max hardware auto-sleep schedule."""
+
+    _attr_name = "Auto Sleep"
+    _attr_icon = "mdi:weather-night"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: GeekMagicCoordinator) -> None:
+        """Initialize auto-sleep switch."""
+        super().__init__(coordinator, "auto_sleep")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return True when hardware auto-sleep is enabled."""
+        cfg = self.coordinator.max_config
+        return cfg.auto_sleep if cfg is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable hardware auto-sleep."""
+        await self.coordinator.async_set_max_auto_sleep(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable hardware auto-sleep."""
+        await self.coordinator.async_set_max_auto_sleep(False)
+        self.async_write_ha_state()
+
+
+class GeekMagicAutoOtaSwitch(GeekMagicEntity, SwitchEntity):
+    """Switch to toggle SmallTV-Max automatic remote OTA checks on boot."""
+
+    _attr_name = "Auto OTA Updates"
+    _attr_icon = "mdi:cloud-download-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: GeekMagicCoordinator) -> None:
+        """Initialize auto-OTA switch."""
+        super().__init__(coordinator, "auto_ota")
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return True when automatic remote OTA checks are enabled."""
+        cfg = self.coordinator.max_config
+        return cfg.ota_auto if cfg is not None else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable automatic remote OTA checks."""
+        await self.coordinator.async_set_max_ota_auto(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable automatic remote OTA checks."""
+        await self.coordinator.async_set_max_ota_auto(False)
+        self.async_write_ha_state()

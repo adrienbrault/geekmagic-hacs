@@ -384,3 +384,86 @@ class TestCoordinatorSmallTvMax:
         assert result["success"] is True
         assert coordinator.display_mode == "custom"
         device.display_rendered_dashboard.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_max_config_endpoints_and_diagnostics(self):
+        """SmallTvMaxProfile reads/writes startup screen, auto-sleep, OTA auto, buzzer."""
+        session = MagicMock()
+        session.get = MagicMock(
+            side_effect=[
+                _make_response(
+                    200,
+                    {
+                        "screen": "frame",
+                        "brightness": 80,
+                        "asleep": True,
+                        "has_frame": True,
+                        "psram_free": 4096000,
+                        "receive_ms": 20.0,
+                        "decode_ms": 95.5,
+                        "commit_ms": 0.5,
+                    },
+                ),
+                _make_response(200, {"startup_screen": "frame"}),
+                _make_response(200, {"auto_sleep": True, "brightness": 80}),
+                _make_response(200, {"ok": True, "ota_auto": False}),
+                _make_response(200, {"ok": 1, "profile": 2}),
+                _make_response(
+                    200,
+                    {
+                        "ok": 1,
+                        "profiles": [
+                            {"id": 0, "name": "Soft Click"},
+                            {"id": 2, "name": "Long Click"},
+                        ],
+                    },
+                ),
+                # For set_auto_sleep readback
+                _make_response(
+                    200,
+                    {
+                        "brightness": 80,
+                        "auto_sleep": True,
+                        "sleep_start": "23:00",
+                        "sleep_end": "07:00",
+                        "sleep_brightness": 10,
+                    },
+                ),
+                # For set_buzzer_profile
+                _make_response(200, {"ok": 1, "name": "Long Click"}),
+            ]
+        )
+        session.post = MagicMock(return_value=_make_response(200, {"ok": 1}))
+        device = GeekMagicDevice("10.0.0.50", session=session, model=MODEL_MAX)
+        assert isinstance(device.profile, SmallTvMaxProfile)
+
+        state = await device.get_state()
+        assert state.asleep is True
+        assert state.psram_free == 4096000
+        assert state.frame_total_ms == 116.0
+
+        cfg = await device.profile.get_max_config()
+        assert cfg.startup_screen == "frame"
+        assert cfg.auto_sleep is True
+        assert cfg.ota_auto is False
+        assert cfg.buzzer_profile == 2
+        assert cfg.buzzer_presets == {"Soft Click": 0, "Long Click": 2}
+
+        await device.profile.set_startup_screen("pixel_clock")
+        assert session.post.call_args_list[0].args[0] == "http://10.0.0.50/api/system/startup"
+        assert session.post.call_args_list[0].kwargs["data"] == {"screen": "pixel_clock"}
+
+        await device.profile.set_auto_sleep(False)
+        assert session.post.call_args_list[1].args[0] == "http://10.0.0.50/api/display"
+        assert session.post.call_args_list[1].kwargs["data"]["auto_sleep"] == "false"
+        assert session.post.call_args_list[1].kwargs["data"]["sleep_start"] == "23:00"
+
+        await device.profile.set_ota_auto(True)
+        assert session.post.call_args_list[2].args[0] == "http://10.0.0.50/api/system/config"
+        assert session.post.call_args_list[2].kwargs["data"] == {"ota_auto": "1"}
+
+        await device.profile.set_buzzer_profile(2)
+        assert (
+            session.get.call_args_list[-1].args[0]
+            == "http://10.0.0.50/api/buzzer/set?profile=2&preview=1&persist=1"
+        )

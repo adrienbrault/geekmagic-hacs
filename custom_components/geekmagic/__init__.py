@@ -32,6 +32,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 # Platforms for device control entities and image output
 PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
     Platform.IMAGE,
     Platform.NUMBER,
     Platform.SELECT,
