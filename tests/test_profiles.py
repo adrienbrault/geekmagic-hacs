@@ -387,10 +387,136 @@ async def test_sdpro_profile_uses_photo_slideshow_operations() -> None:
     assert transport.uploads == [("/photo/upload", "file", b"jpeg", "dashboard.jpg", "image/jpeg")]
     assert [path for path, _action in transport.checked] == [
         "/api/set?key=lcd_brightness&value=99",
-        "/photo/toggle?name=old.jpg&state=0",
         "/photo/toggle?name=dashboard.jpg&state=1",
-        "/theme/toggle?id=1&state=0",
+        "/photo/toggle?name=old.jpg&state=0",
         "/theme/toggle?id=2&state=1",
+        "/theme/toggle?id=1&state=0",
+        "/photo/interval?val=1",
+        "/api/set?key=theme&value=2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sdpro_prepare_exclusive_photo_enables_targets_before_disabling() -> None:
+    """Target photo and theme are enabled before any others are disabled (issue #323).
+
+    SD_PRO firmware rejects disabling the last enabled theme with HTTP 403, so
+    enabling the target first avoids ever dropping to zero enabled themes.
+    Already-disabled non-target items are skipped.
+    """
+    transport = FakeTransport(
+        {
+            "/photo/list": {
+                "total": 10,
+                "used": 3,
+                "interval": 5,
+                "files": [
+                    {"name": "alpha.jpg", "size": 100, "enabled": True},
+                    {"name": "beta.jpg", "size": 100, "enabled": False},
+                    {"name": "dashboard.jpg", "size": 200, "enabled": False},
+                    {"name": "gamma.jpg", "size": 100, "enabled": True},
+                ],
+            },
+            "/theme/list": {
+                "interval": 30,
+                "themes": [
+                    {"id": 0, "name": "Classic", "enabled": True},
+                    {"id": 1, "name": "Weather", "enabled": False},
+                    {"id": 2, "name": "Photo", "enabled": False},
+                    {"id": 3, "name": "Dial", "enabled": True},
+                ],
+            },
+        }
+    )
+    profile = SdProProfile(transport)
+
+    await profile.prepare_exclusive_photo("dashboard.jpg")
+
+    paths = [path for path, _action in transport.checked]
+    assert paths == [
+        "/photo/toggle?name=dashboard.jpg&state=1",
+        "/photo/toggle?name=alpha.jpg&state=0",
+        "/photo/toggle?name=gamma.jpg&state=0",
+        "/theme/toggle?id=2&state=1",
+        "/theme/toggle?id=0&state=0",
+        "/theme/toggle?id=3&state=0",
+        "/photo/interval?val=1",
+        "/api/set?key=theme&value=2",
+    ]
+    # Explicit ordering assertions: enables happen strictly before disables.
+    assert paths.index("/photo/toggle?name=dashboard.jpg&state=1") < paths.index(
+        "/photo/toggle?name=alpha.jpg&state=0"
+    )
+    assert paths.index("/theme/toggle?id=2&state=1") < paths.index("/theme/toggle?id=0&state=0")
+
+
+@pytest.mark.asyncio
+async def test_sdpro_prepare_exclusive_photo_skips_toggles_when_already_desired() -> None:
+    """No /photo/toggle or /theme/toggle requests are sent when already in desired state."""
+    transport = FakeTransport(
+        {
+            "/photo/list": {
+                "total": 10,
+                "used": 2,
+                "interval": 1,
+                "files": [
+                    {"name": "old.jpg", "size": 100, "enabled": False},
+                    {"name": "dashboard.jpg", "size": 200, "enabled": True},
+                ],
+            },
+            "/theme/list": {
+                "interval": 30,
+                "themes": [
+                    {"id": 0, "name": "Classic", "enabled": False},
+                    {"id": 1, "name": "Weather", "enabled": False},
+                    {"id": 2, "name": "Photo", "enabled": True},
+                ],
+            },
+        }
+    )
+    profile = SdProProfile(transport)
+
+    await profile.prepare_exclusive_photo("dashboard.jpg")
+
+    paths = [path for path, _action in transport.checked]
+    assert not any(path.startswith("/photo/toggle") for path in paths)
+    assert not any(path.startswith("/theme/toggle") for path in paths)
+    assert paths == [
+        "/photo/interval?val=1",
+        "/api/set?key=theme&value=2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sdpro_prepare_exclusive_photo_falls_back_when_custom_image_theme_is_none() -> None:
+    """When custom_image_theme is None, fall back to theme 2 instead of disabling all themes."""
+    transport = FakeTransport(
+        {
+            "/photo/list": {
+                "total": 10,
+                "used": 1,
+                "interval": 1,
+                "files": [
+                    {"name": "dashboard.jpg", "size": 200, "enabled": True},
+                ],
+            },
+            "/theme/list": {
+                "interval": 30,
+                "themes": [
+                    {"id": 1, "name": "Weather", "enabled": True},
+                    {"id": 2, "name": "Photo", "enabled": False},
+                ],
+            },
+        }
+    )
+    profile = SdProProfile(transport)
+    profile.custom_image_theme = None
+
+    await profile.prepare_exclusive_photo("dashboard.jpg")
+
+    assert [path for path, _action in transport.checked] == [
+        "/theme/toggle?id=2&state=1",
+        "/theme/toggle?id=1&state=0",
         "/photo/interval?val=1",
         "/api/set?key=theme&value=2",
     ]
