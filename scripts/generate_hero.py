@@ -41,9 +41,10 @@ WINDOW = ((1334.5, 534.6), (1614.2, 542.5), (1607.2, 819.4), (1326.1, 806.0))
 LCD = (0.025, 0.032, 0.946)
 
 # SmallTV-Max glass window (TL, TR, BR, BL) in PHOTO (1740x1100)
-MAX_WINDOW = ((94.0, 244.0), (1212.0, 216.0), (1206.0, 887.0), (140.0, 925.0))
+MAX_WINDOW = ((101.3, 228.3), (1215.8, 220.3), (1200.8, 889.8), (140.4, 927.0))
 # SmallTV-Max 480x272 LCD panel inside MAX_WINDOW: left, top, width, height
-MAX_LCD = (0.080, 0.082, 0.858, 0.786)
+# Solved directly from the photographed Front Door widget's four corners.
+MAX_LCD = (0.0465, 0.0488, 0.9075, 0.8082)
 
 GAMMA = 2.2
 EXPOSURE = 0.95  # the panel's white against the photo's exposure
