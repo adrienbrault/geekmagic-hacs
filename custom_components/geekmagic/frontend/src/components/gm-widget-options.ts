@@ -273,8 +273,15 @@ export class GmWidgetOptions extends LitElement {
       ${items.map((item, idx) => {
         const open = this._expanded.has(item);
         const set = (patch: Partial<T>) => {
+          const updated = { ...item, ...patch };
+          if (this._expanded.has(item)) {
+            const nextExp = new Set(this._expanded);
+            nextExp.delete(item);
+            nextExp.add(updated);
+            this._expanded = nextExp;
+          }
           const next = [...items];
-          next[idx] = { ...item, ...patch };
+          next[idx] = updated;
           update(next);
         };
         const title = rowTitle(item, this._friendly, "New entity");
@@ -288,7 +295,18 @@ export class GmWidgetOptions extends LitElement {
             </button>
             <ha-icon-button .path=${mdi.up} label="Move up" .disabled=${idx === 0} @click=${() => update(moveItem(items, idx, -1))}></ha-icon-button>
             <ha-icon-button .path=${mdi.down} label="Move down" .disabled=${idx === items.length - 1} @click=${() => update(moveItem(items, idx, 1))}></ha-icon-button>
-            <ha-icon-button .path=${mdi.delete} label="Remove" @click=${() => update(items.filter((_, i) => i !== idx))}></ha-icon-button>
+            <ha-icon-button
+              .path=${mdi.delete}
+              label="Remove"
+              @click=${() => {
+                if (this._expanded.has(item)) {
+                  const nextExp = new Set(this._expanded);
+                  nextExp.delete(item);
+                  this._expanded = nextExp;
+                }
+                update(items.filter((_, i) => i !== idx));
+              }}
+            ></ha-icon-button>
           </div>
           <div class="array-item-content ${open ? "" : "collapsed"}">${body(item, set)}</div>
         </div>`;

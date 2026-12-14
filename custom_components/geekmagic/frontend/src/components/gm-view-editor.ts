@@ -136,7 +136,10 @@ export class GmViewEditor extends LitElement {
   @state() private _hoveredDiv: Divider | null = null;
   @state() private _hoveredSlot: number | null = null;
   @state() private _hoveredSeam: string | null = null;
-  @state() private _undoStack: ViewConfig[] = [];
+  @state() private _undoStack: Array<{
+    view: ViewConfig;
+    overrides: Record<string, ViewOverrides>;
+  }> = [];
   @state() private _splitPreview: { slot: number; axis: "h" | "v"; parts: 2 | 3 } | null = null;
   @state() private _mergePreview: [number, number] | null = null;
   @state() private _disabledSplitHint: string | null = null;
@@ -393,6 +396,10 @@ export class GmViewEditor extends LitElement {
     this._overridesDraft = out;
   }
 
+  private _cloneOverrides(): Record<string, ViewOverrides> {
+    return JSON.parse(JSON.stringify(this._overridesDraft)) as Record<string, ViewOverrides>;
+  }
+
   private _splitCell(slot: number, axis: "h" | "v", parts: 2 | 3 = 2): void {
     const rects = this._logicalRects();
     const ok =
@@ -403,8 +410,8 @@ export class GmViewEditor extends LitElement {
     this._splitPreview = null;
     this._slot = slot;
     const delta = parts - 1;
-    this._remapOverrides((old) => (old <= slot ? old : old + delta));
     this._edit(splitSlot(this._draft, rects, slot, axis, parts));
+    this._remapOverrides((old) => (old <= slot ? old : old + delta));
   }
 
   private _mergePair(a: number, b: number): void {
@@ -413,16 +420,16 @@ export class GmViewEditor extends LitElement {
     const { view, selectedSlot } = mergeSlots(this._draft, rects, a, b);
     const keep = Math.min(a, b);
     const drop = Math.max(a, b);
+    this._slot = selectedSlot;
+    this._edit(view);
     // The surviving cell keeps its own override; the merged-away one hands
     // theirs over only if the survivor had none.
     this._remapOverrides((old) => (old === drop ? keep : old < drop ? old : old - 1));
-    this._slot = selectedSlot;
-    this._edit(view);
   }
 
   private _swapSlots(a: number, b: number): void {
-    this._remapOverrides((old) => (old === a ? b : old === b ? a : old));
     this._edit(swapSlots(this._draft, a, b));
+    this._remapOverrides((old) => (old === a ? b : old === b ? a : old));
   }
 
   private _undo(): void {
@@ -432,10 +439,11 @@ export class GmViewEditor extends LitElement {
     this._splitPreview = null;
     this._mergePreview = null;
     this._typingField = null;
-    this._draft = prev;
+    this._draft = prev.view;
+    this._overridesDraft = prev.overrides;
     this._slot = Math.min(this._slot, this._slotCount - 1);
-    this._autoplay.edit(prev);
-    this._queue.now(prev);
+    this._autoplay.edit(prev.view);
+    this._queue.now(prev.view);
     if (this._tab === "view") this._scheduleThemeTiles();
   }
 
@@ -444,7 +452,7 @@ export class GmViewEditor extends LitElement {
     event.preventDefault();
     const overlay = (event.currentTarget as HTMLElement).closest(".overlay") as HTMLElement | null;
     if (!overlay) return;
-    const beforeDrag = cloneView(this._draft);
+    const beforeDrag = { view: cloneView(this._draft), overrides: this._cloneOverrides() };
     let movedAny = false;
     const startRects = this._logicalRects();
     let currentDivider: Divider = { ...divider };
@@ -496,7 +504,10 @@ export class GmViewEditor extends LitElement {
 
   private _edit(next: ViewConfig, { render = true, record = true } = {}): void {
     if (record && this._draft) {
-      this._undoStack = [...this._undoStack.slice(-39), cloneView(this._draft)];
+      this._undoStack = [
+        ...this._undoStack.slice(-39),
+        { view: cloneView(this._draft), overrides: this._cloneOverrides() },
+      ];
       // A change of its own ends any typing burst: the next keystroke in a
       // field is a new undo step, not a continuation of one.
       this._typingField = null;
@@ -589,12 +600,16 @@ export class GmViewEditor extends LitElement {
           problems.push(errorMessage(err));
           continue;
         }
-        // Record each display that got through: one display refusing the rest
-        // must not leave the ones already saved looking unsaved.
+        // Record each display that got through in _assignedDevices order so
+        // JSON.stringify matches _allCleanedOverrides().
         const current = currentOverrides[device.entry_id];
         if (current && Object.keys(current).length) savedNow[device.entry_id] = current;
         else delete savedNow[device.entry_id];
-        this._savedOverrides = JSON.stringify(savedNow);
+        const ordered: Record<string, ViewOverrides> = {};
+        for (const d of this._assignedDevices) {
+          if (savedNow[d.entry_id]) ordered[d.entry_id] = savedNow[d.entry_id];
+        }
+        this._savedOverrides = JSON.stringify(ordered);
         this.dispatchEvent(new CustomEvent("devices-changed", { bubbles: true, composed: true }));
       }
       if (problems.length) {

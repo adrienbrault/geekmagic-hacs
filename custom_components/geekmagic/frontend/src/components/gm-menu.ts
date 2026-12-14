@@ -65,6 +65,7 @@ export class GmMenu extends LitElement {
 
   disconnectedCallback(): void {
     this._listen(false);
+    this._open = false;
     super.disconnectedCallback();
   }
 
