@@ -104,7 +104,7 @@ class TestThemeDefaults:
         assert get_theme("does-not-exist") is DEFAULT_THEME
 
     def test_all_themes_registered(self) -> None:
-        assert len(THEMES) == 17
+        assert len(THEMES) == 18
 
     def test_registry_matches_const_options(self) -> None:
         """The frontend dropdown sources options from const.THEME_OPTIONS.
@@ -246,13 +246,32 @@ class TestLevelAccent:
         assert theme.level_accent_colors == expected
 
     def test_monochrome_keeps_its_rotation(self) -> None:
-        """Night's ember primary is near its error red, yet stays: on one
-        ramp a fill's hue carries no meaning."""
+        """Night and Bedside keep their monochrome ramps without error-hue substitution."""
+        for name in ("night", "bedside"):
+            theme = get_theme(name)
+            assert theme.monochrome
+            assert theme.level_accent_colors == theme.accent_colors
+            for slot in range(9):
+                assert theme.get_level_accent(slot) == theme.get_accent_color(slot)
+
+    def test_bedside_is_dim_pure_red_on_black(self) -> None:
+        """Bedside stays strictly red-only and dimmer than Night for dark rooms (#312)."""
+        bedside = get_theme("bedside")
         night = get_theme("night")
-        assert night.monochrome
-        assert night.level_accent_colors == night.accent_colors
-        for slot in range(9):
-            assert night.get_level_accent(slot) == night.get_accent_color(slot)
+        assert bedside.background == (0, 0, 0)
+        assert bedside.surface == (0, 0, 0)
+        assert bedside.monochrome
+        # Dimmer than Night's primary text and free of bright green/blue glow
+        assert bedside.text_primary[0] < night.text_primary[0]
+        for color in (
+            bedside.primary,
+            bedside.text_primary,
+            bedside.text_secondary,
+            bedside.text_tertiary,
+            *bedside.accent_colors,
+        ):
+            r, g, b = color
+            assert r > g * 5 and r > b * 5, f"Expected pure red tone, got {color}"
 
     def test_all_accents_alike_falls_back_to_primary(self) -> None:
         theme = Theme(
