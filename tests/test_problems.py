@@ -7,7 +7,6 @@ from typing import Any, cast
 import pytest
 
 from custom_components.geekmagic.engine import get_engine
-from custom_components.geekmagic.preview import MockHass
 from custom_components.geekmagic.problems import (
     Problem,
     merge,
@@ -18,6 +17,7 @@ from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.view import build_layout, render_still
 from custom_components.geekmagic.widgets.clock import ClockWidget
 from custom_components.geekmagic.widgets.state import WidgetState
+from tests.helpers import MockHass
 
 requires_engine = pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
 

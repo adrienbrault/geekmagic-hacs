@@ -176,43 +176,6 @@ async def test_assign_views_refuses_unknown_and_foreign_entries(
     assert "assigned_views" not in foreign.options
 
 
-async def test_brightness_needs_a_loaded_display(
-    hass: HomeAssistant, aioclient_mock, hass_ws_client
-):
-    entry = await _add_unreachable(hass, aioclient_mock)
-    panel = _Panel(await hass_ws_client(hass))
-
-    error = await panel.error(
-        type="geekmagic/devices/settings",
-        entry_id=entry.entry_id,
-        brightness=40,
-        cycle_interval=60,
-    )
-
-    assert error["code"] == "not_loaded"
-    assert "Kitchen" in error["message"]
-    # Refused as a whole: nothing saved.
-    assert "brightness" not in entry.options
-    assert "screen_cycle_interval" not in entry.options
-
-
-async def test_intervals_save_for_an_unreachable_display(
-    hass: HomeAssistant, aioclient_mock, hass_ws_client
-):
-    entry = await _add_unreachable(hass, aioclient_mock)
-    panel = _Panel(await hass_ws_client(hass))
-
-    await panel.call(
-        type="geekmagic/devices/settings",
-        entry_id=entry.entry_id,
-        refresh_interval=30,
-        cycle_interval=60,
-    )
-
-    assert entry.options["refresh_interval"] == 30
-    assert entry.options["screen_cycle_interval"] == 60
-
-
 async def test_show_view_on_an_unreachable_display_says_why(
     hass: HomeAssistant, aioclient_mock, hass_ws_client
 ):

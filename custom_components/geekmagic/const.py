@@ -91,9 +91,7 @@ CONF_FIRMWARE_VERSION = "firmware_version"
 
 # Multi-screen config keys
 CONF_SCREENS = "screens"
-CONF_SCREEN_NAME = "screen_name"
 CONF_SCREEN_CYCLE_INTERVAL = "screen_cycle_interval"
-CONF_CURRENT_SCREEN = "current_screen"
 CONF_SCREEN_THEME = "theme"
 DEFAULT_SCREEN_CYCLE_INTERVAL = 0  # 0 = manual only, >0 = seconds between screens
 # Assigned views View Cycling steps over (ids, in assigned order). They stay
@@ -234,23 +232,6 @@ LAYOUT_NAMES = {
     LAYOUT_CUSTOM: "Custom",
 }
 
-# Widget type display names for UI
-WIDGET_TYPE_NAMES = {
-    WIDGET_CAMERA: "Camera",
-    WIDGET_CLOCK: "Clock",
-    WIDGET_ENTITY: "Entity",
-    WIDGET_MEDIA: "Media Player",
-    WIDGET_CHART: "Chart",
-    WIDGET_TEXT: "Text",
-    WIDGET_GAUGE: "Gauge",
-    WIDGET_PROGRESS: "Progress",
-    WIDGET_MULTI_PROGRESS: "Multi Progress",
-    WIDGET_MULTI_ENTITY: "Multi Entity",
-    WIDGET_STATUS: "Status",
-    WIDGET_STATUS_LIST: "Status List",
-    WIDGET_WEATHER: "Weather",
-}
-
 # Colors (RGB tuples) - from the Bold and Dark2 palettes
 # These are colorblind-friendly and professionally curated
 
@@ -258,23 +239,16 @@ WIDGET_TYPE_NAMES = {
 COLOR_WHITE = (255, 255, 255)
 COLOR_BLACK = (0, 0, 0)
 COLOR_GRAY = (150, 150, 150)  # Increased from 100 for WCAG AA contrast (4.7x vs 3.5x)
-COLOR_DARK_GRAY = (50, 50, 50)  # Increased from 40 for better visibility
-COLOR_PANEL = (18, 18, 18)
 
 # Primary UI colors from Bold_6 palette (vibrant, distinguishable)
 # Bold_6: Purple, Teal, Blue, Yellow, Pink, Green
-COLOR_PURPLE = (127, 60, 141)
-COLOR_TEAL = (17, 165, 121)
 COLOR_BLUE = (57, 105, 172)
 COLOR_YELLOW = (242, 183, 1)
-COLOR_PINK = (231, 63, 116)
 COLOR_GREEN = (128, 186, 90)
 
 # Accent colors from Dark2_8 palette (colorblind-friendly)
 COLOR_CYAN = (27, 158, 119)  # Teal variant
 COLOR_ORANGE = (217, 95, 2)
-COLOR_LIME = (102, 166, 30)
-COLOR_GOLD = (230, 171, 2)
 COLOR_RED = (231, 76, 60)  # Custom red for alerts/errors
 
 # Standard placeholder strings for missing data

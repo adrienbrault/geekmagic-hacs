@@ -30,13 +30,13 @@ from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 from custom_components.geekmagic.frame import FrameInputs
 from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.layouts.grid import Grid2x2
-from custom_components.geekmagic.preview import MockHass
 from custom_components.geekmagic.websocket import async_register_websocket_commands
 from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
 from custom_components.geekmagic.widgets.html import TEXT_FIT_STYLE, HtmlWidget
 from custom_components.geekmagic.widgets.state import WidgetState, build_entity_states
 from custom_components.geekmagic.widgets.text import TextWidget
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+from tests.helpers import MockHass
 
 
 def _frame_states(hass: Any, widgets: dict[int, Widget]) -> dict[int, WidgetState]:

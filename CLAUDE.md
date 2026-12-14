@@ -881,11 +881,10 @@ Use helper functions from `widgets/helpers.py` for common operations:
 ```python
 from ..widgets.helpers import (
     truncate_text,  # Truncate long text with ellipsis
-    estimate_max_chars,  # Estimate max chars that fit in pixel width
     format_number,  # Format with optional 1k/1M abbreviation
-    format_value_with_unit,  # Format "23°C" / "1.5k views"
     calculate_percent,  # Clamp value to 0..100 over a min/max range
-    parse_color,  # Coerce JSON list/tuple to RGB
+    parse_precision,  # Coerce a stored "decimal places" option to 0..5
+    stored_rgb,  # Coerce JSON list/tuple to RGB
     get_binary_sensor_icon,  # MDI icon by binary_sensor device_class
     get_domain_state_icon,  # MDI icon by domain + state
     translate_binary_state,  # Localized "Open"/"Closed" etc.

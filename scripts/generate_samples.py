@@ -2295,7 +2295,7 @@ def generate_batteries(renderer: Renderer, output_dir: Path) -> None:
 
 
 def generate_security(renderer: Renderer, output_dir: Path) -> None:
-    """Generate security dashboard using SplitLayout."""
+    """Generate security dashboard using SplitHorizontal."""
     hass = MockHass()
     create_security_states(hass)
 

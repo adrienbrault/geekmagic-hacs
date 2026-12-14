@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import math
@@ -463,6 +462,25 @@ def _get_domain_icon(domain: str) -> str | None:
     return fallback_icons.get(domain)
 
 
+def parse_precision(raw: object, *, default: int | None = None, max_digits: int = 5) -> int | None:
+    """Decimal places from a stored ``precision`` option, else ``default``.
+
+    The panel stores whatever ``parseFloat`` made of the number field, so
+    a cleared (``None``/``""``), fractional, boolean or out-of-range value
+    has to degrade to ``default`` rather than reach an f-string format
+    spec, where it either raises or prints more digits than a 240px cell
+    can show.
+    """
+    # A bool is an int in Python, so it is rejected before the conversion.
+    if not isinstance(raw, int | float | str) or isinstance(raw, bool):
+        return default
+    try:
+        places = int(raw)
+    except (ValueError, OverflowError):
+        return default
+    return max(0, min(max_digits, places))
+
+
 def stored_rgb(value: object) -> tuple[int, int, int] | None:
     """A stored colour as an RGB tuple, or None when it isn't one.
 
@@ -479,36 +497,6 @@ def stored_rgb(value: object) -> tuple[int, int, int] | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return (max(0, min(255, red)), max(0, min(255, green)), max(0, min(255, blue)))
-
-
-def parse_color(
-    value: object,
-    default: tuple[int, int, int],
-) -> tuple[int, int, int]:
-    """Parse color value from config, converting lists to tuples.
-
-    Handles colors from JSON (which come as lists) and ensures they are
-    valid RGB tuples that PIL can use.
-
-    Args:
-        value: Color value (tuple, list, or None). Can be any type -
-               invalid types will return the default.
-        default: Default color to use if value is invalid
-
-    Returns:
-        Valid RGB color tuple
-    """
-    if value is None:
-        return default
-    if isinstance(value, tuple) and len(value) == 3:
-        return value  # type: ignore[return-value]
-    if isinstance(value, list) and len(value) == 3:
-        try:
-            # Type checker doesn't know list contains int-convertible values
-            return (int(value[0]), int(value[1]), int(value[2]))  # type: ignore[arg-type]
-        except (ValueError, TypeError):
-            return default
-    return default
 
 
 def resolve_threshold_color(
@@ -555,56 +543,6 @@ def resolve_threshold_color(
         if value >= threshold_val:
             matching = rgb
     return matching
-
-
-def estimate_max_chars(
-    available_width: int,
-    char_width: int = 8,
-    padding: int = 10,
-) -> int:
-    """Estimate maximum characters that fit in available width.
-
-    Args:
-        available_width: Available width in pixels
-        char_width: Estimated average character width
-        padding: Horizontal padding to account for
-
-    Returns:
-        Maximum number of characters
-    """
-    usable_width = available_width - 2 * padding
-    return max(1, usable_width // char_width)
-
-
-def format_value_with_unit(
-    value: str | float,
-    unit: str,
-    separator: str = "",
-    abbreviate: bool = False,
-    threshold: float = 1000,
-) -> str:
-    """Format value with optional unit.
-
-    Args:
-        value: Value string or number
-        unit: Unit string (can be empty)
-        separator: Separator between value and unit
-        abbreviate: Whether to abbreviate large numbers (1k, 1M, etc.)
-        threshold: Minimum value to start abbreviating (default: 1000)
-
-    Returns:
-        Formatted string like "23.5°C" or "1.5k views"
-    """
-    # Abbreviate if requested
-    if abbreviate and isinstance(value, (int, float)):
-        value = format_number(value, threshold=threshold)
-    elif abbreviate and isinstance(value, str):
-        with contextlib.suppress(ValueError, TypeError):
-            value = format_number(float(value), threshold=threshold)
-
-    if unit:
-        return f"{value}{separator}{unit}"
-    return str(value)
 
 
 # Timestamp formatting (issue #167) --------------------------------------

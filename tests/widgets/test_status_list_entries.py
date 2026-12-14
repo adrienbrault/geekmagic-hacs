@@ -18,17 +18,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from custom_components.geekmagic.const import LAYOUT_GRID_2X2
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 from custom_components.geekmagic.frame import FrameInputs
 from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.icons import get_mdi_char
 from custom_components.geekmagic.layouts.grid import Grid2x2
-from custom_components.geekmagic.preview import (
-    MockHass,
-    _build_widget_state_for_preview,
-    render_preview,
-)
 from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
 from custom_components.geekmagic.widgets.state import (
@@ -42,6 +36,7 @@ from custom_components.geekmagic.widgets.status import (
     normalize_status_entries,
 )
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+from tests.helpers import MockHass
 
 
 def _frame_states(hass: Any, widgets: dict[int, Widget]) -> dict[int, WidgetState]:
@@ -237,12 +232,3 @@ class TestRenderPaths:
     def test_websocket_preview_states(self):
         states = _frame_states(_mock_hass(), {0: _widget(PANEL_ENTITIES)})
         assert set(states[0].entities) == {"binary_sensor.garage_door", "binary_sensor.back_door"}
-
-    def test_config_flow_preview(self, caplog):
-        config = {"type": "status_list", "slot": 0, "options": {"entities": PANEL_ENTITIES}}
-        state = _build_widget_state_for_preview(config, _mock_hass())
-        assert set(state.entities) == {"binary_sensor.garage_door", "binary_sensor.back_door"}
-
-        png = render_preview(LAYOUT_GRID_2X2, [config])
-        assert png.startswith(b"\x89PNG")
-        _no_render_errors(caplog)

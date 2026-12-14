@@ -6,8 +6,6 @@ Supports legacy icon names, HA MDI format (mdi:xxx), and bare MDI names.
 
 from __future__ import annotations
 
-"""Material Design Icons codepoint mapping."""
-
 # Auto-generated from @mdi/font v7.4.47
 # Total icons: 7447
 

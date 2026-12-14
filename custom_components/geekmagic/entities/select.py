@@ -19,9 +19,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Prefix used to identify custom views in the combined select
-CUSTOM_VIEW_PREFIX = ""  # No prefix - views shown by name directly
-
 
 async def async_setup_entry(
     hass: HomeAssistant,

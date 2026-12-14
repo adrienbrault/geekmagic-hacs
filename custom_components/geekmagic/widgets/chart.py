@@ -18,6 +18,7 @@ from ..htmldoc import css_rgb, svg_sparkline
 from ._cardfit import fit_caption_sized
 from ._textfit import TextMetrics, metrics_for
 from .base import Widget, WidgetConfig
+from .helpers import parse_precision
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -288,12 +289,6 @@ class ChartWidget(Widget):
                 "default": True,
             },
             {"key": "fill", "type": "boolean", "label": "Fill Area", "default": True},
-            {
-                "key": "color_gradient",
-                "type": "boolean",
-                "label": "Value Gradient",
-                "default": False,
-            },
         ],
     }
 
@@ -322,22 +317,11 @@ class ChartWidget(Widget):
         self.show_value = config.options.get("show_value", True)
         self.show_range = config.options.get("show_range", True)
         self.fill = config.options.get("fill", True)  # Default to filled area
-        self.color_gradient = config.options.get("color_gradient", False)
         # Fixed Y-axis bounds (issue #139) — either may be set alone.
         self.y_min = _float_or_none(config.options.get("y_min"))
         self.y_max = _float_or_none(config.options.get("y_max"))
         # Optional decimal places for displayed value and min/max bounds (issue #219).
-        self.precision = config.options.get("precision")
-
-    def _decimals(self) -> int | None:
-        """Configured decimal places clamped to 0..5, or None when unset/malformed."""
-        if self.precision is None or isinstance(self.precision, bool):
-            return None
-        try:
-            places = int(self.precision)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        return max(0, min(5, places))
+        self.precision = parse_precision(config.options.get("precision"))
 
     @staticmethod
     def _format_fixed(value: float, decimals: int) -> str:
@@ -349,14 +333,12 @@ class ChartWidget(Widget):
 
     def _format_value(self, value: float) -> str:
         """Format the current-value reading."""
-        decimals = self._decimals()
-        return self._format_fixed(value, 1 if decimals is None else decimals)
+        return self._format_fixed(value, 1 if self.precision is None else self.precision)
 
     def _format_bound(self, value: float) -> str:
         """Format a min/max range bound."""
-        decimals = self._decimals()
-        if decimals is not None:
-            return self._format_fixed(value, decimals)
+        if self.precision is not None:
+            return self._format_fixed(value, self.precision)
         return _range_text(value)
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:

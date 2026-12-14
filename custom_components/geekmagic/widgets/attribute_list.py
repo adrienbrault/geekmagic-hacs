@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -149,7 +149,11 @@ class AttributeListWidget(Widget):
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Render key-value rows: caps label left, emphasized value right."""
-        tm = metrics_for(ctx.theme)
+        # Row labels and values are plain divs with an inline tracking,
+        # not the kit's .t-label: measuring a theme that uppercases the
+        # kit (retro) as caps here would cost a character or two per row.
+        # The title rides .t-label and keeps fit_caption_sized's own.
+        tm = replace(metrics_for(ctx.theme), uppercase=False)
         items = self._resolve_items(state)
 
         title = self.title

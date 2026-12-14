@@ -22,7 +22,6 @@ from .const import (
     DOMAIN,
     LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
-    THEME_CLASSIC,
     THEME_WATCHOS,
 )
 
@@ -242,33 +241,3 @@ class GeekMagicStore:
             widgets=deepcopy(source.get("widgets", [])),
             custom_slots=[list(r) for r in slots] if isinstance(slots, list) else None,
         )
-
-    async def async_migrate_from_screens(
-        self,
-        screens: list[dict[str, Any]],
-        device_name: str = "",
-    ) -> list[str]:
-        """Migrate old per-device screens to global views.
-
-        Args:
-            screens: List of screen configurations from old format
-            device_name: Device name to prefix view names
-
-        Returns:
-            List of created view IDs
-        """
-        view_ids = []
-        prefix = f"{device_name} - " if device_name else ""
-
-        for i, screen in enumerate(screens):
-            name = screen.get("name", f"Screen {i + 1}")
-            view_id = await self.async_create_view(
-                name=f"{prefix}{name}",
-                layout=screen.get("layout", LAYOUT_GRID_2X2),
-                theme=screen.get("theme", THEME_CLASSIC),
-                widgets=screen.get("widgets", []),
-            )
-            view_ids.append(view_id)
-
-        _LOGGER.info("Migrated %d screens to global views", len(view_ids))
-        return view_ids

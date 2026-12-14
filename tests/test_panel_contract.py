@@ -25,7 +25,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from custom_components.geekmagic.frame import FrameInputs
 from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.layouts.grid import Grid2x2
-from custom_components.geekmagic.preview import MockHass
 from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.view import build_layout
 from custom_components.geekmagic.widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget
@@ -38,6 +37,7 @@ from custom_components.geekmagic.widgets.base import (
 from custom_components.geekmagic.widgets.clock import ClockWidget
 from custom_components.geekmagic.widgets.state import WidgetState, build_entity_states
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+from tests.helpers import MockHass
 
 SHAPES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "panel_option_shapes.json").read_text()

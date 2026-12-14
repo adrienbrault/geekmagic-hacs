@@ -14,7 +14,6 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -89,7 +88,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     # Devices
     websocket_api.async_register_command(hass, ws_devices_list)
     websocket_api.async_register_command(hass, ws_devices_assign_views)
-    websocket_api.async_register_command(hass, ws_devices_settings)
     websocket_api.async_register_command(hass, ws_devices_show_view)
     websocket_api.async_register_command(hass, ws_devices_set_view_cycling)
     websocket_api.async_register_command(hass, ws_devices_set_view_overrides)
@@ -99,9 +97,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
 
     # Config
     websocket_api.async_register_command(hass, ws_get_config)
-
-    # Entities
-    websocket_api.async_register_command(hass, ws_entities_list)
 
     _LOGGER.debug("Registered GeekMagic WebSocket commands")
 
@@ -634,53 +629,6 @@ def ws_devices_set_view_overrides(
     connection.send_result(msg["id"], {"view_overrides": overrides})
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "geekmagic/devices/settings",
-        vol.Required("entry_id"): str,
-        vol.Optional("brightness"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
-        vol.Optional("refresh_interval"): vol.All(vol.Coerce(int), vol.Range(min=1, max=300)),
-        vol.Optional("cycle_interval"): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
-    }
-)
-@websocket_api.async_response
-async def ws_devices_settings(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Update device settings.
-
-    The intervals are entry options and apply to a display that isn't
-    loaded once it is. Brightness is sent to the device, so it needs a
-    loaded display: for one that isn't, the whole request is refused
-    (``not_loaded``) before anything is saved.
-    """
-    entry = _entry(hass, msg["entry_id"])
-    if entry is None:
-        connection.send_error(msg["id"], "not_found", "Device not found")
-        return
-
-    new_options = dict(entry.options)
-
-    if "brightness" in msg:
-        coordinator = _live_coordinator_or_error(hass, connection, msg)
-        if not coordinator:
-            return
-        await coordinator.async_set_brightness(msg["brightness"])
-
-    if "refresh_interval" in msg:
-        new_options[CONF_REFRESH_INTERVAL] = msg["refresh_interval"]
-
-    if "cycle_interval" in msg:
-        new_options[CONF_SCREEN_CYCLE_INTERVAL] = msg["cycle_interval"]
-
-    hass.config_entries.async_update_entry(entry, options=new_options)
-
-    connection.send_result(msg["id"], {"success": True})
-
-
 # =============================================================================
 # Preview Command
 # =============================================================================
@@ -803,132 +751,6 @@ def _known_problems(
     except Exception:
         _LOGGER.debug("Checking the preview's widgets failed", exc_info=True)
         return {}
-
-
-# =============================================================================
-# Entity List Command
-# =============================================================================
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "geekmagic/entities/list",
-        vol.Optional("domain"): vol.Any(str, [str]),
-        vol.Optional("device_class"): vol.Any(str, [str]),
-        vol.Optional("search"): str,
-        vol.Optional("widget_type"): str,
-        vol.Optional("limit", default=100): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
-    }
-)
-@callback
-def ws_entities_list(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Get filtered entity list for widget configuration."""
-    # Determine domain filter
-    domains: list[str] | None = None
-    if "widget_type" in msg:
-        schema = WIDGET_TYPE_SCHEMAS.get(msg["widget_type"], {})
-        domains = schema.get("entity_domains")
-    elif "domain" in msg:
-        domain_val = msg["domain"]
-        domains = [domain_val] if isinstance(domain_val, str) else domain_val
-
-    device_classes: list[str] | None = None
-    if "device_class" in msg:
-        dc_val = msg["device_class"]
-        device_classes = [dc_val] if isinstance(dc_val, str) else dc_val
-
-    search = msg.get("search", "").lower()
-    limit = msg.get("limit", 100)
-
-    # Get registries. Use the public helpers rather than reaching into
-    # ``hass.data`` by string key: the keys are ``HassKey`` objects that only
-    # happen to subclass ``str``, and a raw lookup returns ``None`` (dropping
-    # the device and area names) whenever the registry singleton has not been
-    # created yet.
-    entity_reg = er.async_get(hass)
-    area_registry = ar.async_get(hass)
-    device_registry = dr.async_get(hass)
-
-    results: list[dict[str, Any]] = []
-    for state in hass.states.async_all():
-        entity_id = state.entity_id
-        domain = entity_id.split(".")[0]
-
-        # Domain filter
-        if domains and domain not in domains:
-            continue
-
-        # Device class filter
-        if device_classes:
-            dc = state.attributes.get("device_class")
-            if dc not in device_classes:
-                continue
-
-        # Search filter
-        if search:
-            friendly_name = state.attributes.get("friendly_name", "").lower()
-            if search not in entity_id.lower() and search not in friendly_name:
-                continue
-
-        # Get additional info
-        area_name = None
-        device_name = None
-
-        entity_entry = entity_reg.async_get(entity_id)
-        if entity_entry:
-            if entity_entry.area_id:
-                area_entry = area_registry.async_get_area(entity_entry.area_id)
-                if area_entry:
-                    area_name = area_entry.name
-
-            if entity_entry.device_id:
-                device_entry = device_registry.async_get(entity_entry.device_id)
-                if device_entry:
-                    device_name = device_entry.name
-                    if not area_name and device_entry.area_id:
-                        area_entry = area_registry.async_get_area(device_entry.area_id)
-                        if area_entry:
-                            area_name = area_entry.name
-
-        results.append(
-            {
-                "entity_id": entity_id,
-                "name": state.attributes.get("friendly_name", entity_id),
-                "state": state.state,
-                "unit": state.attributes.get("unit_of_measurement"),
-                "device_class": state.attributes.get("device_class"),
-                "area": area_name,
-                "device": device_name,
-                "domain": domain,
-                "icon": state.attributes.get("icon"),
-            }
-        )
-
-    # Sort every match, then take the page. Stopping the walk at ``limit``
-    # picked the page by entity_id (``hass.states.async_all()`` order) and
-    # sorted it afterwards, so the entities a picker shows were the ones
-    # whose entity_id sorts first rather than whose name does — and the
-    # ones past the limit were unreachable without a search.
-    results.sort(key=lambda x: x["name"].lower())
-    total = len(results)
-
-    connection.send_result(
-        msg["id"],
-        {
-            "entities": results[:limit],
-            # How many entities matched, not how many fit on this page:
-            # a picker reading ``total`` to say "100 of 400" was reading
-            # the page size back as the total (and exactly ``limit``
-            # matches claimed ``has_more``).
-            "total": total,
-            "has_more": total > limit,
-        },
-    )
 
 
 # =============================================================================

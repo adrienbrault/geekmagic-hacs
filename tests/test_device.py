@@ -107,7 +107,7 @@ class TestGeekMagicDevice:
     def test_init_with_session(self, mock_session):
         """Test device initialization with provided session."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
-        assert device._session == mock_session
+        assert device.transport.session == mock_session
         assert device._owns_session is False
 
     def test_init_with_source_address(self):
@@ -686,7 +686,7 @@ class TestGeekMagicDevice:
             mock_cls.return_value = mock_session
 
             device = GeekMagicDevice("192.168.1.100")
-            device._session = mock_session
+            device.transport.session = mock_session
             await device.close()
 
             mock_session.close.assert_called_once()

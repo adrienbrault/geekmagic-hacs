@@ -57,7 +57,7 @@ WIDGETS_DIR = Path(__file__).parent.parent / "custom_components" / "geekmagic" /
 
 # Files exempt from the widget-source color scans:
 # - theme.py IS the design-token source (SYSTEM_* palette lives there)
-# - helpers.py hosts shared plumbing (e.g. parse_color), not widget visuals
+# - helpers.py hosts shared plumbing (e.g. stored_rgb), not widget visuals
 _SCAN_EXEMPT = {"theme.py", "helpers.py", "__init__.py"}
 
 
@@ -144,12 +144,10 @@ class TestThemePalette:
 
     def test_watchos_has_no_card_chrome(self) -> None:
         """watchOS deference: widgets float on the background, no cards."""
-        assert THEME_WATCHOS.surface_chrome is False
         assert THEME_WATCHOS.chrome_css == ""
 
     def test_classic_keeps_card_chrome(self) -> None:
         """Classic keeps card chrome for users who prefer separation."""
-        assert THEME_CLASSIC.surface_chrome is True
         assert THEME_CLASSIC.chrome_css.strip() != ""
 
     def test_watchos_uses_rounded_font(self) -> None:

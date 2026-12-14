@@ -22,7 +22,6 @@ COMMANDS = [
     {"type": "geekmagic/views/duplicate", "view_id": "v"},
     {"type": "geekmagic/devices/list"},
     {"type": "geekmagic/devices/assign_views", "entry_id": "e", "view_ids": []},
-    {"type": "geekmagic/devices/settings", "entry_id": "e", "brightness": 50},
     {"type": "geekmagic/devices/show_view", "entry_id": "e", "view_id": "v"},
     {
         "type": "geekmagic/devices/set_view_cycling",
@@ -43,7 +42,6 @@ COMMANDS = [
             "widgets": [{"type": "text", "slot": 0, "label": "{{ 1 + 1 }}"}],
         },
     },
-    {"type": "geekmagic/entities/list"},
 ]
 
 

@@ -38,10 +38,8 @@ from custom_components.geekmagic.widgets.gauge import GaugeWidget
 from custom_components.geekmagic.widgets.helpers import (
     calculate_percent,
     format_number,
-    format_value_with_unit,
     get_binary_sensor_icon,
     get_domain_state_icon,
-    parse_color,
     translate_binary_state,
     truncate_text,
 )
@@ -211,37 +209,6 @@ class TestDomainStateIcons:
         assert get_domain_state_icon("switch", "On") == "mdi:toggle-switch-variant"
 
 
-class TestParseColor:
-    """Tests for parse_color helper function."""
-
-    def test_parse_tuple(self):
-        assert parse_color((255, 128, 0), (0, 0, 0)) == (255, 128, 0)
-
-    def test_parse_list(self):
-        result = parse_color([255, 128, 0], (0, 0, 0))
-        assert result == (255, 128, 0)
-        assert isinstance(result, tuple)
-
-    def test_parse_list_with_strings(self):
-        assert parse_color(["255", "128", "0"], (0, 0, 0)) == (255, 128, 0)
-
-    def test_parse_none_returns_default(self):
-        default = (100, 100, 100)
-        assert parse_color(None, default) == default
-
-    def test_parse_invalid_list_returns_default(self):
-        default = (100, 100, 100)
-        assert parse_color([255, 128], default) == default
-        assert parse_color([255, 128, 0, 255], default) == default
-        assert parse_color(["invalid", "values", "here"], default) == default
-
-    def test_parse_invalid_type_returns_default(self):
-        default = (100, 100, 100)
-        assert parse_color("red", default) == default
-        assert parse_color(12345, default) == default
-        assert parse_color({"r": 255, "g": 128, "b": 0}, default) == default
-
-
 class TestTruncateText:
     """Tests for truncate_text helper."""
 
@@ -288,7 +255,7 @@ class TestCalculatePercent:
 
 
 class TestFormatHelpers:
-    """Tests for format_number / format_value_with_unit helpers."""
+    """Tests for the format_number helper."""
 
     def test_format_number_small(self):
         assert format_number(500) == "500"
@@ -321,13 +288,6 @@ class TestFormatHelpers:
 
     def test_format_number_non_numeric_string(self):
         assert format_number("abc") == "abc"
-
-    def test_format_value_with_unit(self):
-        assert format_value_with_unit("23.5", "°C") == "23.5°C"
-        assert format_value_with_unit("42", "") == "42"
-
-    def test_format_value_with_unit_abbreviated(self):
-        assert format_value_with_unit(1500, " views", abbreviate=True) == "1.5k views"
 
 
 # ============================================================================

@@ -160,7 +160,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._current_screen: int = 0
         self._last_screen_change: float = time.time()
         self._last_image: bytes | None = None  # PNG bytes for camera preview
-        self._last_update_success: bool = False
         self._last_update_time: float | None = None
         self.config_entry = config_entry
         # Camera snapshots, album art, pictures, history, forecasts and
@@ -242,9 +241,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Initialize screens
         self._setup_screens()
         self._apply_update_interval()
-
-        # Create welcome layout for when no screens are configured
-        self._welcome_layout: Layout | None = None
 
     def _migrate_options(self, options: dict[str, Any]) -> dict[str, Any]:
         """Migrate old single-screen options to new multi-screen format.
@@ -438,7 +434,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # text_primary values under text_secondary captions, in the
         # watchOS three-band style.
         for slot, label, text in (
-            (1, "HA", self._get_ha_version()),
+            (1, "HA", ha_version),
             (2, "Entities", str(entity_count)),
             (3, "Setup", "Ready"),
         ):
@@ -455,10 +451,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             )
 
         return layout
-
-    def _get_ha_version(self) -> str:
-        """Get Home Assistant version string."""
-        return ha_version
 
     def _get_entity_count(self) -> int:
         """Get total number of entities in Home Assistant (event loop only)."""
@@ -1210,7 +1202,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         except UpdateFailed:
             # Re-raise UpdateFailed without additional logging (already logged)
-            self._last_update_success = False
+            self.last_update_success = False
             self._invalidate_push()
             raise
         except Exception as err:
@@ -1219,7 +1211,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 # after it came back but before it was ready: probe again.
                 self._device_offline = True
                 return self._rebooting_status(err)
-            self._last_update_success = False
+            self.last_update_success = False
             self._invalidate_push()
             self._consecutive_failures += 1
             self._device_offline = True
@@ -1297,7 +1289,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._preview_just_updated = True
 
         # Track success status
-        self._last_update_success = True
+        self.last_update_success = True
         self._last_update_time = time.time()
         if uploaded:
             # Only a push proves the dashboard is back on screen.
@@ -1600,16 +1592,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
     def device_version(self) -> str | None:
         """Get device firmware version."""
         return self.device.firmware_version
-
-    @property
-    def last_update_success(self) -> bool:
-        """Check if last update was successful."""
-        return self._last_update_success
-
-    @last_update_success.setter
-    def last_update_success(self, value: bool) -> None:
-        """Set last update success status."""
-        self._last_update_success = value
 
     @property
     def last_update_time(self) -> float | None:

@@ -349,13 +349,3 @@ async def async_options_update_listener(hass: HomeAssistant, entry: ConfigEntry)
     coordinator.async_notify_options_changed()
     # Trigger immediate refresh so device displays updated config
     await coordinator.async_request_refresh()
-
-
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Handle removal of an entry.
-
-    Args:
-        hass: Home Assistant instance
-        entry: Config entry being removed
-    """
-    # Clean up any resources if needed
