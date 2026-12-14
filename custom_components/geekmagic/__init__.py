@@ -32,6 +32,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 # Platforms for device control entities and image output
 PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
     Platform.IMAGE,
     Platform.NUMBER,
     Platform.SELECT,
@@ -327,7 +328,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Remove coordinator
     if unload_ok and entry.entry_id in hass.data.get(DOMAIN, {}):
-        hass.data[DOMAIN][entry.entry_id].cancel_hold()
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator.cancel_hold()
+        coordinator.async_cleanup_listeners()
         del hass.data[DOMAIN][entry.entry_id]
         _LOGGER.debug("GeekMagic integration unloaded for %s", host)
 

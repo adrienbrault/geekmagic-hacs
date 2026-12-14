@@ -26,7 +26,7 @@ from homeassistant.util.hass_dict import HassKey
 from PIL import Image as PILImage
 
 from ..animation import frame_timing
-from ..const import DOMAIN
+from ..const import DISPLAY_HEIGHT, DISPLAY_WIDTH, DOMAIN
 from ..engine_probe import async_engine_ready
 from ..frame import FrameInputs
 from ..problems import Problem, render_checked
@@ -79,6 +79,9 @@ async def async_render(
     view: dict[str, Any],
     draft: Draft | None = None,
     sheet_frames: int = SHEET_FRAMES,
+    *,
+    width: int = DISPLAY_WIDTH,
+    height: int = DISPLAY_HEIGHT,
 ) -> Rendered:
     """``view`` as a device showing it is sent: the still as a PNG, and its GIF.
 
@@ -92,7 +95,7 @@ async def async_render(
     a sheet of its frames.
     """
     await async_engine_ready(hass)
-    layout = build_layout(view)
+    layout = build_layout(view, width=width, height=height)
     widgets = layout_widgets(layout)
     inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
     # Templates render last, in the event loop, with no await before
@@ -108,7 +111,7 @@ async def async_render(
     now = dt_util.now()
 
     def _render() -> Rendered:
-        renderer = Renderer()
+        renderer = Renderer(width=width, height=height)
         if get_state is None:
             states = inputs.widget_states(layout)
         else:

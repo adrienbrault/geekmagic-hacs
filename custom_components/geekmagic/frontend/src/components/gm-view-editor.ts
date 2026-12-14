@@ -159,13 +159,19 @@ export class GmViewEditor extends LitElement {
 
   private _scopeKey(draft: ViewDraft): string {
     const scope = this._renderScope();
-    return `${renderKey(draft)}|${scope.entryId ?? ""}|${JSON.stringify(scope.overrides ?? {})}`;
+    return `${this._previewWidth}x${this._previewHeight}:${renderKey(draft)}|${scope.entryId ?? ""}|${JSON.stringify(scope.overrides ?? {})}`;
   }
 
   // The editor's still is the one render that asks what is wrong with each
   // cell: thumbnails, theme tiles and animations skip the checks.
   private _queue = new PreviewQueue<ViewDraft, PreviewResponse>(
-    (draft) => this.api.render(draft, { problems: true, ...this._renderScope() }),
+    (draft) =>
+      this.api.render(draft, {
+        problems: true,
+        width: this._previewWidth,
+        height: this._previewHeight,
+        ...this._renderScope(),
+      }),
     (s) => {
       const fresh = s.result !== this._preview.result;
       if (fresh) this._stillUrl = s.result ? imageUrl(s.result) : null;
@@ -175,7 +181,13 @@ export class GmViewEditor extends LitElement {
   );
   private _animations = new AnimationCache<PreviewResponse>();
   private _autoplay = new Autoplay<ViewDraft, PreviewResponse>({
-    fetch: (draft) => this.api.render(draft, { animate: true, ...this._renderScope() }),
+    fetch: (draft) =>
+      this.api.render(draft, {
+        animate: true,
+        width: this._previewWidth,
+        height: this._previewHeight,
+        ...this._renderScope(),
+      }),
     onChange: (s) => {
       if (s.result !== this._animation.result) {
         this._animationUrl = s.result?.animated ? imageUrl(s.result) : null;
@@ -290,6 +302,31 @@ export class GmViewEditor extends LitElement {
     else this._leave();
   }
 
+  private _defaultPreviewSize(viewId: string): [number, number] {
+    const assigned = this.devices.find((d) => d.assigned_views.includes(viewId));
+    const fallback = assigned ?? this.devices[0];
+    return [fallback?.width ?? 240, fallback?.height ?? 240];
+  }
+
+  private _previewSizes(): Array<[number, number]> {
+    const seen = new Map<string, [number, number]>();
+    seen.set("240x240", [240, 240]);
+    for (const d of this.devices) {
+      const w = d.width ?? 240;
+      const h = d.height ?? 240;
+      seen.set(`${w}x${h}`, [w, h]);
+    }
+    return [...seen.values()];
+  }
+
+  private _setPreviewSize(width: number, height: number): void {
+    if (width === this._previewWidth && height === this._previewHeight) return;
+    this._previewWidth = width;
+    this._previewHeight = height;
+    this._autoplay.edit(this._draft);
+    this._queue.now(this._draft);
+  }
+
   protected willUpdate(changed: PropertyValues): void {
     if (changed.has("view") && this.view && this.view.id !== this._draft?.id) {
       this._draft = cloneView(this.view);
@@ -306,6 +343,9 @@ export class GmViewEditor extends LitElement {
         )
           ? this.initialDeviceId
           : null;
+      const [w, h] = this._defaultPreviewSize(this._draft.id);
+      this._previewWidth = w;
+      this._previewHeight = h;
       this._autoplay.edit(this._draft);
       this._queue.now(this._draft);
     }
@@ -654,7 +694,9 @@ export class GmViewEditor extends LitElement {
     }
     const fromPreview = this._preview.result?.slots;
     if (fromPreview && fromPreview.length === count) {
-      return fromPreview.map(([x1, y1, x2, y2]) => [x1 / 240, y1 / 240, (x2 - x1) / 240, (y2 - y1) / 240]);
+      const pw = this._preview.result?.width || this._previewWidth || 240;
+      const ph = this._preview.result?.height || this._previewHeight || 240;
+      return fromPreview.map(([x1, y1, x2, y2]) => [x1 / pw, y1 / ph, (x2 - x1) / pw, (y2 - y1) / ph]);
     }
     if (this._draft.layout === "custom" && this._draft.custom_slots?.length) {
       return this._insetCustomRects(this._draft.custom_slots.slice(0, count));
@@ -840,6 +882,8 @@ export class GmViewEditor extends LitElement {
         <gm-screen
           .src=${image}
           .size=${size}
+          .width=${this._previewWidth}
+          .height=${this._previewHeight}
           img-class="preview-image"
           alt="Preview of ${this._draft.name}"
           ?busy=${this._preview.loading || this._animation.loading}
@@ -1210,6 +1254,19 @@ export class GmViewEditor extends LitElement {
         </gm-screen>
         ${this._renderAnimationAlerts()}
         ${this._renderCellLayoutControls()}
+        ${this._previewSizes().length > 1
+          ? html`<div class="size-toggle" role="group" aria-label="Preview size">
+              ${this._previewSizes().map(
+                ([w, h]) => html`<button
+                  type="button"
+                  class="reset size-pill ${w === this._previewWidth && h === this._previewHeight ? "active" : ""}"
+                  @click=${() => this._setPreviewSize(w, h)}
+                >
+                  ${w}×${h}
+                </button>`
+              )}
+            </div>`
+          : nothing}
         <div class="stage-caption">
           ${empty
             ? html`<p><strong>Pick a cell to add a widget.</strong></p>
@@ -1388,7 +1445,7 @@ export class GmViewEditor extends LitElement {
     if (other.length) groups.push({ category: "custom", items: other });
     // Preview each widget as it renders in a cell the size of this slot.
     const [, , w, h] = this._rects()[this._slot] ?? [0, 0, 1, 1];
-    const [slotW, slotH] = [w * 240, h * 240];
+    const [slotW, slotH] = [w * this._previewWidth, h * this._previewHeight];
     const cell = previewCell(previewSize(slotW, slotH));
     return html`
       <div class="picker-head">
@@ -2354,6 +2411,27 @@ export class GmViewEditor extends LitElement {
         border-radius: 6px;
         border: 2px dashed var(--primary-color);
         background: rgba(56, 189, 248, 0.16);
+      }
+      .size-toggle {
+        display: inline-flex;
+        gap: 4px;
+        margin-top: 8px;
+        padding: 3px;
+        border-radius: 999px;
+        background: var(--secondary-background-color);
+        border: 1px solid var(--divider-color);
+      }
+      .size-pill {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        color: var(--secondary-text-color);
+        cursor: pointer;
+      }
+      .size-pill.active {
+        background: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+        font-weight: 500;
       }
     `,
   ];

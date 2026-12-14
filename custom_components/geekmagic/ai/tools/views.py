@@ -12,6 +12,8 @@ from ...const import (
     CONF_CUSTOM_SLOTS,
     CONF_SKIPPED_VIEWS,
     CONF_VIEW_OVERRIDES,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
     DOMAIN,
     LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
@@ -93,6 +95,8 @@ class GetViewsTool(ReadOnlyTool):
                     "display_id": entry.entry_id,
                     "name": display_name(hass, entry),
                     "online": bool(coordinator and coordinator.last_update_success),
+                    "width": coordinator.renderer.width if coordinator else DISPLAY_WIDTH,
+                    "height": coordinator.renderer.height if coordinator else DISPLAY_HEIGHT,
                     "assigned_views": options.get("assigned_views", []),
                     # Assigned, but View Cycling steps over them (shown only on request)
                     "skipped_views": options.get(CONF_SKIPPED_VIEWS, []),

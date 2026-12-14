@@ -11,7 +11,8 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import DOMAIN
+from ..const import DOMAIN, MODEL_MAX
+from ..profiles import MAX_DEFAULT_BUZZER_PRESETS, MAX_STARTUP_SCREENS
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -31,10 +32,17 @@ async def async_setup_entry(
     """Set up GeekMagic select entities."""
     coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = [
+    entities: list[SelectEntity] = [
         GeekMagicDisplaySelect(coordinator),
         GeekMagicRotationSelect(coordinator),
     ]
+    if coordinator.device.model == MODEL_MAX:
+        entities.extend(
+            [
+                GeekMagicStartupScreenSelect(coordinator),
+                GeekMagicBuzzerProfileSelect(coordinator),
+            ]
+        )
 
     async_add_entities(entities)
 
@@ -199,7 +207,10 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        """Return rotation options."""
+        """Return rotation options (90°/270° omitted on non-square panels)."""
+        cap = self.coordinator.device.capabilities
+        if cap.width != cap.height:
+            return ["0°", "180°"]
         return list(ROTATION_OPTIONS.keys())
 
     @property
@@ -221,5 +232,81 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
                 "display_rotation": rotation,
             }
             self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+
+
+class GeekMagicStartupScreenSelect(GeekMagicEntity, SelectEntity):
+    """Select entity for SmallTV-Max boot startup screen."""
+
+    _attr_name = "Startup Screen"
+    _attr_icon = "mdi:power-settings"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: GeekMagicCoordinator) -> None:
+        """Initialize startup screen select."""
+        super().__init__(coordinator, "startup_screen")
+
+    @property
+    def options(self) -> list[str]:
+        """Return available startup screen labels."""
+        return list(MAX_STARTUP_SCREENS.keys())
+
+    @property
+    def current_option(self) -> str | None:
+        """Return currently configured startup screen."""
+        cfg = self.coordinator.max_config
+        if not cfg or not cfg.startup_screen:
+            return None
+        for label, screen in MAX_STARTUP_SCREENS.items():
+            if screen == cfg.startup_screen:
+                return label
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        """Set boot startup screen on SmallTV-Max."""
+        screen = MAX_STARTUP_SCREENS.get(option)
+        if screen is not None:
+            await self.coordinator.async_set_max_startup_screen(screen)
+            self.async_write_ha_state()
+
+
+class GeekMagicBuzzerProfileSelect(GeekMagicEntity, SelectEntity):
+    """Select entity for SmallTV-Max rotary-knob buzzer sound profile."""
+
+    _attr_name = "Buzzer Profile"
+    _attr_icon = "mdi:volume-medium"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: GeekMagicCoordinator) -> None:
+        """Initialize buzzer profile select."""
+        super().__init__(coordinator, "buzzer_profile")
+
+    def _presets(self) -> dict[str, int]:
+        cfg = self.coordinator.max_config
+        if cfg and cfg.buzzer_presets:
+            return cfg.buzzer_presets
+        return MAX_DEFAULT_BUZZER_PRESETS
+
+    @property
+    def options(self) -> list[str]:
+        """Return available buzzer profile names."""
+        return list(self._presets().keys())
+
+    @property
+    def current_option(self) -> str | None:
+        """Return currently selected buzzer profile."""
+        cfg = self.coordinator.max_config
+        if not cfg or cfg.buzzer_profile is None:
+            return None
+        for name, pid in self._presets().items():
+            if pid == cfg.buzzer_profile:
+                return name
+        return None
+
+    async def async_select_option(self, option: str) -> None:
+        """Set buzzer profile on SmallTV-Max."""
+        profile_id = self._presets().get(option)
+        if profile_id is not None:
+            await self.coordinator.async_set_max_buzzer_profile(profile_id)
+            self.async_write_ha_state()
             # Refresh display to apply rotation
             await self.coordinator.async_refresh_display()

@@ -134,6 +134,9 @@ export interface DeviceConfig {
   /** The assigned view on screen; null in a built-in mode. */
   current_view_id?: string | null;
   builtin_mode?: string | null;
+  /** Native display resolution in px (240×240 for Ultra/Pro, 480×272 for Max). */
+  width?: number;
+  height?: number;
   /** Entity ids of the device's controls, resolved from the registry. */
   entities?: DeviceEntities;
 }

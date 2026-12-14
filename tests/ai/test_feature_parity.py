@@ -141,3 +141,26 @@ async def test_custom_layout_end_to_end_via_mcp(hass: HomeAssistant, api: Agent)
             layout=LAYOUT_CUSTOM,
             custom_slots=[[0.8, 0.0, 0.5, 1.0]],
         )
+
+
+async def test_widescreen_480x272_render_via_mcp(api: Agent) -> None:
+    """MCP render_view supports SmallTV-Max 480x272 dimensions and reports widescreen slot sizes."""
+    await call(
+        api,
+        "geekmagic__create_view",
+        name="Max Wide",
+        layout=LAYOUT_CUSTOM,
+        custom_slots=[[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]],
+        widgets=[{"slot": 0, "type": "clock"}],
+    )
+    rendered = await call(
+        api,
+        "geekmagic__render_view",
+        view="Max Wide",
+        width=480,
+        height=272,
+    )
+    assert len(rendered["slots"]) == 2
+    w0, h0 = (int(v) for v in rendered["slots"][0]["size"].split("x"))
+    assert w0 > 200
+    assert h0 > 240

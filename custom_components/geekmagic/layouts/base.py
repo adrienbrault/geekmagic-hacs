@@ -103,7 +103,14 @@ class Slot:
 class Layout(ABC):
     """Base class for display layouts."""
 
-    def __init__(self, padding: int | None = None, gap: int | None = None) -> None:
+    def __init__(
+        self,
+        padding: int | None = None,
+        gap: int | None = None,
+        *,
+        width: int = DISPLAY_WIDTH,
+        height: int = DISPLAY_HEIGHT,
+    ) -> None:
         """Initialize the layout.
 
         Args:
@@ -113,17 +120,31 @@ class Layout(ABC):
                 via ``layout.theme = ...`` automatically updates spacing.
                 Passing an explicit value pins it and ignores the theme.
             gap: Gap between widgets. Same semantics as ``padding``.
+            width: Display width in pixels (defaults to 240).
+            height: Display height in pixels (defaults to 240).
         """
         self._padding_override = padding
         self._gap_override = gap
         self._theme: Theme = DEFAULT_THEME
-        self.width = DISPLAY_WIDTH
-        self.height = DISPLAY_HEIGHT
+        self.width = width
+        self.height = height
         self.slots: list[Slot] = []
         # view.render_animated's last loop of this layout, with the exact
         # input it was rendered from
         self.animation_memo: AnimationMemo | None = None
         self._calculate_slots()
+
+    def set_size(self, width: int, height: int) -> None:
+        """Resize the layout canvas and recompute slots, preserving placed widgets."""
+        if width == self.width and height == self.height:
+            return
+        self.width = width
+        self.height = height
+        existing_widgets = [slot.widget for slot in self.slots]
+        self._calculate_slots()
+        for i, widget in enumerate(existing_widgets):
+            if widget is not None and i < len(self.slots):
+                self.slots[i].widget = widget
 
     @property
     def padding(self) -> int:

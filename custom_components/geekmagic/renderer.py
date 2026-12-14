@@ -35,10 +35,14 @@ MAX_KEEP_COLORS = 16
 class Renderer:
     """Provides the composite canvas and encodes the final image."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        width: int = DISPLAY_WIDTH,
+        height: int = DISPLAY_HEIGHT,
+    ) -> None:
         """Initialize the renderer."""
-        self.width = DISPLAY_WIDTH
-        self.height = DISPLAY_HEIGHT
+        self.width = width
+        self.height = height
         self._scale = SUPERSAMPLE_SCALE
         self._scaled_width = self.width * self._scale
         self._scaled_height = self.height * self._scale
@@ -108,9 +112,10 @@ class Renderer:
         if rotation:
             final_img = final_img.rotate(-rotation, expand=False)
 
-        # Try at requested quality first
+        # Try at requested quality first (always baseline JPEG: progressive
+        # JPEGs are rejected by ESP32/ESP8266 hardware/LVGL decoders).
         buffer = BytesIO()
-        final_img.save(buffer, format="JPEG", quality=quality)
+        final_img.save(buffer, format="JPEG", quality=quality, progressive=False)
         result = buffer.getvalue()
 
         # Reduce quality if size exceeds max
@@ -118,7 +123,7 @@ class Renderer:
         while len(result) > max_size and current_quality > 20:
             current_quality -= 10
             buffer = BytesIO()
-            final_img.save(buffer, format="JPEG", quality=current_quality)
+            final_img.save(buffer, format="JPEG", quality=current_quality, progressive=False)
             result = buffer.getvalue()
 
         return result

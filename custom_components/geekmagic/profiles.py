@@ -12,6 +12,10 @@ from urllib.parse import quote
 import aiohttp
 
 from .const import (
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
+    MAX_IMAGE_SIZE,
+    MODEL_MAX,
     MODEL_PRO,
     MODEL_SD_PRO,
     MODEL_ULTRA,
@@ -24,6 +28,7 @@ from .models import (
     DeviceFileBackup,
     DeviceState,
     FirmwareCapabilities,
+    MaxDeviceConfig,
     RenderedDashboardRequest,
     SdProPhoto,
     SdProPhotoSettings,
@@ -69,6 +74,55 @@ WEATHER_CLOCK_LEGACY_BUILTIN_MODES: dict[str, int] = {
     "Classic": 0,
     "Simple": 1,
     "Dial": 3,
+}
+
+# SmallTV-Max screen names exposed by GET /api/state and POST /api/screen/switch.
+# "frame" is the dedicated HA Screen (synthetic theme ID 100).
+MAX_SCREEN_FRAME = "frame"
+MAX_CUSTOM_THEME = 100
+_MAX_BUILTIN_SCREENS: tuple[tuple[str, int, str], ...] = (
+    ("Home", 0, "home"),
+    ("Pixel Clock", 1, "pixel_clock"),
+    ("Nixie Clock", 2, "clock4"),
+    ("Weather Overview", 3, "clock0"),
+    ("Weather Detail", 4, "clock1"),
+    ("Weather Calendar", 5, "clock2"),
+    ("Weather Album", 6, "clock3"),
+    ("Weather Forecast", 7, "forecast"),
+    ("Weather Radar", 8, "weather_radar"),
+    ("Market Overview", 9, "coins0"),
+    ("Market Spotlight", 10, "coins1"),
+    ("Market Watchlist", 11, "coins2"),
+    ("Market Compact", 12, "coins3"),
+    ("Stopwatch", 13, "stopwatch"),
+    ("Countdown", 14, "countdown"),
+    ("Pomodoro", 15, "pomodoro"),
+    ("Air Radar", 16, "radar"),
+    ("AI Usage", 17, "ai_usage"),
+)
+MAX_BUILTIN_MODES: dict[str, int] = {label: tid for label, tid, _ in _MAX_BUILTIN_SCREENS}
+_MAX_THEME_TO_SCREEN: dict[int, str] = {
+    **{tid: screen for _, tid, screen in _MAX_BUILTIN_SCREENS},
+    MAX_CUSTOM_THEME: MAX_SCREEN_FRAME,
+}
+_MAX_SCREEN_TO_THEME: dict[str, int] = {
+    **{screen: tid for _, tid, screen in _MAX_BUILTIN_SCREENS},
+    MAX_SCREEN_FRAME: MAX_CUSTOM_THEME,
+}
+MAX_DEFAULT_WIDTH = 480
+MAX_DEFAULT_HEIGHT = 272
+MAX_DEFAULT_FRAME_BYTES = 262144
+MAX_DEFAULT_BUZZER_PRESETS: dict[str, int] = {
+    "Soft Click": 0,
+    "Metal Tick": 1,
+    "Long Click": 2,
+    "Bright Tick": 3,
+    "Crisp Tick": 4,
+    "Triple Tick": 5,
+}
+MAX_STARTUP_SCREENS: dict[str, str] = {
+    "HA Screen": MAX_SCREEN_FRAME,
+    **{label: screen for label, _, screen in _MAX_BUILTIN_SCREENS},
 }
 
 # Connecting and the answer each get a few seconds: a device that accepted
@@ -149,6 +203,12 @@ class FirmwareProfile:
     supports_rendered_dashboard = False
     supports_reboot = True
     requires_managed_album = False
+    default_width = DISPLAY_WIDTH
+    default_height = DISPLAY_HEIGHT
+    default_max_image_bytes = MAX_IMAGE_SIZE
+    supports_animations = True
+    writes_to_flash = True
+    respects_manual_screen_switch = False
 
     def __init__(
         self,
@@ -163,6 +223,9 @@ class FirmwareProfile:
         self._profile_id = profile_id or self.profile_id
         self.model_name = model_name
         self.firmware_version = firmware_version
+        self._width = self.default_width
+        self._height = self.default_height
+        self._max_image_bytes = self.default_max_image_bytes
         self._last_theme: int | None = None
         self._last_image: str | None = None
         self._image_select_rejected = False
@@ -182,6 +245,12 @@ class FirmwareProfile:
             brightness_range=self.brightness_range,
             user_warnings=self.user_warnings,
             requires_managed_album=self.requires_managed_album,
+            width=self._width,
+            height=self._height,
+            max_image_bytes=self._max_image_bytes,
+            supports_animations=self.supports_animations,
+            writes_to_flash=self.writes_to_flash,
+            respects_manual_screen_switch=self.respects_manual_screen_switch,
         )
 
     @property
@@ -1026,6 +1095,335 @@ class WeatherClockLegacyProfile(FirmwareProfile):
         )
 
 
+class SmallTvMaxProfile(FirmwareProfile):
+    """Adapter for GeekMagic SmallTV-Max (ESP32-S3, 480x272) HA Frame API.
+
+    Uses the dedicated in-memory JPEG frame endpoint (``POST /api/frame``),
+    state/screen endpoints (``GET /api/state``, ``POST /api/screen/switch``),
+    HA screen toggle (``GET/POST /api/ha``), and system endpoints
+    (``GET /api/system``, ``POST /api/display/brightness``,
+    ``POST /api/system/reboot``).
+    """
+
+    profile_id = MODEL_MAX
+    default_display_name = "SmallTV Max"
+    default_builtin_modes = MAX_BUILTIN_MODES
+    custom_image_theme = MAX_CUSTOM_THEME
+    display_mechanism = "frame_api"
+    brightness_range = (0, 100)
+    supports_rendered_dashboard = True
+    supports_reboot = True
+    default_width = MAX_DEFAULT_WIDTH
+    default_height = MAX_DEFAULT_HEIGHT
+    default_max_image_bytes = MAX_DEFAULT_FRAME_BYTES
+    supports_animations = False
+    writes_to_flash = False
+    respects_manual_screen_switch = True
+
+    def __init__(
+        self,
+        transport: DeviceTransport,
+        *,
+        profile_id: str | None = None,
+        model_name: str | None = None,
+        firmware_version: str | None = None,
+        width: int = MAX_DEFAULT_WIDTH,
+        height: int = MAX_DEFAULT_HEIGHT,
+        max_image_bytes: int = MAX_DEFAULT_FRAME_BYTES,
+    ) -> None:
+        """Initialize SmallTV-Max profile with detected display geometry."""
+        super().__init__(
+            transport,
+            profile_id=profile_id,
+            model_name=model_name,
+            firmware_version=firmware_version,
+        )
+        self._width = width
+        self._height = height
+        self._max_image_bytes = max_image_bytes
+
+    @staticmethod
+    def _error_code(body: dict[str, object] | str) -> str | None:
+        if isinstance(body, dict) and isinstance(body.get("error"), str):
+            return str(body["error"])
+        return None
+
+    async def get_ha_enabled(self) -> bool:
+        """Return whether the HA Screen is enabled on the device."""
+        data = await self.transport.get_json("/api/ha")
+        return bool(data.get("enabled", False))
+
+    async def set_ha_enabled(self, enabled: bool) -> None:
+        """Enable or disable the HA Screen on the device."""
+        status, body = await self.transport.post_json("/api/ha", {"enabled": enabled})
+        if status != 200:
+            raise RuntimeError(f"Failed to set HA screen enabled={enabled}: HTTP {status} ({body})")
+        _LOGGER.debug("Set SmallTV-Max HA screen enabled=%s", enabled)
+
+    async def get_state(self) -> DeviceState:
+        """Get current SmallTV-Max screen and brightness state."""
+        data = await self.transport.get_json("/api/state")
+        screen = str(data.get("screen", ""))
+        # Unknown stock screen names map to -1 (still a non-custom built-in theme)
+        # so the coordinator never confuses an unfamiliar stock screen for HA Screen.
+        theme = _MAX_SCREEN_TO_THEME.get(screen, -1 if screen else None)
+        brightness = optional_int(data.get("brightness"))
+        has_frame = bool(data.get("has_frame", False))
+        asleep = bool(data["asleep"]) if isinstance(data.get("asleep"), bool) else None
+        psram_free = optional_int(data.get("psram_free"))
+        receive_ms = data.get("receive_ms")
+        decode_ms = data.get("decode_ms")
+        commit_ms = data.get("commit_ms")
+        frame_total_ms: float | None = None
+        if (
+            isinstance(receive_ms, (int, float))
+            and isinstance(decode_ms, (int, float))
+            and isinstance(commit_ms, (int, float))
+        ):
+            frame_total_ms = round(float(receive_ms) + float(decode_ms) + float(commit_ms), 1)
+        state = DeviceState(
+            theme=theme,
+            brightness=brightness,
+            current_image=MAX_SCREEN_FRAME if has_frame else None,
+            asleep=asleep,
+            psram_free=psram_free,
+            frame_total_ms=frame_total_ms,
+        )
+        _LOGGER.debug(
+            "SmallTV-Max state: screen=%s (theme=%s), brightness=%s, asleep=%s, has_frame=%s",
+            screen,
+            state.theme,
+            state.brightness,
+            asleep,
+            has_frame,
+        )
+        return state
+
+    async def get_max_config(self) -> MaxDeviceConfig:
+        """Read SmallTV-Max startup screen, auto-sleep, OTA auto, and buzzer config."""
+        cfg = MaxDeviceConfig(buzzer_presets=dict(MAX_DEFAULT_BUZZER_PRESETS))
+        try:
+            sys_data = await self.transport.get_json("/api/system")
+            if isinstance(sys_data.get("startup_screen"), str):
+                cfg.startup_screen = str(sys_data["startup_screen"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/system startup_screen: %s", err)
+        try:
+            disp = await self.transport.get_json("/api/display")
+            if isinstance(disp.get("auto_sleep"), bool):
+                cfg.auto_sleep = bool(disp["auto_sleep"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/display: %s", err)
+        try:
+            sys_cfg = await self.transport.get_json("/api/system/config")
+            if isinstance(sys_cfg.get("ota_auto"), bool):
+                cfg.ota_auto = bool(sys_cfg["ota_auto"])
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/system/config: %s", err)
+        try:
+            buz = await self.transport.get_json("/api/buzzer")
+            cfg.buzzer_profile = optional_int(buz.get("profile"))
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/buzzer: %s", err)
+        try:
+            presets = await self.transport.get_json("/api/buzzer/presets")
+            raw_list = presets.get("profiles")
+            if isinstance(raw_list, list):
+                parsed = {
+                    str(item["name"]): int(item["id"])
+                    for item in raw_list
+                    if isinstance(item, dict)
+                    and isinstance(item.get("name"), str)
+                    and isinstance(item.get("id"), int)
+                }
+                if parsed:
+                    cfg.buzzer_presets = parsed
+        except Exception as err:
+            _LOGGER.debug("Failed to read /api/buzzer/presets: %s", err)
+        return cfg
+
+    async def set_startup_screen(self, screen: str) -> None:
+        """Set the boot startup screen on SmallTV-Max."""
+        status, body = await self.transport.post_form("/api/system/startup", {"screen": screen})
+        if status != 200:
+            raise RuntimeError(f"Failed to set startup screen to {screen}: HTTP {status} ({body})")
+
+    async def set_auto_sleep(self, enabled: bool) -> None:
+        """Toggle display auto-sleep while preserving existing schedule/brightness."""
+        disp = await self.transport.get_json("/api/display")
+        payload = {
+            "brightness": str(optional_int(disp.get("brightness")) or 80),
+            "auto_sleep": "true" if enabled else "false",
+            "sleep_start": str(disp.get("sleep_start") or "23:00"),
+            "sleep_end": str(disp.get("sleep_end") or "07:00"),
+            "sleep_brightness": str(optional_int(disp.get("sleep_brightness")) or 10),
+        }
+        status, body = await self.transport.post_form("/api/display", payload)
+        if status != 200:
+            raise RuntimeError(f"Failed to set auto_sleep={enabled}: HTTP {status} ({body})")
+
+    async def set_ota_auto(self, enabled: bool) -> None:
+        """Enable or disable automatic remote OTA checks on boot."""
+        status, body = await self.transport.post_form(
+            "/api/system/config",
+            {"ota_auto": "1" if enabled else "0"},
+        )
+        if status != 200:
+            raise RuntimeError(f"Failed to set ota_auto={enabled}: HTTP {status} ({body})")
+
+    async def set_buzzer_profile(self, profile_id: int) -> None:
+        """Select and persist a SmallTV-Max buzzer click profile."""
+        data = await self.transport.get_json(
+            f"/api/buzzer/set?profile={profile_id}&preview=1&persist=1"
+        )
+        if not data.get("ok"):
+            raise RuntimeError(f"Failed to set buzzer profile {profile_id}: {data}")
+
+    async def get_space(self) -> SpaceInfo:
+        """Get SmallTV-Max system info (NVS space) and verify reachability."""
+        data = await self.transport.get_json("/api/system")
+        return SpaceInfo(
+            total=optional_int(data.get("nvs_total")) or 0,
+            free=optional_int(data.get("nvs_free")) or 0,
+        )
+
+    async def get_brightness(self) -> int:
+        """Get current display brightness (0-100)."""
+        data = await self.transport.get_json("/api/state")
+        return optional_int(data.get("brightness")) or 0
+
+    async def set_brightness(self, value: int) -> None:
+        """Set display brightness without disturbing other display settings."""
+        low, high = self.brightness_range
+        value = max(low, min(high, value))
+        status, body = await self.transport.post_form(
+            "/api/display/brightness",
+            {"brightness": str(value), "commit": "1"},
+        )
+        if status != 200:
+            raise RuntimeError(f"Brightness update failed: HTTP {status} ({body})")
+        _LOGGER.debug("Set SmallTV-Max brightness to %d", value)
+
+    async def _switch_screen(self, screen: str) -> None:
+        """Switch the active screen, auto-enabling HA Screen on 409 and retrying 503 ui_busy."""
+        for attempt in range(3):
+            status, body = await self.transport.post_form(
+                "/api/screen/switch",
+                {"screen": screen},
+            )
+            if status == 200:
+                return
+            err = self._error_code(body)
+            if status == 409 and screen == MAX_SCREEN_FRAME and attempt == 0:
+                _LOGGER.info("HA Screen disabled on SmallTV-Max; enabling via /api/ha")
+                await self.set_ha_enabled(True)
+                await asyncio.sleep(0.2)
+                continue
+            if status == 503 and err == "ui_busy" and attempt < 2:
+                _LOGGER.debug("SmallTV-Max UI busy switching to %s; retrying", screen)
+                await asyncio.sleep(0.25)
+                continue
+            raise RuntimeError(f"Failed to switch screen to {screen}: HTTP {status} ({body})")
+
+    async def set_theme(self, theme: int) -> None:
+        """Switch SmallTV-Max to the screen matching theme."""
+        screen = _MAX_THEME_TO_SCREEN.get(theme)
+        if screen is None:
+            raise ValueError(f"Unknown SmallTV-Max theme id: {theme}")
+        await self._switch_screen(screen)
+        self._last_theme = theme
+        _LOGGER.debug("Switched SmallTV-Max screen to %s (theme=%d)", screen, theme)
+
+    async def set_theme_custom(self) -> None:
+        """Enable HA Screen (if needed) and switch to it."""
+        await self.set_theme(MAX_CUSTOM_THEME)
+
+    async def upload(self, image_data: bytes, filename: str) -> None:
+        """Push a 480x272 baseline JPEG frame into SmallTV-Max PSRAM."""
+        for attempt in range(3):
+            status, body = await self.transport.post_bytes(
+                "/api/frame",
+                image_data,
+                "image/jpeg",
+            )
+            if status == 200:
+                self._last_image = MAX_SCREEN_FRAME
+                _LOGGER.debug("Pushed %d-byte frame to SmallTV-Max", len(image_data))
+                return
+            err = self._error_code(body)
+            if status == 409 and attempt == 0:
+                _LOGGER.info("HA Screen disabled on SmallTV-Max; enabling via /api/ha")
+                await self.set_ha_enabled(True)
+                await asyncio.sleep(0.2)
+                continue
+            if status == 503 and err == "ui_busy" and attempt < 2:
+                _LOGGER.debug("SmallTV-Max UI busy on /api/frame; retrying")
+                await asyncio.sleep(0.25)
+                continue
+            raise RuntimeError(f"Frame upload failed: HTTP {status} ({body})")
+
+    async def set_image(self, filename: str, try_menu_navigation: bool = False) -> None:
+        """Ensure HA Screen is active (POST /api/frame never switches screens)."""
+        await self.set_theme_custom()
+
+    async def display_rendered_dashboard(self, request: RenderedDashboardRequest) -> None:
+        """Push a rendered JPEG frame without stealing screen focus.
+
+        By design, ``POST /api/frame`` updates the in-memory HA Screen image
+        without switching away from whatever screen the user selected with
+        the rotary knob. Explicit screen switches happen via ``set_theme_custom``.
+        """
+        await self.upload(request.image_data, request.filename)
+
+    async def reboot(self) -> None:
+        """Reboot SmallTV-Max via POST /api/system/reboot."""
+        try:
+            status, body = await self.transport.post_json(
+                "/api/system/reboot",
+                request_timeout=REBOOT_TIMEOUT,
+            )
+            if status != 200:
+                raise RuntimeError(f"Reboot failed: HTTP {status} ({body})")
+        except aiohttp.ClientError as err:
+            if not _reboot_request_reached_device(err):
+                raise
+            _LOGGER.debug("SmallTV-Max dropped the reboot request's connection: %r", err)
+        _LOGGER.debug("Rebooting SmallTV-Max")
+
+    async def navigate_next(self) -> None:
+        """Not supported: SmallTV-Max uses a physical rotary knob."""
+        raise NotImplementedError("SmallTV-Max does not expose a page-navigation API.")
+
+    async def navigate_previous(self) -> None:
+        """Not supported: SmallTV-Max uses a physical rotary knob."""
+        raise NotImplementedError("SmallTV-Max does not expose a page-navigation API.")
+
+    async def navigate_enter(self) -> None:
+        """Not supported: SmallTV-Max uses a physical rotary knob."""
+        raise NotImplementedError("SmallTV-Max does not expose a page-navigation API.")
+
+    async def get_album_settings(self) -> AlbumSettings:
+        """Not supported: SmallTV-Max renders frames in memory."""
+        raise NotImplementedError("SmallTV-Max does not use photo album settings.")
+
+    async def set_album_display(
+        self,
+        interval: int | None = 1,
+        gif_loop: int | None = 1,
+        autoplay: int | None = 1,
+    ) -> None:
+        """Not supported: SmallTV-Max renders frames in memory."""
+        raise NotImplementedError("SmallTV-Max does not use photo album settings.")
+
+    async def get_image_files(self) -> list[DeviceFile]:
+        """Not supported: SmallTV-Max renders frames in memory."""
+        raise NotImplementedError("SmallTV-Max does not store HA frames in an image album.")
+
+    async def clear_images(self) -> None:
+        """Not supported: SmallTV-Max renders frames in memory."""
+        raise NotImplementedError("SmallTV-Max does not store HA frames in an image album.")
+
+
 def profile_for_model(
     model: str,
     transport: DeviceTransport,
@@ -1034,6 +1432,12 @@ def profile_for_model(
     firmware_version: str | None = None,
 ) -> FirmwareProfile:
     """Create a profile adapter for a model/profile id."""
+    if model == MODEL_MAX:
+        return SmallTvMaxProfile(
+            transport,
+            model_name=model_name,
+            firmware_version=firmware_version,
+        )
     if model == MODEL_PRO:
         return StockProProfile(
             transport,
@@ -1109,6 +1513,27 @@ async def detect_firmware_profile(transport: DeviceTransport) -> FirmwareProfile
             return SdProProfile(transport, model_name="SD_PRO Community Firmware")
     except Exception as err:
         _LOGGER.debug("SD_PRO path /theme/list not available: %s", err)
+
+    try:
+        data = await transport.get_json("/api/system", request_timeout=timeout)
+        model_name = str(data.get("model", ""))
+        fw_value = data.get("fw_version")
+        firmware_version = str(fw_value) if fw_value is not None else None
+        model_key = model_name.lower()
+        if data.get("api_version") is not None or ("smalltv" in model_key and "max" in model_key):
+            width = optional_int(data.get("width")) or MAX_DEFAULT_WIDTH
+            height = optional_int(data.get("height")) or MAX_DEFAULT_HEIGHT
+            max_bytes = optional_int(data.get("frame_max_bytes")) or MAX_DEFAULT_FRAME_BYTES
+            return SmallTvMaxProfile(
+                transport,
+                model_name=model_name or "SmallTV Max",
+                firmware_version=firmware_version,
+                width=width,
+                height=height,
+                max_image_bytes=max_bytes,
+            )
+    except Exception as err:
+        _LOGGER.debug("SmallTV-Max path /api/system not available: %s", err)
 
     try:
         html = await transport.get_text("/", request_timeout=timeout)

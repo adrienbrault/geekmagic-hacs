@@ -9,7 +9,13 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ...const import CONF_CUSTOM_SLOTS, LAYOUT_FULLSCREEN, THEME_WATCHOS
+from ...const import (
+    CONF_CUSTOM_SLOTS,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
+    LAYOUT_FULLSCREEN,
+    THEME_WATCHOS,
+)
 from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
@@ -92,6 +98,14 @@ class RenderViewTool(ReadOnlyTool):
                 "one that covers only its last 7 hours; [] for none",
             ): dict,
             vol.Optional(
+                "width",
+                description="Target display width in px (default 240; use 480 for SmallTV-Max)",
+            ): vol.All(vol.Coerce(int), vol.Range(min=64, max=960)),
+            vol.Optional(
+                "height",
+                description="Target display height in px (default 240; use 272 for SmallTV-Max)",
+            ): vol.All(vol.Coerce(int), vol.Range(min=64, max=960)),
+            vol.Optional(
                 "frames",
                 description="For an animated view: how many of its frames frames_url shows "
                 "(default 8; more to check a short cycle or the loop's seam)",
@@ -102,7 +116,12 @@ class RenderViewTool(ReadOnlyTool):
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         draft = make_draft(hass, find_view(hass, args["view"]), args)
         report = await async_report(
-            hass, draft.view, draft=draft, sheet_frames=args.get("frames", SHEET_FRAMES)
+            hass,
+            draft.view,
+            draft=draft,
+            sheet_frames=args.get("frames", SHEET_FRAMES),
+            width=args.get("width", DISPLAY_WIDTH),
+            height=args.get("height", DISPLAY_HEIGHT),
         )
         if note := draft.note():
             report["draft"] = note

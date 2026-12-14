@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .const import DISPLAY_HEIGHT, DISPLAY_WIDTH, MAX_IMAGE_SIZE
+
 
 @dataclass
 class ConnectionResult:
@@ -28,6 +30,20 @@ class DeviceState:
     theme: int | None
     brightness: int | None
     current_image: str | None
+    asleep: bool | None = None
+    psram_free: int | None = None
+    frame_total_ms: float | None = None
+
+
+@dataclass
+class MaxDeviceConfig:
+    """SmallTV-Max device-level settings polled periodically."""
+
+    startup_screen: str | None = None
+    auto_sleep: bool | None = None
+    ota_auto: bool | None = None
+    buzzer_profile: int | None = None
+    buzzer_presets: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -128,6 +144,12 @@ class FirmwareCapabilities:
     brightness_range: tuple[int, int] = (0, 100)
     user_warnings: tuple[str, ...] = ()
     requires_managed_album: bool = False
+    width: int = DISPLAY_WIDTH
+    height: int = DISPLAY_HEIGHT
+    max_image_bytes: int = MAX_IMAGE_SIZE
+    supports_animations: bool = True
+    writes_to_flash: bool = True
+    respects_manual_screen_switch: bool = False
 
 
 def brightness_to_percent(raw: int, brightness_range: tuple[int, int]) -> int:
