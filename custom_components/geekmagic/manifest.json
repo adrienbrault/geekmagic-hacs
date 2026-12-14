@@ -19,5 +19,5 @@
   "requirements": [
     "blitz-py==0.8.1"
   ],
-  "version": "1.14.0"
+  "version": "1.15.0"
 }
