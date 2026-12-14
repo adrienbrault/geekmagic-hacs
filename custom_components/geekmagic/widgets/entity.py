@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -31,7 +32,12 @@ from ._cardfit import (
 from ._cellkit import cell_box_px, cell_padding
 from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
-from .helpers import format_timestamp, resolve_entity_icon, translate_binary_state
+from .helpers import (
+    format_timestamp,
+    resolve_entity_icon,
+    resolve_threshold_color,
+    translate_binary_state,
+)
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -76,6 +82,7 @@ class _Resolved:
     icon: str | None
     missing: bool
     tint: str
+    hero_color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,7 @@ class _Plan:
     header: Header
     gap: float
     hero: HeroFit
+    hero_color: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +115,7 @@ class _InlinePlan:
     pad_x: float
     pad_y: float
     hero: HeroFit
+    hero_color: str | None = None
 
 
 def _get_entity_icon(entity_state) -> str | None:
@@ -174,6 +183,7 @@ class EntityWidget(Widget):
                 "max": 5,
             },
             {"key": "attribute", "type": "text", "label": "Entity Attribute"},
+            {"key": "color_thresholds", "type": "thresholds", "label": "Color Thresholds"},
         ],
     }
 
@@ -197,6 +207,8 @@ class EntityWidget(Widget):
         self.precision = config.options.get("precision")  # Decimal places for numeric values
         # Attribute to read value from (instead of state)
         self.attribute = config.options.get("attribute")
+        # Color thresholds (issues #325, #219)
+        self.color_thresholds = config.options.get("color_thresholds", [])
         # Timestamp display formatting (issue #167). Only the DateTime
         # widget surfaces these options; a plain entity leaves values
         # untouched via the "default" fallback.
@@ -229,6 +241,7 @@ class EntityWidget(Widget):
         """Resolve entity value, unit, caption, icon, and tint."""
         entity = state.entity
 
+        raw_numeric: float | None = None
         if entity is None:
             value = PLACEHOLDER_VALUE
             unit = ""
@@ -239,6 +252,13 @@ class EntityWidget(Widget):
             # Get value from attribute or state
             if self.attribute:
                 raw_value = entity.get(self.attribute)
+                if raw_value is not None and not isinstance(raw_value, bool):
+                    try:
+                        parsed_num = float(raw_value)
+                        if math.isfinite(parsed_num):
+                            raw_numeric = parsed_num
+                    except (TypeError, ValueError):
+                        pass
                 # Containers must not headline their Python repr —
                 # lists join readably, mappings read as absent.
                 if isinstance(raw_value, list | tuple):
@@ -253,12 +273,19 @@ class EntityWidget(Widget):
                     # Absence reads as absence — a quiet dimmed marker,
                     # not a truncated "Unavail…" headline.
                     value = PLACEHOLDER_VALUE
-                elif entity.entity_id.startswith("binary_sensor."):
-                    value = translate_binary_state(value, entity.device_class)
-                elif isinstance(value, str) and value.isalpha() and len(value) <= 16:
-                    # Title-case short alpha flag states ('on'→'On', 'home'→'Home')
-                    # to match binary-sensor 'Open'/'Closed' style.
-                    value = value.title()
+                else:
+                    try:
+                        parsed_num = float(value)
+                        if math.isfinite(parsed_num):
+                            raw_numeric = parsed_num
+                    except (TypeError, ValueError):
+                        pass
+                    if entity.entity_id.startswith("binary_sensor."):
+                        value = translate_binary_state(value, entity.device_class)
+                    elif isinstance(value, str) and value.isalpha() and len(value) <= 16:
+                        # Title-case short alpha flag states ('on'→'On', 'home'→'Home')
+                        # to match binary-sensor 'Open'/'Closed' style.
+                        value = value.title()
             # Reformat datetime values (issue #167). Only touches values
             # that actually parse as ISO timestamps, so ordinary states
             # and numbers pass through untouched.
@@ -286,11 +313,11 @@ class EntityWidget(Widget):
             unit = entity.unit if self.show_unit else ""
             name = self.label_for(entity, state=state)
 
-        # Narrow columns: long word units (km/h, kWh) cost the digits
+        # Narrow columns: long word units (km/h, L/min) cost the digits
         # their size — drop them before the value has to shrink or
-        # mangle. Short suffixes (°, %, °C) are cheap and keep their
-        # meaning; a bare "22" in a footer cell reads as noise.
-        if unit and len(unit) > 2 and ctx.width < 100:
+        # mangle. Short suffixes (°, %, °C, kWh, kVA, rpm) are cheap and
+        # keep their meaning; a bare "22" in a footer cell reads as noise.
+        if unit and len(unit) > 3 and ctx.width < 100:
             unit = ""
 
         # Determine icon to use: the state's own icon > the override >
@@ -303,14 +330,25 @@ class EntityWidget(Widget):
         # dimmed marker rather than a headline set in 100px dashes.
         missing = value == PLACEHOLDER_VALUE
 
-        tint = css_rgb(self.config.color) if self.config.color else ctx.accent()
+        threshold_rgb = (
+            resolve_threshold_color(raw_numeric, self.color_thresholds)
+            if raw_numeric is not None
+            else None
+        )
+        tint_rgb = threshold_rgb or self.config.color
+        tint = css_rgb(tint_rgb) if tint_rgb else ctx.accent()
         # The icon carries the STATE from a distance: an entity that is
         # off / closed / away goes to the muted tone (iOS Home's grey
         # tile), so a glance across the room tells on from off before a
         # single word is legible.
         raw_state = entity.state.lower() if entity is not None else ""
-        if not self.config.color and (missing or raw_state in _MUTED_STATES):
+        if not tint_rgb and (missing or raw_state in _MUTED_STATES):
             tint = "var(--muted)"
+        hero_color: str | None = (
+            "var(--text-tertiary)"
+            if missing
+            else (css_rgb(threshold_rgb) if threshold_rgb is not None else None)
+        )
 
         return _Resolved(
             value=value,
@@ -319,6 +357,7 @@ class EntityWidget(Widget):
             icon=icon,
             missing=missing,
             tint=tint,
+            hero_color=hero_color,
         )
 
     def _plan(self, ctx: CellContext, state: WidgetState) -> _Plan:
@@ -332,7 +371,6 @@ class EntityWidget(Widget):
         compact_identity = not bands_kept and box_h >= _COMPACT_MIN_H
         show_caption = bool(r.name) and self.show_name and (bands_kept or compact_identity)
         show_icon = bool(r.icon) and (bands_kept or compact_identity)
-
         header = header_html(
             ctx,
             r.name if show_caption else "",
@@ -375,6 +413,7 @@ class EntityWidget(Widget):
             header=header,
             gap=gap,
             hero=hero,
+            hero_color=r.hero_color,
         )
 
     def _plan_inline(self, ctx: CellContext, state: WidgetState) -> _InlinePlan:
@@ -490,6 +529,7 @@ class EntityWidget(Widget):
             pad_x=pad_x,
             pad_y=pad_y,
             hero=hero,
+            hero_color=r.hero_color,
         )
 
     def _render_inline(self, ctx: CellContext, state: WidgetState) -> str:
@@ -520,8 +560,8 @@ class EntityWidget(Widget):
             left_html = left_parts[0]
 
         hero_style = "flex: none; text-align: right"
-        if p.missing:
-            hero_style += "; color: var(--text-tertiary)"
+        if p.hero_color:
+            hero_style += f"; color: {p.hero_color}"
         hero_html = hero_block(p.hero, suffix=p.unit, suffix_scale=suffix_scale_for(p.unit))
         hero_div = f'<div class="t-hero" style="{hero_style}">{hero_html}</div>'
 
@@ -540,7 +580,7 @@ class EntityWidget(Widget):
         return card_html(
             header=p.header,
             hero=hero_block(p.hero, suffix=p.unit, suffix_scale=suffix_scale_for(p.unit)),
-            hero_color="var(--text-tertiary)" if p.missing else None,
+            hero_color=p.hero_color,
             hero_is_html=True,
             stack_gap_px=p.gap,
             ctx=ctx,

@@ -26,7 +26,7 @@ from ._gauge import (
     value_unit_html,
 )
 from .base import Widget, WidgetConfig
-from .helpers import calculate_percent
+from .helpers import calculate_percent, resolve_threshold_color
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -134,26 +134,7 @@ class GaugeWidget(Widget):
 
     def _get_threshold_color(self, value: float) -> tuple[int, int, int] | None:
         """Get color based on value and thresholds."""
-        if not self.color_thresholds:
-            return None
-
-        sorted_thresholds = sorted(self.color_thresholds, key=lambda t: t.get("value", 0))
-        matching_color: tuple[int, int, int] | None = None
-        for threshold in sorted_thresholds:
-            threshold_value = threshold.get("value", 0)
-            threshold_color = threshold.get("color")
-            if (
-                value >= threshold_value
-                and isinstance(threshold_color, list | tuple)
-                and len(threshold_color) == 3
-            ):
-                matching_color = (
-                    int(threshold_color[0]),
-                    int(threshold_color[1]),
-                    int(threshold_color[2]),
-                )
-
-        return matching_color
+        return resolve_threshold_color(value, self.color_thresholds)
 
     def _decimals(self) -> int:
         """Decimal places to show, clamped to the schema's 0..5.

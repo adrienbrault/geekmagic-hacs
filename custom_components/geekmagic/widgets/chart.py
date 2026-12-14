@@ -262,6 +262,13 @@ class ChartWidget(Widget):
                 "label": "Y-Axis Max (optional)",
             },
             {
+                "key": "precision",
+                "type": "number",
+                "label": "Decimal Places",
+                "min": 0,
+                "max": 5,
+            },
+            {
                 "key": "show_name",
                 "type": "boolean",
                 "label": "Show Name",
@@ -318,6 +325,38 @@ class ChartWidget(Widget):
         # Fixed Y-axis bounds (issue #139) — either may be set alone.
         self.y_min = _float_or_none(config.options.get("y_min"))
         self.y_max = _float_or_none(config.options.get("y_max"))
+        # Optional decimal places for displayed value and min/max bounds (issue #219).
+        self.precision = config.options.get("precision")
+
+    def _decimals(self) -> int | None:
+        """Configured decimal places clamped to 0..5, or None when unset/malformed."""
+        if self.precision is None or isinstance(self.precision, bool):
+            return None
+        try:
+            places = int(self.precision)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return max(0, min(5, places))
+
+    @staticmethod
+    def _format_fixed(value: float, decimals: int) -> str:
+        """Format ``value`` to ``decimals`` places, avoiding a signed zero."""
+        text = f"{value:.{decimals}f}"
+        if text.startswith("-") and float(text) == 0.0:
+            return text[1:]
+        return text
+
+    def _format_value(self, value: float) -> str:
+        """Format the current-value reading."""
+        decimals = self._decimals()
+        return self._format_fixed(value, 1 if decimals is None else decimals)
+
+    def _format_bound(self, value: float) -> str:
+        """Format a min/max range bound."""
+        decimals = self._decimals()
+        if decimals is not None:
+            return self._format_fixed(value, decimals)
+        return _range_text(value)
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Render the chart: value header, sparkline, low/high range strip."""
@@ -357,7 +396,7 @@ class ChartWidget(Widget):
             # stay dropped.
             value_text = ""
             if self.show_value and current_value is not None:
-                value_text = f"{current_value:.1f}{unit}"
+                value_text = f"{self._format_value(current_value)}{unit}"
             header, header_h = compact_header(
                 caption,
                 ctx,
@@ -421,7 +460,7 @@ class ChartWidget(Widget):
         value_html = ""
         value_w = 0.0
         if self.show_value and current_value is not None:
-            value_text = f"{current_value:.1f}"
+            value_text = self._format_value(current_value)
             value_w = tm.width(value_text, m.value_px, "bold")
             unit_html = ""
             if unit:
@@ -469,7 +508,7 @@ class ChartWidget(Widget):
         if not enabled:
             return "", 0.0
         low, high = series_range(data)
-        lo_text, hi_text = _range_text(low), _range_text(high)
+        lo_text, hi_text = self._format_bound(low), self._format_bound(high)
         num_w = tm.width(lo_text, m.detail_px, "bold") + tm.width(hi_text, m.detail_px, "bold")
         letter_w = 2.0 * (tm.width("L", m.label_px, "bold", tm.label_tracking) + m.detail_px * 0.42)
         period = _format_period(self._strip_hours(data))
