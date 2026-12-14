@@ -7,6 +7,10 @@
  * selected slot and the previews. Saving stays here and reports with a
  * toast; ``leave`` asks the shell to go back to the list.
  *
+ * The screen's interactive layer — the hit targets, the split and merge
+ * affordances, the divider drag — is ``gm-layout-overlay``, which reports
+ * through events: hovering or dragging a cell never re-renders this editor.
+ *
  * A view with animated widgets plays on its own: the still shows first,
  * then the GIF an unrotated device is sent, once the draft has settled
  * (``Autoplay``; a recently rendered draft plays from a small cache).
@@ -39,7 +43,7 @@ import {
   renderKey,
 } from "../animation-preview";
 import { PreviewQueue, errorMessage, type PreviewState } from "../preview-queue";
-import { cellProblems, cellSeverity, type CellProblem } from "../preview-problems";
+import { cellProblems, type CellProblem } from "../preview-problems";
 import {
   clearSlot,
   cloneView,
@@ -52,26 +56,26 @@ import {
   widgetAt,
 } from "../view-ops";
 import {
-  MAX_CUSTOM_SLOTS,
   MIN_CELL_HEIGHT,
   MIN_CELL_WIDTH,
   canSplitHorizontal,
   canSplitVertical,
   crampedDevices,
-  findDividers,
   mergeSlots,
-  moveDivider,
   normalizeBaseRects,
   splitSlot,
-  type Divider,
 } from "../custom-layout";
+import { insetCustomRects } from "../layout-rects";
+import { notify } from "../notify";
 import type { Rect } from "../types";
 import { kilobytes, plural, slotCount } from "../format";
 import { previewCell, previewSize, previewUrl } from "../widget-previews";
 import { everyMinute } from "../minute-timer";
 import { resolveSelectedValue } from "../select-compat";
 import { CATEGORY_COLORS, CATEGORY_TITLES, mdi, shared } from "../styles";
+import { type OverlayEvents } from "./gm-layout-overlay";
 import "./gm-dialog";
+import "./gm-layout-overlay";
 import "./gm-menu";
 import "./gm-screen";
 import "./gm-widget-options";
@@ -124,7 +128,6 @@ export class GmViewEditor extends LitElement {
   private _animationUrl: string | null = null;
   @state() private _themeTiles = new Map<string, string>();
   @state() private _width = 1200;
-  @state() private _dragFrom: number | null = null;
   /** null = editing the shared view; entry_id = customizing for that display. */
   @state() private _selectedDeviceId: string | null = null;
   /** Per-display slot overrides draft (entry_id -> slot -> {entity_id, label}). */
@@ -132,19 +135,16 @@ export class GmViewEditor extends LitElement {
   @state() private _savedOverrides = "{}";
   @state() private _previewWidth = 240;
   @state() private _previewHeight = 240;
-  @state() private _activeDragDiv: Divider | null = null;
-  @state() private _hoveredDiv: Divider | null = null;
-  @state() private _hoveredSlot: number | null = null;
-  @state() private _hoveredSeam: string | null = null;
   @state() private _undoStack: Array<{
     view: ViewConfig;
     overrides: Record<string, ViewOverrides>;
   }> = [];
-  @state() private _splitPreview: { slot: number; axis: "h" | "v"; parts: 2 | 3 } | null = null;
-  @state() private _mergePreview: [number, number] | null = null;
-  @state() private _disabledSplitHint: string | null = null;
-  /** Removes the divider drag's window listeners (also on unmount mid-drag). */
-  private _stopDrag?: () => void;
+  /**
+   * The draft a divider drag has reached so far. Not state: following the
+   * pointer must not re-render the inspector, so the overlay reports each step
+   * and this only lands here (the cells the stage draws follow it).
+   */
+  private _liveView: ViewConfig | null = null;
   /** The field a burst of typing is coalescing into one undo step, if any. */
   private _typingField: string | null = null;
   private _typingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -207,13 +207,46 @@ export class GmViewEditor extends LitElement {
   });
   private _themeTimer: ReturnType<typeof setTimeout> | undefined;
   private _themeGeneration = 0;
+  /** What ``dirty`` last compared, so a render doesn't stringify twice. */
+  private _dirtyCache: {
+    draft: ViewConfig;
+    overrides: Record<string, ViewOverrides>;
+    devices: DeviceConfig[];
+    saved: string;
+    savedOverrides: string;
+    value: boolean;
+  } | null = null;
 
   /** True when the shared view or any display's overrides differ from saved. */
   get dirty(): boolean {
-    return (
-      JSON.stringify(this._draft) !== this._saved ||
-      JSON.stringify(this._allCleanedOverrides()) !== this._savedOverrides
-    );
+    const draft = this._draft;
+    const overrides = this._overridesDraft;
+    const devices = this.devices;
+    // Asked twice per render (the badge and the Save button): stringify each
+    // source once, and only again when one of them changes.
+    const cached = this._dirtyCache;
+    if (
+      cached &&
+      cached.draft === draft &&
+      cached.overrides === overrides &&
+      cached.devices === devices &&
+      cached.saved === this._saved &&
+      cached.savedOverrides === this._savedOverrides
+    ) {
+      return cached.value;
+    }
+    const value =
+      JSON.stringify(draft) !== this._saved ||
+      JSON.stringify(this._allCleanedOverrides()) !== this._savedOverrides;
+    this._dirtyCache = {
+      draft,
+      overrides,
+      devices,
+      saved: this._saved,
+      savedOverrides: this._savedOverrides,
+      value,
+    };
+    return value;
   }
 
   private get _assignedDevices(): DeviceConfig[] {
@@ -311,8 +344,7 @@ export class GmViewEditor extends LitElement {
       this._draft = cloneView(this.view);
       this._saved = JSON.stringify(this._draft);
       this._undoStack = [];
-      this._splitPreview = null;
-      this._mergePreview = null;
+      this._liveView = null;
       this._typingField = null;
       this._slot = 0;
       this._initOverrides(this.view.id);
@@ -350,7 +382,7 @@ export class GmViewEditor extends LitElement {
 
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this._onKeyDown);
-    this._stopDrag?.();
+    this._liveView = null;
     this._stopMinute?.();
     this._queue.dispose();
     this._autoplay.dispose();
@@ -407,7 +439,6 @@ export class GmViewEditor extends LitElement {
         ? canSplitHorizontal(rects, slot, this._previewWidth, parts)
         : canSplitVertical(rects, slot, this._previewHeight, parts);
     if (!ok) return;
-    this._splitPreview = null;
     this._slot = slot;
     const delta = parts - 1;
     this._edit(splitSlot(this._draft, rects, slot, axis, parts));
@@ -416,7 +447,6 @@ export class GmViewEditor extends LitElement {
 
   private _mergePair(a: number, b: number): void {
     const rects = this._logicalRects();
-    this._mergePreview = null;
     const { view, selectedSlot } = mergeSlots(this._draft, rects, a, b);
     const keep = Math.min(a, b);
     const drop = Math.max(a, b);
@@ -436,8 +466,6 @@ export class GmViewEditor extends LitElement {
     if (!this._undoStack.length) return;
     const prev = this._undoStack[this._undoStack.length - 1];
     this._undoStack = this._undoStack.slice(0, -1);
-    this._splitPreview = null;
-    this._mergePreview = null;
     this._typingField = null;
     this._draft = prev.view;
     this._overridesDraft = prev.overrides;
@@ -447,59 +475,18 @@ export class GmViewEditor extends LitElement {
     if (this._tab === "view") this._scheduleThemeTiles();
   }
 
-  private _startDividerDrag(event: PointerEvent, divider: Divider): void {
-    event.stopPropagation();
-    event.preventDefault();
-    const overlay = (event.currentTarget as HTMLElement).closest(".overlay") as HTMLElement | null;
-    if (!overlay) return;
-    const beforeDrag = { view: cloneView(this._draft), overrides: this._cloneOverrides() };
-    let movedAny = false;
-    const startRects = this._logicalRects();
-    let currentDivider: Divider = { ...divider };
-    let currentRects = startRects;
-    this._activeDragDiv = currentDivider;
-    // The overlay doesn't move while the pointer is down: measure it once.
-    const box = overlay.getBoundingClientRect();
-
-    const onMove = (ev: PointerEvent) => {
-      const frac =
-        divider.axis === "v"
-          ? (ev.clientX - box.left) / box.width
-          : (ev.clientY - box.top) / box.height;
-      const { view, pos } = moveDivider(
-        this._draft,
-        currentRects,
-        currentDivider,
-        frac,
-        this._previewWidth,
-        this._previewHeight
-      );
-      if (pos !== currentDivider.pos && view.custom_slots) {
-        movedAny = true;
-        currentDivider = { ...currentDivider, pos };
-        currentRects = view.custom_slots;
-        this._activeDragDiv = currentDivider;
-        this._edit(view, { render: false, record: false });
-      }
-    };
-
-    const onUp = () => {
-      this._stopDrag = undefined;
-      this._activeDragDiv = null;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      if (movedAny) {
-        this._undoStack = [...this._undoStack.slice(-39), beforeDrag];
-        this._autoplay.edit(this._draft);
-        this._queue.now(this._draft);
-      }
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
-    this._stopDrag = onUp;
+  /** A divider drag ended somewhere new: one undo step, then render it. */
+  private _commitResize({ view, before }: OverlayEvents["resize-commit"]): void {
+    this._liveView = null;
+    this._typingField = null;
+    this._undoStack = [
+      ...this._undoStack.slice(-39),
+      { view: cloneView(before), overrides: this._cloneOverrides() },
+    ];
+    this._draft = view;
+    this._autoplay.edit(view);
+    this._queue.now(view);
+    if (this._tab === "view") this._scheduleThemeTiles();
   }
 
   private _edit(next: ViewConfig, { render = true, record = true } = {}): void {
@@ -519,8 +506,7 @@ export class GmViewEditor extends LitElement {
       this._autoplay.edit(next);
       this._queue.request(next);
     }
-    // Dragging a divider shouldn't spend a render per theme on every move.
-    if (this._tab === "view" && !this._activeDragDiv) this._scheduleThemeTiles();
+    if (this._tab === "view") this._scheduleThemeTiles();
   }
 
   /**
@@ -557,12 +543,6 @@ export class GmViewEditor extends LitElement {
   }
 
   // ---- save / leave ----------------------------------------------------------
-
-  private _notify(message: string): void {
-    this.dispatchEvent(
-      new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true })
-    );
-  }
 
   private async _save(): Promise<void> {
     if (this._saving) return;
@@ -614,9 +594,9 @@ export class GmViewEditor extends LitElement {
       }
       if (problems.length) {
         const who = failed.length ? ` and ${failed.join(", ")}` : "";
-        this._notify(`Couldn't save "${saved.name}"${who}: ${problems[0]}`);
+        notify(this, `Couldn't save "${saved.name}"${who}: ${problems[0]}`);
       } else {
-        this._notify(`Saved "${saved.name}"`);
+        notify(this, `Saved "${saved.name}"`);
       }
     } finally {
       this._saving = false;
@@ -666,6 +646,8 @@ export class GmViewEditor extends LitElement {
   render() {
     if (!this._draft) return nothing;
     const narrow = this._width < 900;
+    // The stage's markers and the inspector's alerts read the same list.
+    const problems = this._cellProblems();
     return html`
       <div class="toolbar editor-header">
         <ha-icon-button .path=${mdi.back} label="Back" @click=${() => this.requestLeave()}></ha-icon-button>
@@ -706,8 +688,8 @@ export class GmViewEditor extends LitElement {
       </div>
       <div class="content ${narrow ? "narrow" : "wide"}">
         <div class="layout">
-          <div class="stage">${this._renderStage(narrow)}</div>
-          <div class="inspector">${this._renderInspector()}</div>
+          <div class="stage">${this._renderStage(narrow, problems)}</div>
+          <div class="inspector">${this._renderInspector(problems)}</div>
         </div>
       </div>
       ${this._discardOpen
@@ -730,37 +712,21 @@ export class GmViewEditor extends LitElement {
     return this._width >= 1100 ? 480 : 360;
   }
 
-  /** Apply the same visual outer padding & inter-cell gap that CustomLayout paints. */
-  private _insetCustomRects(rects: Rect[]): Rect[] {
-    const pw = this._previewWidth || 240;
-    const ph = this._previewHeight || 240;
-    const padX = 2 / pw;
-    const padY = 2 / ph;
-    const aw = 1 - 2 * padX;
-    const ah = 1 - 2 * padY;
-    const halfGapX = 4 / pw;
-    const halfGapY = 4 / ph;
-    const eps = 0.002;
-    return rects.map(([rx, ry, rw, rh]) => {
-      const x1 = padX + rx * aw + (rx > eps ? halfGapX : 0);
-      const y1 = padY + ry * ah + (ry > eps ? halfGapY : 0);
-      const x2 = padX + (rx + rw) * aw - (rx + rw < 1 - eps ? halfGapX : 0);
-      const y2 = padY + (ry + rh) * ah - (ry + rh < 1 - eps ? halfGapY : 0);
-      return [x1, y1, Math.max(0.01, x2 - x1), Math.max(0.01, y2 - y1)];
-    });
-  }
-
   private _rects(): Rect[] {
     const count = this._slotCount;
-    if (this._activeDragDiv && this._draft.layout === "custom" && this._draft.custom_slots?.length) {
-      return this._insetCustomRects(this._draft.custom_slots.slice(0, count));
+    const inset = (rects: Rect[]) =>
+      insetCustomRects(rects.slice(0, count), this._previewWidth, this._previewHeight);
+    // Mid divider-drag the preview is still the old geometry: follow the drag.
+    const live = this._liveView;
+    if (live && live.layout === "custom" && live.custom_slots?.length) {
+      return inset(live.custom_slots);
     }
     const fromPreview = this._preview.result?.slots;
     if (fromPreview && fromPreview.length === count) {
       return fromPreview.map(([x1, y1, x2, y2]) => [x1 / 240, y1 / 240, (x2 - x1) / 240, (y2 - y1) / 240]);
     }
     if (this._draft.layout === "custom" && this._draft.custom_slots?.length) {
-      return this._insetCustomRects(this._draft.custom_slots.slice(0, count));
+      return inset(this._draft.custom_slots);
     }
     return (this.config.layout_types[this._draft.layout]?.rects ?? []).slice(0, count);
   }
@@ -800,17 +766,6 @@ export class GmViewEditor extends LitElement {
             </ul>`}
       </ha-alert>`;
     });
-  }
-
-  private _overlayKeys(event: KeyboardEvent): void {
-    const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (delta === undefined) return;
-    event.preventDefault();
-    const next = (this._slot + delta + this._slotCount) % this._slotCount;
-    this._select(next);
-    this.updateComplete.then(() =>
-      this.renderRoot.querySelectorAll<HTMLElement>(".slot-hit")[next]?.focus()
-    );
   }
 
   /** The "Animated" badge while the GIF plays, and the state for screen readers. */
@@ -928,12 +883,11 @@ export class GmViewEditor extends LitElement {
     </ha-alert>`;
   }
 
-  private _renderStage(narrow: boolean) {
+  private _renderStage(narrow: boolean, problems: Map<number, CellProblem[]>) {
     const size = this._screenSize(narrow);
     const hidden = overflowWidgets(this._draft, this._slotCount);
     const image = this._animationUrl || this._stillUrl;
     const empty = this._draft.widgets.every((w) => !w.type);
-    const problems = this._cellProblems();
     const activeOverrides = this._selectedDeviceId
       ? this._cleanedOverrides(this._selectedDeviceId)
       : {};
@@ -946,366 +900,36 @@ export class GmViewEditor extends LitElement {
           img-class="preview-image"
           alt="Preview of ${this._draft.name}"
           ?busy=${this._preview.loading || this._animation.loading}
-          ?dim=${Boolean(this._activeDragDiv || this._hoveredDiv || this._splitPreview || this._mergePreview)}
         >
-          <div
-            class="overlay ${this._activeDragDiv || this._hoveredDiv || this._splitPreview || this._mergePreview ? "previewing" : ""} ${this._hoveredSlot !== null && this._hoveredSlot !== this._slot ? "hovering-other" : ""}"
-            role="listbox"
-            aria-label="Slots"
-            @keydown=${this._overlayKeys}
-            @mouseleave=${() => {
-              this._hoveredSlot = null;
-              this._hoveredSeam = null;
-              this._hoveredDiv = null;
-              this._splitPreview = null;
-              this._mergePreview = null;
-              this._disabledSplitHint = null;
+          <gm-layout-overlay
+            .draft=${this._draft}
+            .logicalRects=${this._logicalRects()}
+            .rects=${this._rects()}
+            .slotNames=${Array.from({ length: this._slotCount }, (_, slot) => this._slotName(slot))}
+            .problems=${problems}
+            .overrides=${activeOverrides}
+            .selected=${this._slot}
+            .count=${this._slotCount}
+            .selectedDeviceId=${this._selectedDeviceId}
+            .selectedDeviceName=${this._selectedDevice?.name ?? ""}
+            .previewWidth=${this._previewWidth}
+            .previewHeight=${this._previewHeight}
+            @select-slot=${(e: CustomEvent<OverlayEvents["select-slot"]>) =>
+              this._select(e.detail.slot)}
+            @swap-slots=${(e: CustomEvent<OverlayEvents["swap-slots"]>) => {
+              this._swapSlots(e.detail.from, e.detail.to);
+              this._slot = e.detail.to;
             }}
-          >
-            ${this._rects().map(([x, y, w, h], slot) => {
-              const widget = widgetAt(this._draft, slot);
-              const selected = slot === this._slot;
-              const found = problems.get(slot) ?? [];
-              const severity = cellSeverity(found);
-              const hasOverride = Boolean(activeOverrides[String(slot)]);
-              return html`<button
-                class="slot-hit ${selected ? "selected" : ""} ${widget?.type ? "" : "empty"} ${this._dragFrom !== null && this._dragFrom !== slot ? "drop" : ""}"
-                style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"
-                role="option"
-                aria-selected=${selected ? "true" : "false"}
-                aria-label=${severity
-                  ? `${this._slotName(slot)}, ${plural(found.length, "problem")}`
-                  : this._slotName(slot)}
-                title=${severity ? found.map((p) => p.text).join("\n") : nothing}
-                tabindex=${selected ? 0 : -1}
-                draggable=${widget?.type && !this._selectedDeviceId ? "true" : "false"}
-                @mouseenter=${() => {
-                  this._hoveredSlot = slot;
-                  this._hoveredDiv = null;
-                  this._hoveredSeam = null;
-                  this._mergePreview = null;
-                  this._disabledSplitHint = null;
-                }}
-                @click=${() => this._select(slot)}
-                @dragstart=${(e: DragEvent) => {
-                  if (this._selectedDeviceId) return;
-                  this._dragFrom = slot;
-                  e.dataTransfer?.setData("text/plain", String(slot));
-                }}
-                @dragend=${() => (this._dragFrom = null)}
-                @dragover=${(e: DragEvent) => e.preventDefault()}
-                @drop=${(e: DragEvent) => {
-                  e.preventDefault();
-                  if (!this._selectedDeviceId && this._dragFrom !== null && this._dragFrom !== slot) {
-                    this._swapSlots(this._dragFrom, slot);
-                    this._slot = slot;
-                  }
-                  this._dragFrom = null;
-                }}
-              >
-                ${widget?.type ? nothing : html`<ha-svg-icon .path=${mdi.plus}></ha-svg-icon>`}
-                ${hasOverride
-                  ? html`<span class="slot-override-dot" title="Customized for ${this._selectedDevice?.name ?? "this display"}"></span>`
-                  : nothing}
-                ${severity
-                  ? html`<span class="slot-problem ${severity}" aria-hidden="true"
-                      ><ha-icon
-                        .icon=${severity === "warning" ? "mdi:exclamation-thick" : "mdi:information-variant"}
-                      ></ha-icon
-                    ></span>`
-                  : nothing}
-              </button>`;
-            })}
-            ${(() => {
-              if (this._selectedDeviceId) return nothing;
-              const logical = this._logicalRects();
-              const visual = this._rects();
-              const cellDivs = findDividers(logical, "cell");
-              const alignedDivs = findDividers(logical, "aligned").filter(
-                (d) => d.before.length > 1 || d.after.length > 1
-              );
-              const divStyle = (d: Divider) =>
-                d.axis === "v"
-                  ? `left:${d.pos * 100}%;top:${d.span[0] * 100}%;height:${(d.span[1] - d.span[0]) * 100}%`
-                  : `top:${d.pos * 100}%;left:${d.span[0] * 100}%;width:${(d.span[1] - d.span[0]) * 100}%`;
-
-              // Floating split pill on the hovered (or selected) cell
-              const pillSlot = this._hoveredSlot ?? this._slot;
-              const selRect = visual[pillSlot];
-              const logRect = logical[pillSlot];
-              const cellPxW = logRect ? Math.round(logRect[2] * this._previewWidth) : 0;
-              const cellPxH = logRect ? Math.round(logRect[3] * this._previewHeight) : 0;
-              const atMax = logical.length >= MAX_CUSTOM_SLOTS;
-              const canH2 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 2);
-              const canH3 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 3);
-              const canV2 = canSplitVertical(logical, pillSlot, this._previewHeight, 2);
-              const canV3 = canSplitVertical(logical, pillSlot, this._previewHeight, 3);
-              const h2Reason = atMax
-                ? `Maximum ${MAX_CUSTOM_SLOTS} cells reached`
-                : `Too narrow to split (${cellPxW}px wide; needs ≥${MIN_CELL_WIDTH * 2}px)`;
-              const v2Reason = atMax
-                ? `Maximum ${MAX_CUSTOM_SLOTS} cells reached`
-                : `Too short to split (${cellPxH}px tall; needs ≥${MIN_CELL_HEIGHT * 2}px)`;
-
-              // Ghost preview for split hover: 2 (or 3) dashed child boxes with gap
-              const sp = this._splitPreview;
-              const spRect = sp ? visual[sp.slot] : null;
-              const gapX = 4 / (this._previewWidth || 240);
-              const gapY = 4 / (this._previewHeight || 240);
-              const splitBoxes =
-                sp && spRect
-                  ? Array.from({ length: sp.parts }, (_, i) => {
-                      const start = i / sp.parts;
-                      const end = (i + 1) / sp.parts;
-                      if (sp.axis === "h") {
-                        const x1 = spRect[0] + spRect[2] * start + (i > 0 ? gapX : 0);
-                        const x2 = spRect[0] + spRect[2] * end - (i < sp.parts - 1 ? gapX : 0);
-                        return `left:${x1 * 100}%;top:${spRect[1] * 100}%;width:${Math.max(0.01, x2 - x1) * 100}%;height:${spRect[3] * 100}%`;
-                      }
-                      const y1 = spRect[1] + spRect[3] * start + (i > 0 ? gapY : 0);
-                      const y2 = spRect[1] + spRect[3] * end - (i < sp.parts - 1 ? gapY : 0);
-                      return `left:${spRect[0] * 100}%;top:${y1 * 100}%;width:${spRect[2] * 100}%;height:${Math.max(0.01, y2 - y1) * 100}%`;
-                    })
-                  : [];
-
-              // Ghost preview for merge hover
-              const mp = this._mergePreview;
-              let mergeBoxStyle = "";
-              if (mp && visual[mp[0]] && visual[mp[1]]) {
-                const a = visual[mp[0]];
-                const b = visual[mp[1]];
-                const mx1 = Math.min(a[0], b[0]);
-                const my1 = Math.min(a[1], b[1]);
-                const mx2 = Math.max(a[0] + a[2], b[0] + b[2]);
-                const my2 = Math.max(a[1] + a[3], b[1] + b[3]);
-                mergeBoxStyle = `left:${mx1 * 100}%;top:${my1 * 100}%;width:${(mx2 - mx1) * 100}%;height:${(my2 - my1) * 100}%`;
-              }
-
-              // Ghost preview for resize hover/drag: 2 dashed group boxes (before & after the seam)
-              const activeDiv = !mp && !sp ? (this._activeDragDiv ?? this._hoveredDiv) : null;
-              const groupBox = (indices: number[]) => {
-                const rs = indices.map((i) => visual[i]).filter(Boolean);
-                if (!rs.length) return null;
-                const gx1 = Math.min(...rs.map((r) => r[0]));
-                const gy1 = Math.min(...rs.map((r) => r[1]));
-                const gx2 = Math.max(...rs.map((r) => r[0] + r[2]));
-                const gy2 = Math.max(...rs.map((r) => r[1] + r[3]));
-                const wPx = Math.round((gx2 - gx1) * this._previewWidth);
-                const hPx = Math.round((gy2 - gy1) * this._previewHeight);
-                return {
-                  style: `left:${gx1 * 100}%;top:${gy1 * 100}%;width:${(gx2 - gx1) * 100}%;height:${(gy2 - gy1) * 100}%`,
-                  dim: `${wPx}×${hPx}`,
-                };
-              };
-              const resizeBoxes = activeDiv
-                ? [groupBox(activeDiv.before), groupBox(activeDiv.after)].filter(
-                    (b): b is { style: string; dim: string } => b !== null
-                  )
-                : [];
-
-              let actionHint: { text: string; disabled?: boolean } | null = null;
-              if (!this._activeDragDiv) {
-                if (this._mergePreview) {
-                  actionHint = { text: "Click to merge these two cells" };
-                } else if (this._splitPreview) {
-                  actionHint = {
-                    text: `Click to split into ${this._splitPreview.parts} ${
-                      this._splitPreview.axis === "h" ? "columns" : "rows"
-                    }`,
-                  };
-                } else if (this._disabledSplitHint) {
-                  actionHint = { text: this._disabledSplitHint, disabled: true };
-                } else if (this._hoveredDiv) {
-                  const isFull =
-                    this._hoveredDiv.before.length > 1 || this._hoveredDiv.after.length > 1;
-                  actionHint = {
-                    text: isFull ? "Drag to resize entire seam" : "Drag to resize this cell edge",
-                  };
-                }
-              }
-
-              return html`
-                ${sp
-                  ? splitBoxes.map((s) => html`<div class="ghost-merge-box" style=${s}></div>`)
-                  : nothing}
-                ${mergeBoxStyle
-                  ? html`<div class="ghost-merge-box" style=${mergeBoxStyle}></div>`
-                  : nothing}
-                ${resizeBoxes.map(
-                  (box) => html`<div class="ghost-merge-box" style=${box.style}>
-                    ${this._activeDragDiv
-                      ? html`<span class="resize-dim">${box.dim}</span>`
-                      : nothing}
-                  </div>`
-                )}
-                ${this._activeDragDiv
-                  ? html`<div
-                      class="layout-divider dragging ${this._activeDragDiv.axis}"
-                      style=${divStyle(this._activeDragDiv)}
-                    ></div>`
-                  : nothing}
-                ${selRect && !this._activeDragDiv && !this._hoveredDiv
-                  ? html`<div
-                      class="cell-split-pill"
-                      style="left:${(selRect[0] + selRect[2]) * 100}%;top:${selRect[1] * 100}%"
-                      @pointerdown=${(e: Event) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        class="reset pill-icon ${canH2 ? "" : "disabled"}"
-                        aria-disabled=${canH2 ? "false" : "true"}
-                        aria-label=${canH2 ? "Split into 2 columns" : h2Reason}
-                        @mouseenter=${() => {
-                          if (canH2) {
-                            this._disabledSplitHint = null;
-                            this._splitPreview = { slot: pillSlot, axis: "h", parts: 2 };
-                          } else {
-                            this._disabledSplitHint = h2Reason;
-                          }
-                        }}
-                        @mouseleave=${() => {
-                          this._splitPreview = null;
-                          this._disabledSplitHint = null;
-                        }}
-                        @click=${() => {
-                          if (canH2) this._splitCell(pillSlot, "h", 2);
-                        }}
-                      >Split ⬌</button>
-                      ${canH3
-                        ? html`<button
-                            type="button"
-                            class="reset pill-icon"
-                            aria-label="Split into 3 columns"
-                            @mouseenter=${() => {
-                              this._disabledSplitHint = null;
-                              this._splitPreview = { slot: pillSlot, axis: "h", parts: 3 };
-                            }}
-                            @mouseleave=${() => (this._splitPreview = null)}
-                            @click=${() => this._splitCell(pillSlot, "h", 3)}
-                          >3⬌</button>`
-                        : nothing}
-                      <button
-                        type="button"
-                        class="reset pill-icon ${canV2 ? "" : "disabled"}"
-                        aria-disabled=${canV2 ? "false" : "true"}
-                        aria-label=${canV2 ? "Split into 2 rows" : v2Reason}
-                        @mouseenter=${() => {
-                          if (canV2) {
-                            this._disabledSplitHint = null;
-                            this._splitPreview = { slot: pillSlot, axis: "v", parts: 2 };
-                          } else {
-                            this._disabledSplitHint = v2Reason;
-                          }
-                        }}
-                        @mouseleave=${() => {
-                          this._splitPreview = null;
-                          this._disabledSplitHint = null;
-                        }}
-                        @click=${() => {
-                          if (canV2) this._splitCell(pillSlot, "v", 2);
-                        }}
-                      >Split ⬍</button>
-                      ${canV3
-                        ? html`<button
-                            type="button"
-                            class="reset pill-icon"
-                            aria-label="Split into 3 rows"
-                            @mouseenter=${() => {
-                              this._disabledSplitHint = null;
-                              this._splitPreview = { slot: pillSlot, axis: "v", parts: 3 };
-                            }}
-                            @mouseleave=${() => (this._splitPreview = null)}
-                            @click=${() => this._splitCell(pillSlot, "v", 3)}
-                          >3⬍</button>`
-                        : nothing}
-                    </div>`
-                  : nothing}
-                ${cellDivs.map((div) => {
-                  const seamKey = `${div.axis}:${Math.round(div.pos * 100)}`;
-                  const mergingThis =
-                    this._mergePreview !== null &&
-                    this._mergePreview[0] === div.before[0] &&
-                    this._mergePreview[1] === div.after[0];
-                  const hintVisible = this._hoveredSeam === seamKey;
-                  return html`<div
-                    class="layout-divider ${div.axis} ${hintVisible ? "seam-hint" : ""} ${mergingThis ? "merging-hide-line" : ""}"
-                    style=${divStyle(div)}
-                    role="separator"
-                    aria-orientation=${div.axis === "v" ? "vertical" : "horizontal"}
-                    aria-label="Drag to resize this cell edge"
-                    @mouseenter=${() => {
-                      this._hoveredSeam = seamKey;
-                      this._hoveredDiv = div;
-                    }}
-                    @mouseleave=${() => {
-                      this._hoveredDiv = null;
-                      this._mergePreview = null;
-                      if (this._hoveredSeam === seamKey) this._hoveredSeam = null;
-                    }}
-                    @pointerdown=${(e: PointerEvent) => this._startDividerDrag(e, div)}
-                  >
-                    <button
-                      type="button"
-                      class="reset merge-chip"
-                      aria-label="Merge these two cells"
-                      @pointerdown=${(e: Event) => e.stopPropagation()}
-                      @mouseenter=${() => (this._mergePreview = [div.before[0], div.after[0]])}
-                      @mouseleave=${() => (this._mergePreview = null)}
-                      @click=${(e: Event) => {
-                        e.stopPropagation();
-                        this._mergePair(div.before[0], div.after[0]);
-                      }}
-                    >
-                      ${div.axis === "v" ? "⇄" : "⇅"}
-                    </button>
-                  </div>`;
-                })}
-                ${alignedDivs.map((div) => {
-                  const seamKey = `${div.axis}:${Math.round(div.pos * 100)}`;
-                  const hasCellPairs = cellDivs.some(
-                    (c) => c.axis === div.axis && Math.abs(c.pos - div.pos) < 0.015
-                  );
-                  const activeSeam = this._hoveredSeam === seamKey;
-                  const hintVisible = hasCellPairs && activeSeam;
-                  return html`<div
-                    class="layout-divider full-seam ${div.axis} ${activeSeam ? "active-seam" : ""}"
-                    style=${divStyle(div)}
-                  >
-                    <div
-                      class="junction-hit ${div.axis} ${hasCellPairs ? "" : "full"} ${hintVisible ? "hint" : ""}"
-                      role="separator"
-                      aria-orientation=${div.axis === "v" ? "vertical" : "horizontal"}
-                      aria-label="Drag to resize entire seam"
-                      @mouseenter=${() => {
-                        this._hoveredSeam = seamKey;
-                        this._hoveredDiv = div;
-                      }}
-                      @mouseleave=${() => {
-                        this._hoveredDiv = null;
-                        if (this._hoveredSeam === seamKey) this._hoveredSeam = null;
-                      }}
-                      @pointerdown=${(e: PointerEvent) => this._startDividerDrag(e, div)}
-                    >
-                      ${hasCellPairs
-                        ? html`<span class="seam-chip" aria-hidden="true"
-                            >${div.axis === "v" ? "⇔" : "⇕"}</span
-                          >`
-                        : nothing}
-                    </div>
-                  </div>`;
-                })}
-                ${actionHint
-                  ? html`<div
-                      class="action-hint ${actionHint.disabled ? "disabled" : ""}"
-                      role="status"
-                      aria-live="polite"
-                    >
-                      ${actionHint.text}
-                    </div>`
-                  : nothing}
-              `;
-            })()}
-          </div>
+            @split-slot=${(e: CustomEvent<OverlayEvents["split-slot"]>) =>
+              this._splitCell(e.detail.slot, e.detail.axis, e.detail.parts)}
+            @merge-slots=${(e: CustomEvent<OverlayEvents["merge-slots"]>) =>
+              this._mergePair(e.detail.keep, e.detail.drop)}
+            @resize-preview=${(e: CustomEvent<OverlayEvents["resize-preview"]>) => {
+              this._liveView = e.detail.view;
+            }}
+            @resize-commit=${(e: CustomEvent<OverlayEvents["resize-commit"]>) =>
+              this._commitResize(e.detail)}
+          ></gm-layout-overlay>
           ${this._renderAnimationState()}
           <div slot="empty" class="screen-empty">
             ${this._preview.error ? nothing : html`<ha-spinner size="s"></ha-spinner>`}
@@ -1344,7 +968,7 @@ export class GmViewEditor extends LitElement {
     `;
   }
 
-  private _renderInspector() {
+  private _renderInspector(problems: Map<number, CellProblem[]>) {
     const tab = (id: Tab, label: string) => html`<button
       role="tab"
       class="reset tab ${this._tab === id ? "active" : ""}"
@@ -1362,30 +986,31 @@ export class GmViewEditor extends LitElement {
           ${tab("widget", `Slot ${this._slot + 1}`)} ${tab("view", "Layout & theme")}
         </div>
         <div class="panel" role="tabpanel">
-          ${this._tab === "widget" ? this._renderWidgetTab() : this._renderViewTab()}
+          ${this._tab === "widget" ? this._renderWidgetTab(problems) : this._renderViewTab()}
         </div>
       </ha-card>
     `;
   }
 
-  private _renderWidgetTab() {
+  private _renderWidgetTab(problems: Map<number, CellProblem[]>) {
     const widget = widgetAt(this._draft, this._slot);
     const schema = widget?.type ? this.config.widget_types[widget.type] : undefined;
     if (this._selectedDevice) {
-      return this._renderDisplayOverrideTab(this._selectedDevice, widget, schema);
+      return this._renderDisplayOverrideTab(this._selectedDevice, widget, schema, problems);
     }
     if (!widget?.type || !schema || this._changingType) {
       // A type the panel doesn't know says so above the picker
-      const problems = this._changingType ? undefined : this._cellProblems().get(this._slot);
-      return html`${this._renderProblems(problems)}${this._renderPicker(widget?.type)}`;
+      const found = this._changingType ? undefined : problems.get(this._slot);
+      return html`${this._renderProblems(found)}${this._renderPicker(widget?.type)}`;
     }
-    return this._renderWidget(widget, schema);
+    return this._renderWidget(widget, schema, problems);
   }
 
   private _renderDisplayOverrideTab(
     device: DeviceConfig,
     widget: WidgetConfig | undefined,
-    schema: WidgetTypeSchema | undefined
+    schema: WidgetTypeSchema | undefined,
+    problems: Map<number, CellProblem[]>
   ) {
     const slot = this._slot;
     const deviceOverrides = this._overridesDraft[device.entry_id] ?? {};
@@ -1416,7 +1041,7 @@ export class GmViewEditor extends LitElement {
             >`
           : nothing}
       </div>
-      ${this._renderProblems(this._cellProblems().get(slot))}
+      ${this._renderProblems(problems.get(slot))}
       ${this._renderMiniMap()}
       ${!widget?.type || !schema
         ? html`<p class="muted">
@@ -1586,7 +1211,11 @@ export class GmViewEditor extends LitElement {
     </div>`;
   }
 
-  private _renderWidget(widget: WidgetConfig, schema: WidgetTypeSchema) {
+  private _renderWidget(
+    widget: WidgetConfig,
+    schema: WidgetTypeSchema,
+    problems: Map<number, CellProblem[]>
+  ) {
     const slot = this._slot;
     return html`
       <div class="widget-head">
@@ -1601,7 +1230,7 @@ export class GmViewEditor extends LitElement {
           @action=${() => this._edit(clearSlot(this._draft, slot))}
         ></gm-menu>
       </div>
-      ${this._renderProblems(this._cellProblems().get(slot))}
+      ${this._renderProblems(problems.get(slot))}
       ${this._renderMiniMap()}
       ${schema.needs_entity
         ? html`<ha-selector
@@ -1823,70 +1452,6 @@ export class GmViewEditor extends LitElement {
       }
       .narrow .stage-caption {
         display: none;
-      }
-      .overlay {
-        position: absolute;
-        inset: 0;
-      }
-      .slot-hit {
-        position: absolute;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 0;
-        margin: 0;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        cursor: pointer;
-        color: rgba(255, 255, 255, 0.85);
-        --mdc-icon-size: 28px;
-        transition: box-shadow 0.12s, background 0.12s;
-      }
-      .slot-hit:hover {
-        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
-      }
-      .slot-hit.empty {
-        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
-        background-image: linear-gradient(rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.06));
-        outline: 1px dashed rgba(255, 255, 255, 0.45);
-        outline-offset: -5px;
-      }
-      .slot-hit.selected {
-        box-shadow:
-          inset 0 0 0 3px var(--primary-color),
-          0 0 0 1px rgba(0, 0, 0, 0.4);
-        background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
-      }
-      .slot-hit.drop {
-        box-shadow: inset 0 0 0 2px var(--accent-color, var(--primary-color));
-      }
-      .slot-hit:focus-visible {
-        outline: 2px solid #fff;
-        outline-offset: -6px;
-      }
-      /* A cell with a problem: a badge in its corner, over the picture. */
-      .slot-problem {
-        position: absolute;
-        top: 5px;
-        right: 5px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 18px;
-        height: 18px;
-        border-radius: 50%;
-        box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6);
-        pointer-events: none;
-        --mdc-icon-size: 14px;
-      }
-      .slot-problem.warning {
-        background: var(--warning-color, #ffa600);
-        color: rgba(0, 0, 0, 0.87);
-      }
-      .slot-problem.info {
-        background: var(--info-color, #039be5);
-        color: #fff;
       }
       .cell-problems ul {
         margin: 0;
@@ -2157,17 +1722,6 @@ export class GmViewEditor extends LitElement {
         border-radius: 50%;
         background: var(--primary-color);
       }
-      .slot-override-dot {
-        position: absolute;
-        bottom: 6px;
-        left: 6px;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--primary-color);
-        box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7);
-        pointer-events: none;
-      }
       .override-banner {
         display: flex;
         align-items: center;
@@ -2188,261 +1742,6 @@ export class GmViewEditor extends LitElement {
       .override-banner ha-button {
         flex: none;
         white-space: nowrap;
-      }
-      .layout-divider {
-        position: absolute;
-        z-index: 6;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        touch-action: none;
-      }
-      .layout-divider.v {
-        width: 14px;
-        margin-left: -7px;
-        cursor: col-resize;
-      }
-      .layout-divider.h {
-        height: 14px;
-        margin-top: -7px;
-        cursor: row-resize;
-      }
-      .layout-divider.full-seam {
-        pointer-events: none;
-        z-index: 7;
-      }
-      .layout-divider.full-seam.active-seam {
-        z-index: 9;
-      }
-      .junction-hit {
-        pointer-events: auto;
-        position: absolute;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-      }
-      .seam-chip {
-        width: 22px;
-        height: 22px;
-        border-radius: 999px;
-        background: rgba(18, 22, 30, 0.88);
-        border: 1px solid rgba(255, 255, 255, 0.35);
-        color: rgba(255, 255, 255, 0.85);
-        font-size: 11px;
-        line-height: 20px;
-        text-align: center;
-        opacity: 0;
-        transform: scale(0.85);
-        transition: opacity 0.14s ease, transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
-        pointer-events: none;
-      }
-      .junction-hit.hint .seam-chip {
-        opacity: 0.75;
-        transform: scale(0.95);
-      }
-      .junction-hit:hover .seam-chip {
-        opacity: 1;
-        transform: scale(1);
-        background: var(--primary-color);
-        border-color: var(--primary-color);
-        color: #fff;
-      }
-      .junction-hit.v {
-        width: 14px;
-        height: max(33.33%, 44px);
-        cursor: col-resize;
-      }
-      .junction-hit.h {
-        height: 14px;
-        width: max(33.33%, 44px);
-        cursor: row-resize;
-      }
-      .junction-hit.v.full {
-        height: 100%;
-      }
-      .junction-hit.h.full {
-        width: 100%;
-      }
-      .layout-divider::after {
-        content: "";
-        border-radius: 99px;
-        background: var(--primary-color);
-        opacity: 0;
-        transition: opacity 0.12s ease;
-      }
-      .layout-divider.v::after {
-        width: 2px;
-        height: calc(100% - 8px);
-      }
-      .layout-divider.h::after {
-        height: 2px;
-        width: calc(100% - 8px);
-      }
-      .layout-divider:hover::after,
-      .layout-divider.dragging::after {
-        opacity: 1;
-      }
-      .layout-divider.merging-hide-line::after {
-        opacity: 0;
-      }
-      .layout-divider.seam-hint .merge-chip {
-        opacity: 0.7;
-        transform: scale(0.92);
-      }
-      .layout-divider.dragging {
-        pointer-events: none;
-        z-index: 10;
-      }
-      .overlay.hovering-other:not(.previewing) .slot-hit.selected:not(.empty) {
-        background: transparent;
-        box-shadow: none;
-      }
-      .overlay.hovering-other:not(.previewing) .slot-hit.selected.empty {
-        background-color: transparent;
-        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
-      }
-      .overlay.previewing .slot-hit.selected,
-      .overlay.previewing .slot-hit.empty,
-      .overlay.previewing .slot-hit:hover {
-        border-color: transparent;
-        background: transparent;
-        background-image: none;
-        box-shadow: none;
-        outline: none;
-      }
-      .overlay.previewing .slot-hit.empty ha-svg-icon {
-        opacity: 0.45;
-      }
-      .resize-dim {
-        position: absolute;
-        bottom: 4px;
-        right: 6px;
-        padding: 1px 5px;
-        border-radius: 4px;
-        background: rgba(0, 0, 0, 0.78);
-        color: #fff;
-        font-size: 10px;
-        font-variant-numeric: tabular-nums;
-        pointer-events: none;
-      }
-      .merge-chip {
-        position: absolute;
-        z-index: 8;
-        width: 22px;
-        height: 22px;
-        border-radius: 999px;
-        background: rgba(18, 22, 30, 0.92);
-        border: 1px solid var(--primary-color);
-        color: #fff;
-        font-size: 11px;
-        line-height: 20px;
-        text-align: center;
-        cursor: pointer;
-        opacity: 0;
-        transform: scale(0.85);
-        transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
-        pointer-events: none;
-      }
-      .layout-divider:hover .merge-chip,
-      .layout-divider:focus-within .merge-chip {
-        opacity: 1;
-        transform: scale(1);
-        pointer-events: auto;
-      }
-      .merge-chip:hover {
-        background: var(--primary-color);
-      }
-      .cell-split-pill {
-        position: absolute;
-        z-index: 9;
-        transform: translate(calc(-100% - 6px), 6px);
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 7px;
-        background: rgba(16, 20, 28, 0.88);
-        border: 1px solid rgba(255, 255, 255, 0.18);
-        backdrop-filter: blur(6px);
-        opacity: 0;
-        transition: opacity 0.14s ease;
-      }
-      .overlay:hover .cell-split-pill,
-      .cell-split-pill:focus-within {
-        opacity: 1;
-      }
-      /* A touchscreen has no hover to reveal these with, and a keyboard has
-         no pointer: show them when either is what's driving. */
-      @media (hover: none) {
-        .cell-split-pill,
-        .merge-chip {
-          opacity: 1;
-          transform: scale(1);
-          pointer-events: auto;
-        }
-      }
-      .pill-icon {
-        position: relative;
-        padding: 2px 6px;
-        border-radius: 5px;
-        font-size: 11px;
-        line-height: 16px;
-        color: rgba(255, 255, 255, 0.9);
-        cursor: pointer;
-      }
-      .pill-icon:hover:not(.disabled) {
-        background: var(--primary-color);
-        color: #fff;
-      }
-      .pill-icon.disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
-      .action-hint {
-        position: absolute;
-        left: 50%;
-        bottom: 10px;
-        transform: translateX(-50%);
-        z-index: 15;
-        max-width: calc(100% - 20px);
-        padding: 5px 12px;
-        border-radius: 999px;
-        background: rgba(14, 17, 23, 0.9);
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
-        backdrop-filter: blur(8px);
-        color: rgba(255, 255, 255, 0.94);
-        font-size: 12px;
-        font-weight: 500;
-        line-height: 16px;
-        letter-spacing: 0.01em;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        pointer-events: none;
-        animation: hint-in 0.12s ease-out;
-      }
-      .action-hint.disabled {
-        border-color: rgba(255, 166, 0, 0.45);
-        color: #ffd180;
-      }
-      @keyframes hint-in {
-        from {
-          opacity: 0;
-          transform: translate(-50%, 4px);
-        }
-        to {
-          opacity: 1;
-          transform: translate(-50%, 0);
-        }
-      }
-      .ghost-merge-box {
-        position: absolute;
-        box-sizing: border-box;
-        z-index: 5;
-        pointer-events: none;
-        border-radius: 6px;
-        border: 2px dashed var(--primary-color);
-        background: rgba(56, 189, 248, 0.16);
       }
     `,
   ];

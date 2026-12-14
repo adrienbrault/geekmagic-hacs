@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import { GeekMagicApi, limited, pngUrl } from "./api";
 import { errorMessage } from "./preview-queue";
+import { notify } from "./notify";
 import { plural, suggestName, viewMeta } from "./format";
 import { mdi, shared } from "./styles";
 import { everyMinute } from "./minute-timer";
@@ -147,12 +148,6 @@ export class GeekMagicPanel extends LitElement {
 
   // ---- data ------------------------------------------------------------------------
 
-  private _notify(message: string): void {
-    this.dispatchEvent(
-      new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true })
-    );
-  }
-
   private async _load(): Promise<void> {
     try {
       const [config, views, devices] = await Promise.all([
@@ -255,7 +250,7 @@ export class GeekMagicPanel extends LitElement {
       this._views = [...this._views, copy];
       void this._renderThumbs();
     } catch (err) {
-      this._notify(`Couldn't duplicate "${view.name}": ${errorMessage(err)}`);
+      notify(this, `Couldn't duplicate "${view.name}": ${errorMessage(err)}`);
     }
   }
 
@@ -264,10 +259,10 @@ export class GeekMagicPanel extends LitElement {
     try {
       await this._api.deleteView(view.id);
       this._views = this._views.filter((v) => v.id !== view.id);
-      this._notify(`Deleted "${view.name}"`);
+      notify(this, `Deleted "${view.name}"`);
       this._refreshDevices();
     } catch (err) {
-      this._notify(`Couldn't delete "${view.name}": ${errorMessage(err)}`);
+      notify(this, `Couldn't delete "${view.name}": ${errorMessage(err)}`);
     }
   }
 
