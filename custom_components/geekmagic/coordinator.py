@@ -11,9 +11,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import __version__ as ha_version
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -95,6 +95,10 @@ CYCLE_DEADLINE_SLACK = 0.5  # seconds
 # out, or gives one that isn't a number of seconds (services.yaml documents
 # the same 10).
 DEFAULT_NOTIFICATION_SECONDS = 10
+
+# Debounce window for event-driven instant updates on in-memory frame devices
+# (e.g. SmallTV-Max, where writes_to_flash=False and pushes take ~140 ms).
+INSTANT_UPDATE_DEBOUNCE_SECONDS = 0.25
 
 
 def _notification_seconds(value: object) -> float:
@@ -243,6 +247,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             interval,
         )
 
+        # Event-driven instant updates for in-memory frame devices (writes_to_flash=False)
+        self._state_unsub: CALLBACK_TYPE | None = None
+        self._instant_refresh_cancel: CALLBACK_TYPE | None = None
+        self._tracked_entities: frozenset[str] = frozenset()
+
         # Initialize screens
         self._setup_screens()
         self._apply_update_interval()
@@ -311,6 +320,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 self._current_screen,
             )
             self._current_screen = 0
+
+        self._sync_instant_entity_listeners()
 
     def _setup_from_global_views(self, view_ids: list[str]) -> None:
         """Set up layouts from global views in store.
@@ -1139,6 +1150,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     old_screen = self._current_screen
                     self._current_screen = target
                     self._last_screen_change = now
+                    self._sync_instant_entity_listeners()
                     _LOGGER.debug(
                         "Auto-cycled screen from %d to %d",
                         old_screen,
@@ -1761,6 +1773,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._current_screen = value
             self._last_screen_change = time.time()
             self._custom_display_requested = True
+            self._sync_instant_entity_listeners()
 
     async def async_set_brightness(self, brightness: float) -> None:
         """Set display brightness.
@@ -1814,6 +1827,83 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         except AttributeError:
             pass
         return True
+
+    @property
+    def _writes_to_flash(self) -> bool:
+        """Return whether each frame push writes to device flash."""
+        try:
+            value = self.device.capabilities.writes_to_flash
+            if isinstance(value, bool):
+                return value
+        except AttributeError:
+            pass
+        return True
+
+    def _active_screen_entities(self) -> frozenset[str]:
+        """Return entity IDs displayed by widgets on the current screen."""
+        if not (0 <= self._current_screen < len(self._layouts)):
+            return frozenset()
+        entities: set[str] = set()
+        for widget in layout_widgets(self._layouts[self._current_screen]):
+            for entity_id in widget.get_entities():
+                if entity_id:
+                    entities.add(entity_id)
+        return frozenset(entities)
+
+    def _sync_instant_entity_listeners(self) -> None:
+        """Subscribe to active view entities for instant pushes on RAM-frame devices."""
+        if self._writes_to_flash:
+            return
+        entities = self._active_screen_entities()
+        if entities == self._tracked_entities and self._state_unsub is not None:
+            return
+        if self._state_unsub is not None:
+            self._state_unsub()
+            self._state_unsub = None
+        self._tracked_entities = entities
+        if not entities or not hasattr(self.hass, "bus"):
+            return
+        self._state_unsub = async_track_state_change_event(
+            self.hass,
+            sorted(entities),
+            self._handle_tracked_entity_change,
+        )
+        _LOGGER.debug(
+            "Tracking %d entities for instant updates on %s",
+            len(entities),
+            self.device.host,
+        )
+
+    @callback
+    def _handle_tracked_entity_change(self, event: Event) -> None:
+        """Schedule a debounced refresh when a displayed entity changes state."""
+        if self._paused or self._display_mode == "builtin" or self._device_offline:
+            return
+        if self._instant_refresh_cancel is not None:
+            return
+        self._instant_refresh_cancel = async_call_later(
+            self.hass,
+            INSTANT_UPDATE_DEBOUNCE_SECONDS,
+            self._run_instant_refresh,
+        )
+
+    @callback
+    def _run_instant_refresh(self, _now: datetime) -> None:
+        """Trigger the debounced instant refresh."""
+        self._instant_refresh_cancel = None
+        if self._paused or self._display_mode == "builtin" or self._device_offline:
+            return
+        self.hass.async_create_task(self.async_request_refresh())
+
+    def async_cleanup_listeners(self) -> None:
+        """Cancel any instant-update listeners and timers on unload."""
+        if self._state_unsub is not None:
+            self._state_unsub()
+            self._state_unsub = None
+        if self._instant_refresh_cancel is not None:
+            self._instant_refresh_cancel()
+            self._instant_refresh_cancel = None
+        self._tracked_entities = frozenset()
 
     @property
     def _respects_manual_screen_switch(self) -> bool:

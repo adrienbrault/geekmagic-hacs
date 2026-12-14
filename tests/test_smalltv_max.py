@@ -467,3 +467,37 @@ class TestCoordinatorSmallTvMax:
             session.get.call_args_list[-1].args[0]
             == "http://10.0.0.50/api/buzzer/set?profile=2&preview=1&persist=1"
         )
+
+    @pytest.mark.asyncio
+    async def test_instant_updates_track_active_view_entities_on_ram_device(self, hass):
+        """In-memory frame devices subscribe to active view entities and debounce refreshes."""
+        device = GeekMagicDevice("10.0.0.50", model=MODEL_MAX)
+        coordinator = GeekMagicCoordinator(
+            hass=hass,
+            device=device,
+            options={
+                "screens": [
+                    {
+                        "name": "Live",
+                        "layout": LAYOUT_GRID_2X2,
+                        "widgets": [
+                            {"type": "entity", "slot": 0, "entity_id": "sensor.solar_power"},
+                            {"type": "clock", "slot": 1},
+                        ],
+                    }
+                ]
+            },
+        )
+        assert coordinator._writes_to_flash is False
+        assert coordinator._tracked_entities == frozenset({"sensor.solar_power"})
+        assert coordinator._state_unsub is not None
+
+        coordinator.async_request_refresh = AsyncMock()
+        hass.states.async_set("sensor.solar_power", "2450")
+        await hass.async_block_till_done()
+        assert coordinator._instant_refresh_cancel is not None
+
+        # Cleanup unsubscribes cleanly
+        coordinator.async_cleanup_listeners()
+        assert coordinator._state_unsub is None
+        assert coordinator._instant_refresh_cancel is None
