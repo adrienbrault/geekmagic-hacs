@@ -24,9 +24,9 @@ from ..const import (
     LAYOUT_SLOT_COUNTS,
     THEME_OPTIONS,
 )
-from ..layouts.custom import MAX_CUSTOM_SLOTS, normalize_custom_slots
+from ..layouts.custom import normalize_custom_slots, validate_custom_slots
 from ..problems import is_number
-from ..widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, stored_slot
+from ..widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, entity_in_options, stored_slot
 from ..widgets.html import template_syntax_error
 
 _HEX_COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
@@ -152,18 +152,6 @@ def _check_rows(
     return rows
 
 
-def entity_in_options(widget_type: Any) -> bool:
-    """Whether a widget type keeps its entity in ``options.entity_id``.
-
-    The html and text widgets have no widget-level entity picker in the
-    panel (``needs_entity`` is off) but an Entity option, which wins over
-    a widget-level ``entity_id``. Agents get one field for both:
-    ``entity_id``, stored where the panel edits it.
-    """
-    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
-    return any(spec["key"] == "entity_id" for spec in schema.get("options", []))
-
-
 def widget_entity(config: dict[str, Any]) -> str | None:
     """The entity a stored widget shows (its Entity option, for html and text)."""
     options = config.get("options")
@@ -277,33 +265,6 @@ def view_slot_count(view: dict[str, Any]) -> int:
     if layout_id == LAYOUT_CUSTOM:
         return len(normalize_custom_slots(view.get(CONF_CUSTOM_SLOTS)))
     return LAYOUT_SLOT_COUNTS.get(str(layout_id), 4)
-
-
-def validate_custom_slots(raw: Any, where: str, errors: list[str]) -> list[list[float]] | None:
-    """Validate normalized ``[[x, y, w, h], ...]`` custom_slots into ``errors``."""
-    if not isinstance(raw, list) or not raw:
-        errors.append(f"{where}custom_slots: expected a non-empty list of [x, y, w, h] rects")
-        return None
-    if len(raw) > MAX_CUSTOM_SLOTS:
-        errors.append(f"{where}custom_slots: at most {MAX_CUSTOM_SLOTS} slots (got {len(raw)})")
-        return None
-    cleaned: list[list[float]] = []
-    for idx, item in enumerate(raw):
-        if not isinstance(item, (list, tuple)) or len(item) != 4:
-            errors.append(f"{where}custom_slots[{idx}]: expected [x, y, w, h]")
-            continue
-        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in item):
-            errors.append(f"{where}custom_slots[{idx}]: coordinates must be numbers")
-            continue
-        x, y, w, h = (float(item[0]), float(item[1]), float(item[2]), float(item[3]))
-        if not (0.0 <= x < 1.0 and 0.0 <= y < 1.0 and w > 0.0 and h > 0.0):
-            errors.append(f"{where}custom_slots[{idx}]: need 0 <= x,y < 1 and w,h > 0")
-            continue
-        if x + w > 1.0 + 1e-6 or y + h > 1.0 + 1e-6:
-            errors.append(f"{where}custom_slots[{idx}]: rect extends past 1.0")
-            continue
-        cleaned.append([x, y, min(w, 1.0 - x), min(h, 1.0 - y)])
-    return cleaned if not errors else None
 
 
 def layout_theme_errors(

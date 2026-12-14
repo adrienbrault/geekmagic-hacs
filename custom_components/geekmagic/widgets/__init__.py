@@ -15,6 +15,7 @@ from .clock import ClockWidget
 from .datetime import DateTimeWidget
 from .entity import EntityWidget
 from .gauge import GaugeWidget
+from .helpers import stored_rgb
 from .html import HtmlWidget
 from .icon import IconWidget
 from .image import ImageWidget
@@ -96,25 +97,6 @@ WIDGET_TYPE_SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 
-def _stored_color(value: object) -> tuple[int, int, int] | None:
-    """A stored widget colour as an RGB tuple, or None when it isn't one.
-
-    The panel saves ``[r, g, b]``, but a view can be hand-edited, imported
-    or migrated, so the value may be anything. An unreadable colour is
-    dropped — the widget falls back to its theme accent — instead of
-    raising: ``build_layout`` calls this once per widget, and one bad
-    field must not cost the whole view (never mind the device's setup).
-    Channels are clamped so a stored ``300`` cannot emit invalid CSS.
-    """
-    if not isinstance(value, list | tuple) or len(value) != 3:
-        return None
-    try:
-        red, green, blue = (int(channel) for channel in value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return (max(0, min(255, red)), max(0, min(255, green)), max(0, min(255, blue)))
-
-
 def stored_slot(widget_config: Mapping[str, Any]) -> int | None:
     """A stored widget's slot index, or None when it isn't a whole number.
 
@@ -131,6 +113,20 @@ def stored_slot(widget_config: Mapping[str, Any]) -> int | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return slot if slot == raw or isinstance(raw, str) else None
+
+
+def entity_in_options(widget_type: Any) -> bool:
+    """Whether a widget type keeps its entity in ``options.entity_id``.
+
+    The html and text widgets have no widget-level entity picker in the
+    panel (``needs_entity`` is off) but an Entity option, which wins over
+    a widget-level ``entity_id``. Callers that move an entity around (the
+    AI tools, per-display slot overrides) have to know which of the two
+    a widget reads, and this is the schema's answer — not a list of type
+    names that drifts when a widget gains an Entity option.
+    """
+    schema = WIDGET_TYPE_SCHEMAS.get(widget_type) or {}
+    return any(spec["key"] == "entity_id" for spec in schema.get("options", []))
 
 
 def build_widget(widget_config: Mapping[str, Any]) -> Widget | None:
@@ -158,7 +154,7 @@ def build_widget(widget_config: Mapping[str, Any]) -> Widget | None:
         slot=slot if slot is not None else 0,
         entity_id=str(entity_id) if entity_id is not None else None,
         label=str(label) if label is not None else None,
-        color=_stored_color(widget_config.get("color")),
+        color=stored_rgb(widget_config.get("color")),
         options=cast("dict[str, Any]", widget_config.get("options") or {}),
     )
     try:

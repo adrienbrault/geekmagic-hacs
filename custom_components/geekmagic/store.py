@@ -7,6 +7,7 @@ Uses Home Assistant's built-in Store class for persistence.
 from __future__ import annotations
 
 import logging
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -17,7 +18,13 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, LAYOUT_GRID_2X2, THEME_CLASSIC
+from .const import (
+    DOMAIN,
+    LAYOUT_CUSTOM,
+    LAYOUT_GRID_2X2,
+    THEME_CLASSIC,
+    THEME_WATCHOS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +62,9 @@ class GeekMagicStore:
 
     def _notify_listeners(self) -> None:
         """Notify all listeners of data change."""
-        for listener in self._listeners:
+        # A listener may remove itself (or another) from the callback, so
+        # iterate a copy: mutating the list mid-loop skips or re-runs entries.
+        for listener in list(self._listeners):
             try:
                 listener()
             except Exception:
@@ -69,12 +78,14 @@ class GeekMagicStore:
             listener: Callback to invoke on updates
 
         Returns:
-            Function to remove the listener
+            Function to remove the listener (idempotent: calling it twice
+            is fine, as a caller may both tear down and let GC do it)
         """
         self._listeners.append(listener)
 
         def remove_listener() -> None:
-            self._listeners.remove(listener)
+            if listener in self._listeners:
+                self._listeners.remove(listener)
 
         return remove_listener
 
@@ -108,7 +119,7 @@ class GeekMagicStore:
         self,
         name: str,
         layout: str = LAYOUT_GRID_2X2,
-        theme: str = THEME_CLASSIC,
+        theme: str = THEME_WATCHOS,
         widgets: list[dict[str, Any]] | None = None,
         custom_slots: list[list[float]] | None = None,
     ) -> str:
@@ -136,7 +147,9 @@ class GeekMagicStore:
             "created_at": now,
             "updated_at": now,
         }
-        if custom_slots is not None:
+        # Rects belong to the custom layout alone: storing them on a preset
+        # would have the view come back with rects a preset has no use for.
+        if custom_slots is not None and layout == LAYOUT_CUSTOM:
             entry["custom_slots"] = custom_slots
         self._data["views"][view_id] = entry
 
@@ -172,11 +185,11 @@ class GeekMagicStore:
                     view.pop("custom_slots", None)
                 else:
                     view[key] = value
-        if (
-            updates.get("layout")
-            and updates["layout"] != "custom"
-            and "custom_slots" not in updates
-        ):
+        # The layout the view now has decides (the loop above applied it):
+        # rects mean something to the custom layout alone, so a view on a
+        # preset never keeps them — not ones it already had, not ones this
+        # update carried.
+        if view.get("layout") != LAYOUT_CUSTOM:
             view.pop("custom_slots", None)
 
         view["updated_at"] = dt_util.utcnow().isoformat()
@@ -224,7 +237,9 @@ class GeekMagicStore:
             name=name,
             layout=source["layout"],
             theme=source["theme"],
-            widgets=source.get("widgets", []).copy(),
+            # Deep: the copy shares nothing with the original, so editing
+            # one view's widget options cannot reach into the other.
+            widgets=deepcopy(source.get("widgets", [])),
             custom_slots=[list(r) for r in slots] if isinstance(slots, list) else None,
         )
 

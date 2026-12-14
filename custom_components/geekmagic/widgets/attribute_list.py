@@ -12,6 +12,7 @@ from ._cardfit import fit_caption_sized
 from ._cellkit import cell_box_px, cell_padding, hairline_css
 from ._textfit import TextMetrics, metrics_for
 from .base import Widget, WidgetConfig
+from .helpers import stored_rgb
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -123,11 +124,8 @@ class AttributeListWidget(Widget):
             if isinstance(attr_config, dict):
                 key = attr_config.get("key", "")
                 label = attr_config.get("label", key)
-                raw_color = attr_config.get("color")
-                if isinstance(raw_color, list | tuple) and len(raw_color) == 3:
-                    color = css_rgb(tuple(raw_color))
-                else:
-                    color = default_color
+                raw_color = stored_rgb(attr_config.get("color"))
+                color = css_rgb(raw_color) if raw_color is not None else default_color
             else:
                 # Simple string format: the attribute name is the label.
                 key = str(attr_config)

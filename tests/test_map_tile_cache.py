@@ -164,3 +164,41 @@ def test_map_tile_cache_is_ha_free():
     }
     assert "homeassistant" not in imported
     assert "aiohttp" not in imported
+
+
+def test_evict_skips_a_tile_that_vanished_mid_pass(tmp_path, monkeypatch):
+    """A tile removed between the glob and the stat is skipped, not fatal:
+    one OSError used to abandon the whole eviction."""
+    for x in range(3):
+        write(tmp_path, ("streets", 8, x, 86), _tile(bytes(1000), url=f"u{x}"))
+
+    real_stat = Path.stat
+
+    def vanishing(self, **kwargs):
+        if self.parent.name == "1":
+            raise FileNotFoundError(self)
+        return real_stat(self, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", vanishing)
+    evict(tmp_path, max_bytes=0)
+
+    # rglob, not exists(): the patch above makes stat() raise for this tile.
+    assert [p.parent.name for p in tmp_path.rglob("*.png")] == ["1"]
+
+
+def test_evict_continues_past_a_file_it_cannot_remove(tmp_path, monkeypatch):
+    """Same, for the unlink: a locked tile must not stop the ones after it."""
+    for x in range(3):
+        write(tmp_path, ("streets", 8, x, 86), _tile(bytes(1000), url=f"u{x}"))
+
+    real_unlink = Path.unlink
+
+    def busy(self, missing_ok=False):
+        if self.parent.name == "1":
+            raise OSError("busy")
+        return real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", busy)
+    evict(tmp_path, max_bytes=0)
+
+    assert sorted(p.parent.name for p in tmp_path.rglob("*.png")) == ["1"]

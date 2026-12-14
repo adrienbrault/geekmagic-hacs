@@ -64,6 +64,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# Most entities the HA-wide forecast cache keeps (see ForecastCache._record_use).
+MAX_FORECAST_ENTRIES = 128
+
 
 async def async_fetch_entity_picture(hass: HomeAssistant, entity_id: str) -> bytes | None:
     """The picture an entity shows: a camera's snapshot, else its ``entity_picture``.
@@ -115,6 +118,8 @@ class ForecastCache:
         self._next_fetch: dict[str, float] = {}
         # entity_id -> the fetch in progress, which concurrent callers share
         self._inflight: dict[str, asyncio.Future[None]] = {}
+        # entity_id -> when it was last read, for the cap's eviction order
+        self._used: dict[str, float] = {}
 
     async def async_get(self, entity_id: str) -> list[dict[str, Any]] | None:
         """Return the entity's forecast, fetching it when due.
@@ -124,6 +129,7 @@ class ForecastCache:
         entity is being fetched (the panel renders every view's preview at
         once) waits for that fetch instead of getting nothing.
         """
+        self._record_use(entity_id)
         if (pending := self._inflight.get(entity_id)) is not None:
             await asyncio.shield(pending)
         elif (now := time.monotonic()) >= self._next_fetch.get(entity_id, 0.0):
@@ -135,6 +141,23 @@ class ForecastCache:
                 del self._inflight[entity_id]
                 future.set_result(None)
         return self._forecasts.get(entity_id)
+
+    def _record_use(self, entity_id: str) -> None:
+        """Note a read, and trim the cache back to ``MAX_FORECAST_ENTRIES``.
+
+        This cache is HA-wide and outlives every view: an entity a display
+        stopped showing, or one deleted months ago, would keep its forecast
+        (and its retry stamp) for the life of the process. Least recently
+        read goes first, so the entities on screen are the ones kept.
+        """
+        self._used[entity_id] = time.monotonic()
+        excess = len(self._used) - MAX_FORECAST_ENTRIES
+        if excess <= 0:
+            return
+        for stale in sorted(self._used, key=lambda e: self._used.get(e, 0.0))[:excess]:
+            self._used.pop(stale, None)
+            self._forecasts.pop(stale, None)
+            self._next_fetch.pop(stale, None)
 
     def invalidate(self) -> None:
         """Make every forecast refetch on its next request."""
@@ -279,6 +302,12 @@ class FrameInputs:
     async def async_gather(self, widgets: Iterable[Widget]) -> None:
         """Fetch every input ``widgets`` read, then render their templates.
 
+        The stages run in order: each fills a different buffer, but the
+        coordinator's cycle timing is sensitive to how many event-loop
+        hops a refresh takes (see
+        ``tests/test_ha_integration.py::TestViewCycleInterval``), so they
+        are not gathered into tasks.
+
         The templates render last, synchronously: the caller hands the
         frame to the executor with no await in between, so the widgets it
         renders are exactly those whose templates rendered (#184).
@@ -307,6 +336,18 @@ class FrameInputs:
                 rendered[widget] = templates
         self.templates = rendered
 
+    @staticmethod
+    def _keep_keys(mapping: dict[Any, Any], wanted: set[Any]) -> None:
+        """Drop cached buffers no widget of this frame reads any more.
+
+        ``FrameInputs`` lives as long as its display, and these buffers
+        only ever gained keys: a widget removed from a view would pin its
+        snapshot, album art, history or forecast until the integration
+        reloaded.
+        """
+        for key in mapping.keys() - wanted:
+            del mapping[key]
+
     async def async_fetch_camera_images(self, widgets: Iterable[Widget]) -> None:
         """Fetch the picture of every camera widget's entity.
 
@@ -323,6 +364,7 @@ class FrameInputs:
             elif isinstance(widget, HtmlWidget):
                 entity_ids.update(e for e in widget.picture_entities if not is_media_player(e))
         image_entity_ids = {e for e in entity_ids if is_image_entity(e)}
+        self._keep_keys(self.camera_images, entity_ids)
 
         cache = get_image_cache(self.hass)
         images: dict[str, Image.Image] = {}
@@ -358,6 +400,7 @@ class FrameInputs:
                     entity_ids.add(widget.config.entity_id)
             elif isinstance(widget, HtmlWidget):
                 entity_ids.update(e for e in widget.picture_entities if is_media_player(e))
+        self._keep_keys(self.media_images, entity_ids)
         await asyncio.gather(*(self._async_fetch_media_art(e) for e in entity_ids))
 
     async def _async_fetch_media_art(self, entity_id: str) -> None:
@@ -442,6 +485,7 @@ class FrameInputs:
                 series.add((widget.config.entity_id, widget.hours))
             elif isinstance(widget, HtmlWidget):
                 series.update(widget.history_series)
+        self._keep_keys(self.chart_history, series)
         if not series or (recorder := self._recorder()) is None:
             return
 
@@ -470,6 +514,10 @@ class FrameInputs:
             for widget in widgets
             if isinstance(widget, CandlestickWidget) and widget.config.entity_id
         ]
+        self._keep_keys(
+            self.candlestick_data,
+            {(entity_id, w.interval_seconds, w.candle_count) for entity_id, w in charts},
+        )
         if not charts or (recorder := self._recorder()) is None:
             return
 
@@ -524,6 +572,7 @@ class FrameInputs:
                     entity_ids.add(widget.config.entity_id)
             elif isinstance(widget, HtmlWidget):
                 entity_ids.update(widget.forecast_entities)
+        self._keep_keys(self.weather_forecasts, entity_ids)
         cache = get_forecast_cache(self.hass)
         for entity_id in entity_ids:
             if (forecast := await cache.async_get(entity_id)) is not None:

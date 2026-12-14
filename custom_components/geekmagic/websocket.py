@@ -26,15 +26,17 @@ from .const import (
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
+    LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
     MAX_IMAGE_SIZE,
-    THEME_CLASSIC,
     THEME_OPTIONS,
+    THEME_WATCHOS,
 )
 from .engine_probe import async_engine_ready
 from .frame import FrameInputs, resolve_display_context
+from .layouts.custom import validate_custom_slots
 from .problems import Problem, merge, render_checked, view_problems
 from .renderer import Renderer
 from .services import (
@@ -159,6 +161,36 @@ def _layout_rects(layout_type: str) -> list[list[float]]:
 # =============================================================================
 
 
+def _require_store(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> GeekMagicStore | None:
+    """The view store, or None with the reason already sent to the caller.
+
+    The integration is what puts it in ``hass.data``, so a command arriving
+    before setup or after an unload must answer the connection rather than
+    raise a KeyError into it.
+    """
+    if (store := hass.data.get(DOMAIN, {}).get("store")) is None:
+        connection.send_error(
+            msg["id"], "integration_not_loaded", "GeekMagic integration is not loaded"
+        )
+        return None
+    return store
+
+
+def _clean_custom_slots(layout: Any, raw: Any, errors: list[str]) -> list[list[float]] | None:
+    """The rects to store for ``layout``: validated and cleaned, else None.
+
+    Rects belong to the custom layout alone, so any other layout stores
+    none. Invalid ones go to ``errors`` for the caller to send back.
+    """
+    if layout != LAYOUT_CUSTOM or raw is None:
+        return None
+    return validate_custom_slots(raw, "", errors)
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): "geekmagic/views/list"})
 @callback
@@ -168,7 +200,8 @@ def ws_views_list(
     msg: dict[str, Any],
 ) -> None:
     """Get all global views."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     connection.send_result(msg["id"], {"views": store.get_views_list()})
 
 
@@ -186,7 +219,8 @@ def ws_views_get(
     msg: dict[str, Any],
 ) -> None:
     """Get a specific view configuration."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view = store.get_view(msg["view_id"])
     if view:
         connection.send_result(msg["id"], {"view": view})
@@ -200,7 +234,7 @@ def ws_views_get(
         vol.Required("type"): "geekmagic/views/create",
         vol.Required("name"): str,
         vol.Optional("layout", default=LAYOUT_GRID_2X2): str,
-        vol.Optional("theme", default=THEME_CLASSIC): str,
+        vol.Optional("theme", default=THEME_WATCHOS): str,
         vol.Optional("widgets", default=[]): list,
         vol.Optional("custom_slots"): vol.Any(list, None),
     }
@@ -212,13 +246,19 @@ async def ws_views_create(
     msg: dict[str, Any],
 ) -> None:
     """Create a new view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
+    errors: list[str] = []
+    custom_slots = _clean_custom_slots(msg["layout"], msg.get("custom_slots"), errors)
+    if errors:
+        connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
+        return
     view_id = await store.async_create_view(
         name=msg["name"],
         layout=msg["layout"],
         theme=msg["theme"],
         widgets=msg["widgets"],
-        custom_slots=msg.get("custom_slots"),
+        custom_slots=custom_slots,
     )
     connection.send_result(
         msg["id"],
@@ -248,18 +288,28 @@ async def ws_views_update(
     msg: dict[str, Any],
 ) -> None:
     """Update a view configuration."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view_id = msg["view_id"]
 
-    if not store.get_view(view_id):
+    existing = store.get_view(view_id)
+    if not existing:
         connection.send_error(msg["id"], "not_found", "View not found")
         return
 
     # Build update dict from optional fields
-    updates = {}
-    for key in ("name", "layout", "theme", "widgets", "custom_slots"):
-        if key in msg:
-            updates[key] = msg[key]
+    updates: dict[str, Any] = {
+        key: msg[key] for key in ("name", "layout", "theme", "widgets") if key in msg
+    }
+    if "custom_slots" in msg:
+        errors: list[str] = []
+        # The layout the view ends up with decides: this update's, else the
+        # stored one's. Rects only mean something to the custom layout.
+        layout = updates.get("layout") or existing.get("layout", LAYOUT_GRID_2X2)
+        updates["custom_slots"] = _clean_custom_slots(layout, msg["custom_slots"], errors)
+        if errors:
+            connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
+            return
 
     await store.async_update_view(view_id, **updates)
 
@@ -283,7 +333,8 @@ async def ws_views_delete(
     msg: dict[str, Any],
 ) -> None:
     """Delete a view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view_id = msg["view_id"]
 
     if not store.get_view(view_id):
@@ -318,7 +369,8 @@ async def ws_views_duplicate(
     msg: dict[str, Any],
 ) -> None:
     """Duplicate a view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     new_id = await store.async_duplicate_view(msg["view_id"], msg.get("name"))
 
     if new_id:

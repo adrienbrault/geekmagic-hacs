@@ -9,6 +9,7 @@ lays it out.
 from __future__ import annotations
 
 import contextlib
+import math
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
@@ -368,7 +369,11 @@ class ChartWidget(Widget):
         unit = ""
         if entity is not None:
             with contextlib.suppress(ValueError, TypeError):
-                current_value = float(entity.state)
+                reading = float(entity.state)
+                # As _gauge.reading_of: inf/nan is no reading, and the
+                # header would print "inf" over a dead sensor.
+                if math.isfinite(reading):
+                    current_value = reading
             unit = entity.unit or ""
 
         color = css_rgb(self.config.color) if self.config.color else ctx.accent()

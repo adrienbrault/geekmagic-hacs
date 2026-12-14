@@ -484,8 +484,9 @@ class RadarCache:
 
     async def _async_persisted_tile(
         self, key: map_tile_cache.TileKey, url: str
-    ) -> tuple[bytes, float]:
-        """A tile through the disk cache, and until when it may be used as is.
+    ) -> tuple[bytes, float, bool]:
+        """A tile through the disk cache, until when it may be used as is,
+        and whether it reached the disk.
 
         Fresh on disk: no request. Expired: a conditional request (304
         keeps the bytes). A failed request falls back to the cached tile
@@ -495,14 +496,14 @@ class RadarCache:
         hass = self._hass
         cached = await hass.async_add_executor_job(map_tile_cache.read, self.tile_dir, key, url)
         if cached is not None and cached.is_fresh(_wall()):
-            return cached.data, cached.fresh_until
+            return cached.data, cached.fresh_until, False
         try:
             status, body, headers = await self._async_request(
                 url, cached.conditional_headers() if cached is not None else None
             )
         except Exception:
             if cached is not None and cached.usable_on_error(_wall()):
-                return cached.data, _wall() + BASEMAP_RETRY
+                return cached.data, _wall() + BASEMAP_RETRY, False
             raise
         fresh_until, stale_until = map_tile_cache.freshness(headers, _wall())
         if status == 304 and cached is not None:
@@ -523,7 +524,7 @@ class RadarCache:
                 stale_until=stale_until,
             )
         await hass.async_add_executor_job(map_tile_cache.write, self.tile_dir, key, tile)
-        return tile.data, tile.fresh_until
+        return tile.data, tile.fresh_until, True
 
     async def _async_fetch_basemap(self, key: _LocationKey, loc: _Location) -> None:
         """Stitch the basemap from its tiles, through the disk cache.
@@ -544,10 +545,14 @@ class RadarCache:
                     for x, y, _, _ in cover
                 )
             )
-            await self._hass.async_add_executor_job(map_tile_cache.evict, self.tile_dir)
+            if any(wrote for _, _, wrote in results):
+                # Only a tile that reached disk can push the cache past its
+                # budget. An all-cache-hit fetch has nothing to evict, and
+                # eviction walks the whole cache directory to find out.
+                await self._hass.async_add_executor_job(map_tile_cache.evict, self.tile_dir)
             tiles = [
                 (left, top, body)
-                for (_, _, left, top), (body, _) in zip(cover, results, strict=True)
+                for (_, _, left, top), (body, _, _) in zip(cover, results, strict=True)
             ]
             image = await self._hass.async_add_executor_job(_stitch, tiles, style)
         except Exception as err:
@@ -558,7 +563,7 @@ class RadarCache:
             return
         if loc.base is None or image.tobytes() != loc.base.tobytes():
             loc.base = image
-        loc.basemap_expires_at = min((until for _, until in results), default=None)
+        loc.basemap_expires_at = min((until for _, until, _ in results), default=None)
         self._warned.discard("basemap")
         _LOGGER.debug("Stitched the %s radar basemap from %d tiles", style_name, len(cover))
 

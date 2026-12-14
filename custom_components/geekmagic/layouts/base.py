@@ -363,6 +363,7 @@ class Layout(ABC):
         draw: ImageDraw.ImageDraw,
         widget_states: dict[int, WidgetState] | None = None,
         problems: dict[int, list[str]] | None = None,
+        cells: list[tuple[Slot, str, bool]] | None = None,
     ) -> None:
         """Render the screen through the Blitz pipeline.
 
@@ -377,6 +378,9 @@ class Layout(ABC):
             draw: ImageDraw whose underlying image is the target canvas
             widget_states: Dict mapping slot index to WidgetState
             problems: Collects, by slot, what widgets could not draw
+            cells: Documents already built by ``cell_documents`` (which
+                fills ``problems``); a caller checking the text of the
+                same cells passes them here so they are built once.
         """
         canvas = draw._image  # noqa: SLF001
         scale = renderer.scale
@@ -388,7 +392,8 @@ class Layout(ABC):
 
         if widget_states is None:
             widget_states = {}
-        cells = self.cell_documents(widget_states, problems)
+        if cells is None:
+            cells = self.cell_documents(widget_states, problems)
 
         layers = [
             {k: v for k, v in spec.items() if not k.startswith("_")}

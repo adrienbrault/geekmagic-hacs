@@ -172,6 +172,10 @@ async def async_run_probe() -> ProbeResult:
         with suppress(ProcessLookupError):
             proc.kill()
         communicate.cancel()
+        # Reap the child: a killed probe left running is a zombie until
+        # the loop notices. A re-cancel here just propagates, as below.
+        with suppress(Exception):
+            await proc.wait()
         raise
     tail = (stderr or b"").decode("utf-8", "replace")[-_STDERR_TAIL_CHARS:].strip()
     return ProbeResult(None if timed_out else proc.returncode, tail, timed_out=timed_out)

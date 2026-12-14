@@ -299,7 +299,7 @@ async def test_device_render_receives_rendered_templates(hass):
     coordinator = GeekMagicCoordinator(hass, _device(), options)
     seen: dict[int, WidgetState] = {}
 
-    def fake_render(screen=None):
+    def fake_render(screen=None, entity_count=0):
         seen.update(coordinator._build_widget_states(coordinator._layouts[0]))
         return b"jpeg", b"png", "dashboard.jpg"
 
@@ -338,7 +338,7 @@ async def test_device_render_uses_the_screen_whose_templates_rendered(hass):
 
     captured: dict = {}
 
-    def fake_render(screen: int | None = None):
+    def fake_render(screen: int | None = None, entity_count: int = 0):
         captured["screen"] = screen
         assert screen is not None
         layout = coordinator._layouts[screen]

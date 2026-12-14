@@ -10,9 +10,9 @@ from ...const import LAYOUT_CUSTOM, LAYOUT_NAMES, LAYOUT_SLOT_COUNTS, THEME_OPTI
 from ...layouts.custom import MAX_CUSTOM_SLOTS
 from ...problems import NUMERIC_WIDGETS
 from ...view import build_layout
-from ...widgets import WIDGET_TYPE_SCHEMAS
+from ...widgets import WIDGET_TYPE_SCHEMAS, entity_in_options
 from ...widgets.html import TEMPLATE_REFERENCE
-from ..validation import ITEM_FIELDS, entity_in_options
+from ..validation import ITEM_FIELDS
 from .base import ReadOnlyTool
 
 
@@ -93,7 +93,7 @@ class GetCatalogTool(ReadOnlyTool):
             for layout_id in LAYOUT_SLOT_COUNTS
         }
         layouts[LAYOUT_CUSTOM] = {
-            "name": LAYOUT_NAMES.get(LAYOUT_CUSTOM, "Custom"),
+            "name": LAYOUT_NAMES[LAYOUT_CUSTOM],
             "description": (
                 f"Custom grid defined by custom_slots: list of 1..{MAX_CUSTOM_SLOTS} normalized "
                 "[x, y, w, h] rects in 0..1 (non-overlapping, theme padding/gaps applied)."

@@ -2,6 +2,7 @@
 
 from .base import Layout
 from .corner_hero import HeroCornerBL, HeroCornerBR, HeroCornerTL, HeroCornerTR
+from .custom import CustomLayout
 from .fullscreen import FullscreenLayout
 from .grid import GridLayout
 from .hero import HeroLayout
@@ -18,6 +19,7 @@ from .split import (
 )
 
 __all__ = [
+    "CustomLayout",
     "FullscreenLayout",
     "GridLayout",
     "HeroCornerBL",

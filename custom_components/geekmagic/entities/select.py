@@ -220,6 +220,7 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
                 **self.coordinator.entry.options,
                 "display_rotation": rotation,
             }
+            # The options update listener re-renders and re-pushes (it
+            # invalidates the push), so no explicit refresh here: doing
+            # both rendered the frame twice for one rotation.
             self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
-            # Refresh display to apply rotation
-            await self.coordinator.async_refresh_display()

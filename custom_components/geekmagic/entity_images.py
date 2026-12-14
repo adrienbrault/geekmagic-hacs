@@ -13,15 +13,20 @@ import logging
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from aiohttp import ClientTimeout
+from aiohttp import ClientResponse, ClientTimeout
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.network import get_url
+
+from .image_decode import MAX_SOURCE_BYTES
 
 if TYPE_CHECKING:
     from homeassistant.components.media_player import MediaPlayerEntity
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
+
+# Read size for the capped media-art download (as image_source.async_download).
+_CHUNK_BYTES = 64 * 1024
 
 # Path of HA's media-player image proxy (``MediaPlayerImageView``); the
 # ``entity_picture`` of a player whose art isn't remotely accessible.
@@ -139,6 +144,8 @@ async def async_fetch_media_art(hass: HomeAssistant, picture: str) -> bytes:
     else:
         raise PictureFetchError(picture, f"unsupported entity_picture scheme: {picture[:40]!r}")
 
+    image_data: bytes | None = None
+    status = 0
     try:
         # HA's managed session, so media proxy requests carry the right
         # auth/cookies and SSL handling.
@@ -147,9 +154,27 @@ async def async_fetch_media_art(hass: HomeAssistant, picture: str) -> bytes:
             image_url, timeout=ClientTimeout(total=IMAGE_FETCH_TIMEOUT)
         ) as response:
             status = response.status
-            image_data = await response.read() if status == 200 else None
+            if status == 200:
+                image_data = await _read_capped(response, image_url)
     except Exception as e:
         raise PictureFetchError(image_url, str(e) or type(e).__name__) from e
-    if image_data is None:
+    if status != 200:
         raise PictureFetchError(image_url, f"HTTP {status}")
+    if image_data is None:
+        raise PictureFetchError(image_url, f"larger than {MAX_SOURCE_BYTES} bytes")
     return image_data
+
+
+async def _read_capped(response: ClientResponse, image_url: str) -> bytes:
+    """A response body under ``MAX_SOURCE_BYTES``.
+
+    Streamed, not ``response.read()``: an art URL's body is buffered whole
+    otherwise, whatever its Content-Length advertises. The same cap
+    ``image_source.async_download`` enforces, for the same reason.
+    """
+    data = bytearray()
+    async for chunk in response.content.iter_chunked(_CHUNK_BYTES):
+        data += chunk
+        if len(data) > MAX_SOURCE_BYTES:
+            raise PictureFetchError(image_url, f"larger than {MAX_SOURCE_BYTES} bytes")
+    return bytes(data)

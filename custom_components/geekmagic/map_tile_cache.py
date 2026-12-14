@@ -206,19 +206,23 @@ def evict(root: Path, max_bytes: int = MAX_BYTES) -> None:
     """Drop the least recently used tiles until the cache fits ``max_bytes`` (blocking)."""
     entries = []
     total = 0
-    try:
-        for image in root.rglob("*.png"):
+    for image in root.rglob("*.png"):
+        sidecar = image.with_suffix(".json")
+        try:
             stat = image.stat()
-            sidecar = image.with_suffix(".json")
             size = stat.st_size + (sidecar.stat().st_size if sidecar.exists() else 0)
-            entries.append((stat.st_mtime, size, image, sidecar))
-            total += size
-    except OSError as err:
-        _LOGGER.debug("Could not size the map tile cache: %s", err)
-        return
+        except OSError:
+            # Gone between the glob and here (a concurrent eviction, a
+            # manual cleanup): skip this tile, not the whole pass.
+            continue
+        entries.append((stat.st_mtime, size, image, sidecar))
+        total += size
     for _, size, image, sidecar in sorted(entries, key=lambda entry: entry[0]):
         if total <= max_bytes:
             break
-        image.unlink(missing_ok=True)
-        sidecar.unlink(missing_ok=True)
+        for path in (image, sidecar):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                continue
         total -= size

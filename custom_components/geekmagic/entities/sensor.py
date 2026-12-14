@@ -15,7 +15,7 @@ from homeassistant.const import PERCENTAGE, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import DOMAIN
+from ..const import CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, DOMAIN
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -52,6 +52,17 @@ class GeekMagicStatusSensor(GeekMagicEntity, SensorEntity):
         super().__init__(coordinator, "status")
 
     @property
+    def available(self) -> bool:
+        """Always available: reporting the outage IS this entity's job.
+
+        ``CoordinatorEntity.available`` would drop the entity to
+        ``unavailable`` exactly when the device stops answering, hiding
+        the "Disconnected" state below from the dashboard and the
+        recorder.
+        """
+        return True
+
+    @property
     def native_value(self) -> str:
         """Return connection status."""
         if self.coordinator.last_update_success:
@@ -69,7 +80,9 @@ class GeekMagicStatusSensor(GeekMagicEntity, SensorEntity):
         """
         return {
             "host": self.coordinator.device.host,
-            "refresh_interval": self.coordinator.options.get("refresh_interval", 30),
+            CONF_REFRESH_INTERVAL: self.coordinator.options.get(
+                CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL
+            ),
             "assigned_views": len(self.coordinator.options.get("assigned_views", [])),
         }
 

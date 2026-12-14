@@ -11,7 +11,12 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import DEFAULT_JPEG_QUALITY, DOMAIN
+from ..const import (
+    CONF_REFRESH_INTERVAL,
+    DEFAULT_JPEG_QUALITY,
+    DEFAULT_REFRESH_INTERVAL,
+    DOMAIN,
+)
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -83,12 +88,15 @@ class GeekMagicRefreshIntervalNumber(GeekMagicEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         """Return current refresh interval."""
-        return self.coordinator.options.get("refresh_interval", 30)
+        return self.coordinator.options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)
 
     async def async_set_native_value(self, value: float) -> None:
         """Set refresh interval."""
         # Update options
-        new_options = {**self.coordinator.entry.options, "refresh_interval": int(value)}
+        new_options = {
+            **self.coordinator.entry.options,
+            CONF_REFRESH_INTERVAL: int(value),
+        }
         self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
 
 

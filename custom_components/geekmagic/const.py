@@ -231,6 +231,7 @@ LAYOUT_NAMES = {
     LAYOUT_HERO_BR: "Hero bottom-right",
     LAYOUT_HERO_SIMPLE: "Hero + footer",
     LAYOUT_FULLSCREEN: "Fullscreen",
+    LAYOUT_CUSTOM: "Custom",
 }
 
 # Widget type display names for UI

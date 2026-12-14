@@ -21,6 +21,7 @@ callers fall back to the nearest observed frame.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 from PIL import Image
@@ -47,10 +48,32 @@ def _smooth3(grid: Any) -> Any:
     return total / 9.0
 
 
+@lru_cache(maxsize=8)
+def _hann_window(rows: int, cols: int) -> Any:
+    """The 2-D Hann window of a block, float32.
+
+    Every block of one ``flow`` is the same size, so this is built once
+    and reused; float32 keeps the phase correlation on the block's own
+    precision instead of upcasting each one to float64.
+    """
+    return np.outer(np.hanning(rows), np.hanning(cols)).astype(np.float32)
+
+
+@lru_cache(maxsize=8)
+def _grid(height: int, width: int) -> tuple[Any, Any]:
+    """A field's pixel coordinate grids, float32.
+
+    ``warp`` rebuilds them for every in-between frame (twice per frame
+    pair); a radar cell morphs a handful of them per render.
+    """
+    yy, xx = np.mgrid[0:height, 0:width]
+    return yy.astype(np.float32), xx.astype(np.float32)
+
+
 def _phase_shift(a: Any, b: Any) -> tuple[float, float]:
     """The (dx, dy) shift that moves block ``a`` onto block ``b``, sub-pixel."""
     rows, cols = a.shape
-    window = np.outer(np.hanning(rows), np.hanning(cols))
+    window = _hann_window(rows, cols)
     fa = np.fft.fft2((a - a.mean()) * window)
     fb = np.fft.fft2((b - b.mean()) * window)
     cross = fb * np.conj(fa)
@@ -81,7 +104,7 @@ def flow(a: Any, b: Any) -> Any:
     step = max(1, min(STEP, block // 2))
     ys = list(range(0, height - block + 1, step))
     xs = list(range(0, width - block + 1, step))
-    vectors = np.full((len(ys), len(xs), 2), np.nan)
+    vectors = np.full((len(ys), len(xs), 2), np.nan, dtype=np.float32)
     limit = block / 3
     for i, y in enumerate(ys):
         for j, x in enumerate(xs):
@@ -108,10 +131,10 @@ def _upsample(
     height, width = shape
     cy = np.asarray(ys, dtype=float) + block / 2
     cx = np.asarray(xs, dtype=float) + block / 2
-    fy = np.interp(np.arange(height), cy, np.arange(len(cy)))
-    fx = np.interp(np.arange(width), cx, np.arange(len(cx)))
-    y0 = np.floor(fy).astype(int)
-    x0 = np.floor(fx).astype(int)
+    fy = np.interp(np.arange(height), cy, np.arange(len(cy))).astype(np.float32)
+    fx = np.interp(np.arange(width), cx, np.arange(len(cx))).astype(np.float32)
+    y0 = np.floor(fy).astype(np.int32)
+    x0 = np.floor(fx).astype(np.int32)
     y1 = np.minimum(y0 + 1, len(cy) - 1)
     x1 = np.minimum(x0 + 1, len(cx) - 1)
     wy = (fy - y0)[:, None, None]
@@ -124,11 +147,11 @@ def _upsample(
 def warp(field: Any, motion: Any, fraction: float) -> Any:
     """``field`` carried ``fraction`` of the way along ``motion`` (bilinear, backward)."""
     height, width = field.shape
-    yy, xx = np.mgrid[0:height, 0:width].astype(float)
+    yy, xx = _grid(height, width)
     sx = np.clip(xx - fraction * motion[..., 0], 0, width - 1.001)
     sy = np.clip(yy - fraction * motion[..., 1], 0, height - 1.001)
-    x0 = sx.astype(int)
-    y0 = sy.astype(int)
+    x0 = sx.astype(np.int32)
+    y0 = sy.astype(np.int32)
     wx = sx - x0
     wy = sy - y0
     top = field[y0, x0] * (1 - wx) + field[y0, x0 + 1] * wx

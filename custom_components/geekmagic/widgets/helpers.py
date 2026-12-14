@@ -463,6 +463,24 @@ def _get_domain_icon(domain: str) -> str | None:
     return fallback_icons.get(domain)
 
 
+def stored_rgb(value: object) -> tuple[int, int, int] | None:
+    """A stored colour as an RGB tuple, or None when it isn't one.
+
+    The panel saves ``[r, g, b]``, but a view can be hand-edited, imported
+    or migrated, so the value may be anything: a two-channel list, a
+    string, ``null`` channels. An unreadable colour is dropped — the
+    caller falls back to its theme accent — instead of raising, and the
+    channels are clamped so a stored ``300`` cannot emit invalid CSS.
+    """
+    if not isinstance(value, list | tuple) or len(value) != 3:
+        return None
+    try:
+        red, green, blue = (int(channel) for channel in value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return (max(0, min(255, red)), max(0, min(255, green)), max(0, min(255, blue)))
+
+
 def parse_color(
     value: object,
     default: tuple[int, int, int],
@@ -511,7 +529,13 @@ def resolve_threshold_color(
             continue
         raw_val = entry.get("value", 0)
         raw_color = entry.get("color")
-        if not isinstance(raw_color, list | tuple) or len(raw_color) != 3:
+        # A bool is an int in Python, and ``float(True)`` would silently
+        # read a stored ``true`` as a threshold of 1.
+        if (
+            isinstance(raw_val, bool)
+            or not isinstance(raw_color, list | tuple)
+            or len(raw_color) != 3
+        ):
             continue
         try:
             threshold_val = float(raw_val)
@@ -520,7 +544,8 @@ def resolve_threshold_color(
                 max(0, min(255, int(raw_color[1]))),
                 max(0, min(255, int(raw_color[2]))),
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError: an infinite or huge channel (``int(1e400)``).
             continue
         if math.isfinite(threshold_val):
             valid.append((threshold_val, rgb))

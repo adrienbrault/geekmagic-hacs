@@ -183,3 +183,45 @@ def test_a_failed_render_is_not_remembered(engine_calls):
 
     assert render_animated(renderer, layout, _states(layout)) is not None
     assert len(engine_calls) == FRAMES
+
+
+def test_the_memo_key_holds_a_digest_not_the_documents(engine_calls):
+    """A cell's document carries its pictures as data: URIs, and the memo
+    lives as long as the layout — so it must keep a digest, not the HTML."""
+    renderer = Renderer()
+    layout = _layout()
+    render_animated(renderer, layout, _states(layout))
+
+    memo = layout.animation_memo
+    assert memo is not None
+    assert _PULSE not in repr(memo.key)
+    assert "data:image" not in repr(memo.key)
+    # The first key element is the sha256 hex digest of the layers.
+    assert len(memo.key[0]) == 64
+    int(memo.key[0], 16)
+
+
+def test_the_lighter_loop_is_built_only_when_the_gif_is_over_budget(engine_calls):
+    """An under-budget loop never pays for its fallback's documents."""
+    renderer = Renderer()
+    layout = _layout()
+    layout.slots[0].widget.lighter_animation = lambda state: state
+
+    built: list[int] = []
+    real_layers = layout.animation_layers
+
+    def counting(*args: Any, **kwargs: Any):
+        built.append(1)
+        return real_layers(*args, **kwargs)
+
+    layout.animation_layers = counting
+
+    with patch("custom_components.geekmagic.view.MAX_IMAGE_SIZE", 10**9):
+        assert render_animated(renderer, layout, _states(layout)) is not None
+    assert len(built) == 1
+
+    built.clear()
+    layout.animation_memo = None
+    with patch("custom_components.geekmagic.view.MAX_IMAGE_SIZE", 1):
+        assert render_animated(renderer, layout, _states(layout)) is not None
+    assert len(built) == 2

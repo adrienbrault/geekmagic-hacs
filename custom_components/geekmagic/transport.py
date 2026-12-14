@@ -211,14 +211,20 @@ class DeviceTransport:
             raise RuntimeError("Raw fallback only supports HTTP devices")
 
         local_addr = (self.source_address, 0) if self.source_address else None
-        reader, writer = await asyncio.open_connection(host, port, local_addr=local_addr)
-        try:
+        # A device that accepts the socket and never answers would otherwise
+        # hang the refresh forever: this fallback has no aiohttp timeout.
+        async with asyncio.timeout(TIMEOUT.total):
+            reader, writer = await asyncio.open_connection(host, port, local_addr=local_addr)
             request = f"GET {path} HTTP/1.0\r\nHost: {self.host}\r\nConnection: close\r\n\r\n"
-            writer.write(request.encode("ascii"))
-            await writer.drain()
-            raw = await reader.read()
-        finally:
-            writer.close()
+            try:
+                writer.write(request.encode("ascii"))
+                await writer.drain()
+                raw = await reader.read()
+            finally:
+                # Close, but do not await the close under a pending
+                # cancellation: that would raise CancelledError over the
+                # TimeoutError the caller is waiting for.
+                writer.close()
             await writer.wait_closed()
 
         header, _, body = raw.partition(b"\r\n\r\n")

@@ -18,6 +18,7 @@ no ``homeassistant`` import, and the engine only through
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -72,7 +73,7 @@ from .layouts.split import (
     ThreeColumnLayout,
     ThreeRowLayout,
 )
-from .widgets import build_widget, stored_slot
+from .widgets import build_widget, entity_in_options, stored_slot
 from .widgets.camera import CameraWidget
 from .widgets.candlestick import CandlestickWidget
 from .widgets.chart import ChartWidget
@@ -95,7 +96,7 @@ if TYPE_CHECKING:
 
     from PIL import Image
 
-    from .layouts.base import Layout
+    from .layouts.base import Layout, Slot
     from .radar_tiles import RadarCell, RadarSnapshot
     from .renderer import Renderer
     from .widgets.base import Widget
@@ -135,7 +136,9 @@ def apply_view_overrides(
 
     ``overrides`` maps stringified slot indices (``"0"``, ``"1"``, ...) to a
     mapping of ``entity_id`` and/or ``label``. Never mutates ``view_config``
-    so shared store views stay untouched.
+    so shared store views stay untouched. Values are stripped exactly as
+    ``services.normalize_slot_overrides`` does when the option is saved, so
+    a preview and the persisted view agree on what an override says.
     """
     if not overrides:
         return view_config
@@ -156,10 +159,10 @@ def apply_view_overrides(
             continue
         updated = dict(widget)
         entity_id = slot_override.get("entity_id")
-        if isinstance(entity_id, str) and entity_id:
+        if isinstance(entity_id, str) and (entity_id := entity_id.strip()):
             updated["entity_id"] = entity_id
             raw_options = updated.get("options")
-            if updated.get("type") in ("html", "text") or (
+            if entity_in_options(updated.get("type")) or (
                 isinstance(raw_options, dict) and "entity_id" in raw_options
             ):
                 opts = dict(raw_options) if isinstance(raw_options, dict) else {}
@@ -167,7 +170,7 @@ def apply_view_overrides(
                 updated["options"] = opts
             changed = True
         label = slot_override.get("label")
-        if isinstance(label, str) and label:
+        if isinstance(label, str) and (label := label.strip()):
             updated["label"] = label
             changed = True
         new_widgets.append(updated)
@@ -237,13 +240,16 @@ def render_still(
     layout: Layout,
     widget_states: dict[int, WidgetState],
     problems: dict[int, list[str]] | None = None,
+    cells: list[tuple[Slot, str, bool]] | None = None,
 ) -> Image.Image:
     """Paint a layout's still frame (blocking: run in the executor).
 
     ``problems`` collects, by slot, what a widget could not draw.
+    ``cells``: documents already built by ``Layout.cell_documents``, for
+    a caller that checks the same cells (``problems.render_checked``).
     """
     img, draw = renderer.create_canvas(background=layout.theme.background)
-    layout.render(renderer, draw, widget_states, problems)
+    layout.render(renderer, draw, widget_states, problems, cells)
     return img
 
 
@@ -291,16 +297,19 @@ def render_animated(
     frames) rather than giving the device a still.
 
     Memoized per layout (``Layout.animation_memo``, one loop each), on
-    its exact input: the layers handed to the engine (every document,
-    rect and glow pass, ``Layout.animation_layers``) and those of the
-    lighter states, the frame times, the canvas size and background, and
-    the GIF's rate, rotation, kept colours and size. Renders are
-    deterministic, so a view whose documents did not change (a radar
-    between two snapshots) costs building them and one comparison, not
-    every frame and the encoding again; anything drawn differently
-    changes a document and renders anew. An over-budget loop is
-    remembered with its lighter fallback, so it is drawn twice once, then
-    not at all. A failed render is not remembered.
+    its exact input: a digest of the layers handed to the engine (every
+    document, rect and glow pass, ``Layout.animation_layers``), the frame
+    times, the canvas size and background, and the GIF's rate, rotation
+    and kept colours. Renders are deterministic, so a view whose
+    documents did not change (a radar between two snapshots) costs
+    building them and one comparison, not every frame and the encoding
+    again; anything drawn differently changes a document and renders
+    anew. The lighter states are left out of the key: they are derived
+    from the states the layers were built from
+    (``Widget.lighter_animation``), so the primary digest covers them —
+    and their layers are built only when a loop actually goes over the
+    upload budget and needs the fallback. A failed render is not
+    remembered.
     """
     # The loop is the longest any animated widget asks for (ambient
     # animations want 2-4s; a short loop would visibly jump).
@@ -311,13 +320,12 @@ def render_animated(
     ]
     timing = frame_timing(max((s for s in requested if s), default=None))
     layers = layout.animation_layers(renderer, widget_states)
-    # What the over-budget fallback would draw is part of the input too
+    # Cheap: swaps states, builds no documents. The fallback's layers are
+    # built below, and only when the loop is over budget.
     lighter = _lighter_states(layout, widget_states)
-    lighter_layers = layout.animation_layers(renderer, lighter) if lighter is not None else None
     keep_colors = layout.animation_key_colors()
     key = (
-        layers,
-        lighter_layers,
+        _layers_digest(layers),
         timing.times,
         timing.fps,
         rotation,
@@ -336,7 +344,9 @@ def render_animated(
     if len(gif) > MAX_IMAGE_SIZE and lighter is not None:
         # Over the budget: the cells' lighter loops rather than a still
         _LOGGER.debug("Animated GIF is %d bytes: rendering the lighter loop", len(gif))
-        fallback = layout.render_animation(renderer, lighter, times, layers=lighter_layers)
+        fallback = layout.render_animation(
+            renderer, lighter, times, layers=layout.animation_layers(renderer, lighter)
+        )
         if fallback:
             frames = fallback
             gif = renderer.to_gif(
@@ -345,6 +355,40 @@ def render_animated(
     animation = Animation(frames[0], gif)
     layout.animation_memo = AnimationMemo(key, animation)
     return animation
+
+
+def _layers_digest(layers: list[dict]) -> str:
+    """A stable digest of the layers handed to the engine.
+
+    Every cell document carries its pictures as data: URIs, so keeping
+    the layers themselves in a memo key would pin each animated layout's
+    last loop's worth of base64 for as long as the integration lives —
+    one of them per layout, never released. A digest is 64 characters.
+
+    Every value is tagged with its type and containers are walked, so
+    ``["ab"]`` and ``["a", "b"]`` cannot collide.
+    """
+    digest = hashlib.sha256()
+
+    def feed(value: object) -> None:
+        if isinstance(value, str):
+            digest.update(b"s" + value.encode("utf-8", "replace"))
+        elif isinstance(value, bytes):
+            digest.update(b"b" + value)
+        elif isinstance(value, dict):
+            digest.update(b"d")
+            for key, item in value.items():
+                feed(key)
+                feed(item)
+        elif isinstance(value, list | tuple):
+            digest.update(b"l" if isinstance(value, list) else b"t")
+            for item in value:
+                feed(item)
+        else:
+            digest.update(b"o" + repr(value).encode("ascii", "replace"))
+
+    feed(layers)
+    return digest.hexdigest()
 
 
 def _lighter_states(

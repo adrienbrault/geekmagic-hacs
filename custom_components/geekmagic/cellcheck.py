@@ -39,7 +39,7 @@ from .htmldoc import TEXT_FIT_MIN_PX, font_param
 from .widgets.html import TEXT_FIT_STYLE, HtmlWidget
 
 if TYPE_CHECKING:
-    from .layouts.base import Layout
+    from .layouts.base import Layout, Slot
     from .widgets.state import WidgetState
 
 _LOGGER = logging.getLogger(__name__)
@@ -370,25 +370,37 @@ def _cut_at_minimum(document: str, shown: _Shown, width: int, height: int) -> li
     return list(dict.fromkeys(cut))
 
 
-def cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> list[CellWarning]:
+def cell_warnings(
+    layout: Layout,
+    widget_states: dict[int, WidgetState],
+    cells: list[tuple[Slot, str, bool]] | None = None,
+) -> list[CellWarning]:
     """Warnings for the layout's HTML widget cells (blocking: run in the executor).
 
     Lays out the very documents the frame renders (``Layout.cell_documents``),
-    so what is measured is what the device shows. Never raises: a failure
-    costs the warnings, never the preview.
+    so what is measured is what the device shows — ``cells`` lets a caller
+    that already built them (and collected their render problems) hand them
+    over instead of building a second set. Never raises: a failure costs
+    the warnings, never the preview.
     """
     if not any(isinstance(slot.widget, HtmlWidget) for slot in layout.slots):
         return []  # nothing to check: skip re-rendering the other widgets
     try:
-        return _cell_warnings(layout, widget_states)
+        return _cell_warnings(layout, widget_states, cells)
     except Exception:
         _LOGGER.debug("Cell checks failed", exc_info=True)
         return []
 
 
-def _cell_warnings(layout: Layout, widget_states: dict[int, WidgetState]) -> list[CellWarning]:
+def _cell_warnings(
+    layout: Layout,
+    widget_states: dict[int, WidgetState],
+    cells: list[tuple[Slot, str, bool]] | None,
+) -> list[CellWarning]:
+    if cells is None:
+        cells = layout.cell_documents(widget_states)
     warnings: list[CellWarning] = []
-    for slot, document, _ in layout.cell_documents(widget_states):
+    for slot, document, _ in cells:
         widget = slot.widget
         if not isinstance(widget, HtmlWidget):
             continue
