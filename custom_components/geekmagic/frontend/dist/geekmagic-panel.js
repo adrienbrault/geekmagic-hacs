@@ -45,7 +45,7 @@ const ut = (t) => new et(typeof t == "string" ? t : t + "", void 0, Ae), P = (t,
  * Copyright 2017 Google LLC
  * SPDX-License-Identifier: BSD-3-Clause
  */
-const { is: vt, defineProperty: mt, getOwnPropertyDescriptor: _t, getOwnPropertyNames: ft, getOwnPropertySymbols: bt, getPrototypeOf: yt } = Object, M = globalThis, Me = M.trustedTypes, $t = Me ? Me.emptyScript : "", ue = M.reactiveElementPolyfillSupport, Y = (t, e) => t, le = { toAttribute(t, e) {
+const { is: vt, defineProperty: mt, getOwnPropertyDescriptor: ft, getOwnPropertyNames: _t, getOwnPropertySymbols: bt, getPrototypeOf: yt } = Object, M = globalThis, Me = M.trustedTypes, $t = Me ? Me.emptyScript : "", ue = M.reactiveElementPolyfillSupport, Y = (t, e) => t, le = { toAttribute(t, e) {
   switch (e) {
     case Boolean:
       t = t ? $t : null;
@@ -89,7 +89,7 @@ let B = class extends HTMLElement {
     }
   }
   static getPropertyDescriptor(e, i, s) {
-    const { get: r, set: n } = _t(this.prototype, e) ?? { get() {
+    const { get: r, set: n } = ft(this.prototype, e) ?? { get() {
       return this[i];
     }, set(a) {
       this[i] = a;
@@ -110,7 +110,7 @@ let B = class extends HTMLElement {
   static finalize() {
     if (this.hasOwnProperty(Y("finalized"))) return;
     if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(Y("properties"))) {
-      const i = this.properties, s = [...ft(i), ...bt(i)];
+      const i = this.properties, s = [..._t(i), ...bt(i)];
       for (const r of s) this.createProperty(r, i[r]);
     }
     const e = this[Symbol.metadata];
@@ -1547,6 +1547,15 @@ let S = class extends E {
               <span class="status ${e.kind}">
                 <span class="led"></span>${e.label}
               </span>
+              ${t.device_id ? o`<a
+                    class="device-link focus-ring"
+                    href="/config/devices/device/${t.device_id}"
+                    title="Device info &amp; entities"
+                    aria-label="Open ${t.name} device page"
+                  >
+                    <ha-icon icon="mdi:cog-outline"></ha-icon>
+                    <span>Device</span>
+                  </a>` : h}
             </div>
             <a class="host" href="http://${t.host}" target="_blank" rel="noopener noreferrer">${t.host}</a>
 
@@ -1779,6 +1788,27 @@ S.styles = [
         font-size: 13px;
         color: var(--secondary-text-color);
         white-space: nowrap;
+      }
+      .device-link {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color);
+        color: var(--secondary-text-color);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        --mdc-icon-size: 16px;
+        transition: border-color 0.12s, color 0.12s, background 0.12s;
+      }
+      .device-link:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 10%, transparent);
       }
       .led {
         width: 8px;
@@ -2237,39 +2267,39 @@ class mi {
     this.state = { ...this.state, ...e }, this.opts.onChange(this.state);
   }
 }
-const _i = /* @__PURE__ */ new Set(["empty", "html_empty", "unknown_option"]), F = (t) => `“${String(t)}”`;
+const fi = /* @__PURE__ */ new Set(["empty", "html_empty", "unknown_option"]), F = (t) => `“${String(t)}”`;
 function Je(t) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
-function _e(t) {
+function fe(t) {
   return (t.texts ?? []).map((i, s) => {
     var n;
     const r = (n = t.px) == null ? void 0 : n[s];
     return r ? `${F(i)} (${r}px over)` : F(i);
   }).join(", ");
 }
-function fe(t, e) {
+function _e(t, e) {
   var s;
   const i = t.option ?? "";
   return ((s = e == null ? void 0 : e.options.find((r) => r.key === i)) == null ? void 0 : s.label) ?? i;
 }
-function fi(t, e) {
+function _i(t, e) {
   return t == null ? `above the maximum (${e})` : e == null ? `below the minimum (${t})` : `outside ${t} to ${e}`;
 }
 function bi(t, e = {}) {
-  if (_i.has(t.kind)) return null;
+  if (fi.has(t.kind)) return null;
   const { schema: i } = e, s = (n = "") => {
     var a;
     return ((a = e.entityName) == null ? void 0 : a.call(e, n)) ?? n;
   }, r = (n) => ({ severity: "warning", text: n });
   switch (t.kind) {
     case "text_overflow":
-      return r(`Text runs off the side of the cell: ${_e(t)}`);
+      return r(`Text runs off the side of the cell: ${fe(t)}`);
     case "text_cut":
-      return r(`Text is cut off at the top or bottom of the cell: ${_e(t)}`);
+      return r(`Text is cut off at the top or bottom of the cell: ${fe(t)}`);
     case "text_ellipsis":
       return r(
-        `Text doesn't fit even at the smallest size, so the display cuts it short: ${_e(t)}`
+        `Text doesn't fit even at the smallest size, so the display cuts it short: ${fe(t)}`
       );
     case "template_names":
       return r(
@@ -2286,12 +2316,12 @@ function bi(t, e = {}) {
         `${(i == null ? void 0 : i.name) ?? Je(t.widget ?? "This widget")} needs a number, but ${s(t.entity_id)} is ${F(t.state)}.`
       );
     case "option_value":
-      return r(`${fe(t, i)}: ${F(t.value)} isn't one of its choices.`);
+      return r(`${_e(t, i)}: ${F(t.value)} isn't one of its choices.`);
     case "option_not_number":
-      return r(`${fe(t, i)}: ${F(t.value)} isn't a number.`);
+      return r(`${_e(t, i)}: ${F(t.value)} isn't a number.`);
     case "option_out_of_range":
       return r(
-        `${fe(t, i)}: ${t.value} is ${fi(t.min, t.max)}.`
+        `${_e(t, i)}: ${t.value} is ${_i(t.min, t.max)}.`
       );
     case "unknown_type":
       return t.type ? r(`There is no ${F(t.type)} widget: the display leaves this cell empty.`) : null;
@@ -2849,13 +2879,13 @@ ne([
 H = ne([
   V("gm-widget-options")
 ], H);
-var Ni = Object.defineProperty, Ri = Object.getOwnPropertyDescriptor, f = (t, e, i, s) => {
+var Ni = Object.defineProperty, Ri = Object.getOwnPropertyDescriptor, _ = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Ri(e, i) : e, n = t.length - 1, a; n >= 0; n--)
     (a = t[n]) && (r = (s ? a(e, i, r) : a(r)) || r);
   return s && r && Ni(e, i, r), r;
 };
 const be = "__shared__", Ii = 3, Qe = ["values", "home", "time", "history", "pictures", "custom"];
-let _ = class extends E {
+let f = class extends E {
   constructor() {
     super(...arguments), this.devices = [], this.initialDeviceId = null, this.previews = {
       url: "/geekmagic_previews",
@@ -3565,7 +3595,7 @@ let _ = class extends E {
     `;
   }
 };
-_.styles = [
+f.styles = [
   he,
   P`
       :host {
@@ -4068,78 +4098,78 @@ _.styles = [
       }
     `
 ];
-f([
+_([
   v({ attribute: !1 })
-], _.prototype, "hass", 2);
-f([
+], f.prototype, "hass", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "config", 2);
-f([
+], f.prototype, "config", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "api", 2);
-f([
+], f.prototype, "api", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "view", 2);
-f([
+], f.prototype, "view", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "devices", 2);
-f([
+], f.prototype, "devices", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "initialDeviceId", 2);
-f([
+], f.prototype, "initialDeviceId", 2);
+_([
   v({ attribute: !1 })
-], _.prototype, "previews", 2);
-f([
+], f.prototype, "previews", 2);
+_([
   u()
-], _.prototype, "_draft", 2);
-f([
+], f.prototype, "_draft", 2);
+_([
   u()
-], _.prototype, "_saved", 2);
-f([
+], f.prototype, "_saved", 2);
+_([
   u()
-], _.prototype, "_slot", 2);
-f([
+], f.prototype, "_slot", 2);
+_([
   u()
-], _.prototype, "_tab", 2);
-f([
+], f.prototype, "_tab", 2);
+_([
   u()
-], _.prototype, "_changingType", 2);
-f([
+], f.prototype, "_changingType", 2);
+_([
   u()
-], _.prototype, "_brokenPreviews", 2);
-f([
+], f.prototype, "_brokenPreviews", 2);
+_([
   u()
-], _.prototype, "_saving", 2);
-f([
+], f.prototype, "_saving", 2);
+_([
   u()
-], _.prototype, "_discardOpen", 2);
-f([
+], f.prototype, "_discardOpen", 2);
+_([
   u()
-], _.prototype, "_preview", 2);
-f([
+], f.prototype, "_preview", 2);
+_([
   u()
-], _.prototype, "_animation", 2);
-f([
+], f.prototype, "_animation", 2);
+_([
   u()
-], _.prototype, "_themeTiles", 2);
-f([
+], f.prototype, "_themeTiles", 2);
+_([
   u()
-], _.prototype, "_width", 2);
-f([
+], f.prototype, "_width", 2);
+_([
   u()
-], _.prototype, "_dragFrom", 2);
-f([
+], f.prototype, "_dragFrom", 2);
+_([
   u()
-], _.prototype, "_selectedDeviceId", 2);
-f([
+], f.prototype, "_selectedDeviceId", 2);
+_([
   u()
-], _.prototype, "_overridesDraft", 2);
-f([
+], f.prototype, "_overridesDraft", 2);
+_([
   u()
-], _.prototype, "_savedOverrides", 2);
-_ = f([
+], f.prototype, "_savedOverrides", 2);
+f = _([
   V("gm-view-editor")
-], _);
+], f);
 var ji = Object.defineProperty, Ui = Object.getOwnPropertyDescriptor, $ = (t, e, i, s) => {
   for (var r = s > 1 ? void 0 : s ? Ui(e, i) : e, n = t.length - 1, a; n >= 0; n--)
     (a = t[n]) && (r = (s ? a(e, i, r) : a(r)) || r);
