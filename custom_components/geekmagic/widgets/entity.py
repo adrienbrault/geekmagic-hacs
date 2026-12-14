@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import (
@@ -10,18 +11,25 @@ from ..const import (
     PLACEHOLDER_NAME,
     PLACEHOLDER_VALUE,
 )
-from ..htmldoc import css_rgb
+from ..htmldoc import css_rgb, mdi_span
 from ._card import Header, card_html, header_html
 from ._cardfit import (
+    HERO_LINE,
     HERO_SHARE_SOLO,
     HERO_SHARE_STACKED,
+    HERO_TRACKING_EM,
     HeroFit,
     caption_visible,
     cell_box,
+    fit_caption_sized,
     fit_hero,
     hero_block,
+    label_px,
     suffix_scale_for,
+    suffix_width_em,
 )
+from ._cellkit import cell_box_px, cell_padding
+from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
 from .helpers import format_timestamp, resolve_entity_icon, translate_binary_state
 
@@ -51,6 +59,24 @@ _COMPACT_MIN_H = 40.0
 # Only wrap a value onto two lines in cells with room to spare.
 _WRAP_MIN_CELL = 130
 
+# Supported layout modes for EntityWidget.
+_LAYOUTS = ("stacked", "inline")
+
+# Minimum inline icon glyph size (matches _card._ICON_MIN_PX).
+_INLINE_ICON_MIN_PX = 13.0
+
+
+@dataclass(frozen=True)
+class _Resolved:
+    """Entity state resolved for rendering, shared by stacked and inline layouts."""
+
+    value: str
+    unit: str
+    name: str
+    icon: str | None
+    missing: bool
+    tint: str
+
 
 @dataclass(frozen=True)
 class _Plan:
@@ -61,6 +87,25 @@ class _Plan:
     missing: bool
     header: Header
     gap: float
+    hero: HeroFit
+
+
+@dataclass(frozen=True)
+class _InlinePlan:
+    """Resolved geometry for the single-row inline layout."""
+
+    value: str
+    unit: str
+    missing: bool
+    tint: str
+    icon: str | None
+    icon_px: float
+    icon_gap: float
+    label: str
+    label_px: float
+    col_gap: float
+    pad_x: float
+    pad_y: float
     hero: HeroFit
 
 
@@ -93,6 +138,13 @@ class EntityWidget(Widget):
         "needs_entity": True,
         "entity_domains": None,  # All domains
         "options": [
+            {
+                "key": "layout",
+                "type": "select",
+                "label": "Layout",
+                "options": list(_LAYOUTS),
+                "default": "stacked",
+            },
             {"key": "show_name", "type": "boolean", "label": "Show Name", "default": True},
             {"key": "show_unit", "type": "boolean", "label": "Show Unit", "default": True},
             {"key": "show_icon", "type": "boolean", "label": "Show Icon", "default": True},
@@ -134,6 +186,8 @@ class EntityWidget(Widget):
     def __init__(self, config: WidgetConfig) -> None:
         """Initialize the entity widget."""
         super().__init__(config)
+        layout = config.options.get("layout", "stacked")
+        self.layout = layout if layout in _LAYOUTS else "stacked"
         self.show_name = config.options.get("show_name", True)
         self.show_unit = config.options.get("show_unit", True)
         self.show_icon = config.options.get("show_icon", True)
@@ -171,8 +225,8 @@ class EntityWidget(Widget):
         """Display timezone for formatted timestamps; None means HA's."""
         return None
 
-    def _plan(self, ctx: CellContext, state: WidgetState) -> _Plan:
-        """Resolve value, identity, and the fitted hero for this cell."""
+    def _resolve(self, ctx: CellContext, state: WidgetState) -> _Resolved:
+        """Resolve entity value, unit, caption, icon, and tint."""
         entity = state.entity
 
         if entity is None:
@@ -245,17 +299,9 @@ class EntityWidget(Widget):
         if not icon and self.show_icon:
             icon = _get_entity_icon(entity)
 
-        box_w, box_h = cell_box(ctx)
         # "--" is the absence of a value, not a value: it reads as a
         # dimmed marker rather than a headline set in 100px dashes.
         missing = value == PLACEHOLDER_VALUE
-        bands_kept = caption_visible(ctx)
-        # Short cells (hero-layout footers, ~65px) still owe the value
-        # its identity — a bare "85" reads as noise. The header row
-        # shrinks instead of disappearing.
-        compact_identity = not bands_kept and box_h >= _COMPACT_MIN_H
-        show_caption = bool(name) and self.show_name and (bands_kept or compact_identity)
-        show_icon = bool(icon) and (bands_kept or compact_identity)
 
         tint = css_rgb(self.config.color) if self.config.color else ctx.accent()
         # The icon carries the STATE from a distance: an entity that is
@@ -265,11 +311,33 @@ class EntityWidget(Widget):
         raw_state = entity.state.lower() if entity is not None else ""
         if not self.config.color and (missing or raw_state in _MUTED_STATES):
             tint = "var(--muted)"
+
+        return _Resolved(
+            value=value,
+            unit=unit,
+            name=name,
+            icon=icon,
+            missing=missing,
+            tint=tint,
+        )
+
+    def _plan(self, ctx: CellContext, state: WidgetState) -> _Plan:
+        """Resolve value, identity, and the fitted hero for the stacked layout."""
+        r = self._resolve(ctx, state)
+        box_w, box_h = cell_box(ctx)
+        bands_kept = caption_visible(ctx)
+        # Short cells (hero-layout footers, ~65px) still owe the value
+        # its identity — a bare "85" reads as noise. The header row
+        # shrinks instead of disappearing.
+        compact_identity = not bands_kept and box_h >= _COMPACT_MIN_H
+        show_caption = bool(r.name) and self.show_name and (bands_kept or compact_identity)
+        show_icon = bool(r.icon) and (bands_kept or compact_identity)
+
         header = header_html(
             ctx,
-            name if show_caption else "",
-            icon if show_icon else None,
-            tint,
+            r.name if show_caption else "",
+            r.icon if show_icon else None,
+            r.tint,
             width_px=box_w,
             # Compact cells manage the header's visibility themselves —
             # the kit's hide-short must not re-hide the row it shrank for.
@@ -282,7 +350,7 @@ class EntityWidget(Widget):
         share = HERO_SHARE_STACKED if header else HERO_SHARE_SOLO
         free_h = box_h - header.band_px - gap
 
-        max_hero = min(_MAX_HERO_PX, 0.34 * box_h) if missing else _MAX_HERO_PX
+        max_hero = min(_MAX_HERO_PX, 0.34 * box_h) if r.missing else _MAX_HERO_PX
         # Sibling cells in the same layout may have agreed on a common
         # size (see Layout._hero_caps) — never exceed it.
         cap = ctx.extra.get("hero_px_cap")
@@ -290,27 +358,184 @@ class EntityWidget(Widget):
             max_hero = min(max_hero, float(cap))
 
         hero = fit_hero(
-            value,
+            r.value,
             ctx,
             box_w,
             max(16.0, free_h * share),
-            suffix=unit,
-            suffix_scale=suffix_scale_for(unit),
+            suffix=r.unit,
+            suffix_scale=suffix_scale_for(r.unit),
             allow_wrap=min(ctx.width, ctx.height) >= _WRAP_MIN_CELL,
             max_px=max_hero,
             min_px=_MIN_HERO_PX,
         )
         return _Plan(
-            value=value,
-            unit=unit,
-            missing=missing,
+            value=r.value,
+            unit=r.unit,
+            missing=r.missing,
             header=header,
             gap=gap,
             hero=hero,
         )
 
+    def _plan_inline(self, ctx: CellContext, state: WidgetState) -> _InlinePlan:
+        """Resolve value, identity, and fitted hero for the single-row layout.
+
+        Designed for wide/short cells (2-row, 3-row, hero footers) where
+        stacking header over value starves the digits vertically. Icon and
+        optional label anchor to the left; the value takes the full height
+        on the right.
+        """
+        r = self._resolve(ctx, state)
+        pad_x, pad_y = cell_padding(ctx)
+        usable_w, usable_h = cell_box_px(ctx, pad_x, pad_y)
+
+        show_icon = bool(r.icon)
+        show_label = bool(r.name) and self.show_name
+
+        max_hero = min(_MAX_HERO_PX, 0.34 * usable_h) if r.missing else _MAX_HERO_PX
+        cap = ctx.extra.get("hero_px_cap")
+        if cap:
+            max_hero = min(max_hero, float(cap))
+
+        col_gap = max(5.0, min(usable_w * 0.045, 14.0))
+        hero_h = max(16.0, usable_h * 0.88)
+
+        icon_px = 0.0
+        icon_gap = 0.0
+        fitted_label = ""
+        fitted_label_px = 0.0
+
+        if not show_icon and not show_label:
+            col_gap = 0.0
+            hero_w = usable_w
+            hero_h = max(16.0, usable_h * HERO_SHARE_SOLO)
+        elif show_icon and not show_label:
+            # Icon-only left side: bold tinted glyph on the left, big value on the right.
+            icon_px = max(_INLINE_ICON_MIN_PX, min(usable_h * 0.56, usable_w * 0.24, 56.0))
+            hero_w = max(20.0, usable_w - icon_px * 1.1 - col_gap)
+        else:
+            # Label (with optional icon) on the left, hero on the right.
+            # Reserve a fair share for the hero while letting short values
+            # yield unused width to longer labels.
+            avail = max(16.0, usable_w - col_gap)
+            hero_metrics = replace(metrics_for(ctx.theme), uppercase=False)
+            hero_em = hero_metrics.width(r.value, 1.0, "bold", HERO_TRACKING_EM) + suffix_width_em(
+                r.unit, ctx, scale=suffix_scale_for(r.unit)
+            )
+            hero_nat_w = hero_em * min(max_hero, hero_h / HERO_LINE)
+
+            left_max_w = max(avail - hero_nat_w, min(avail * 0.58, max(avail * 0.45, 56.0)))
+            left_max_w = min(left_max_w, avail * 0.65)
+            cap_top = max(10.0, min(label_px(ctx), usable_h * 0.32))
+
+            if show_icon:
+                # Geometric icon size so sibling rows keep uniform icons
+                # regardless of label length.
+                icon_px = max(_INLINE_ICON_MIN_PX, min(usable_h * 0.34, usable_w * 0.11, 28.0))
+                icon_gap = max(4.0, min(icon_px * 0.28, 7.0))
+                label_budget = max(0.0, left_max_w - icon_px * 1.1 - icon_gap)
+                fitted_label, fitted_label_px = (
+                    fit_caption_sized(r.name, ctx, label_budget, max_px=cap_top)
+                    if label_budget > 0
+                    else ("", 0.0)
+                )
+                if not fitted_label:
+                    # Label couldn't keep 4 characters: fall back to prominent icon-only.
+                    icon_px = max(_INLINE_ICON_MIN_PX, min(usable_h * 0.56, usable_w * 0.24, 56.0))
+                    icon_gap = 0.0
+                    left_actual_w = icon_px * 1.1
+                else:
+                    label_metrics = metrics_for(ctx.theme)
+                    label_w = label_metrics.width(
+                        fitted_label, fitted_label_px, "bold", label_metrics.label_tracking
+                    )
+                    left_actual_w = icon_px * 1.1 + icon_gap + label_w
+            else:
+                fitted_label, fitted_label_px = fit_caption_sized(
+                    r.name, ctx, left_max_w, max_px=cap_top
+                )
+                if fitted_label:
+                    label_metrics = metrics_for(ctx.theme)
+                    left_actual_w = label_metrics.width(
+                        fitted_label, fitted_label_px, "bold", label_metrics.label_tracking
+                    )
+                else:
+                    col_gap = 0.0
+                    left_actual_w = 0.0
+
+            hero_w = max(20.0, usable_w - left_actual_w - col_gap)
+
+        hero = fit_hero(
+            r.value,
+            ctx,
+            hero_w,
+            hero_h,
+            suffix=r.unit,
+            suffix_scale=suffix_scale_for(r.unit),
+            allow_wrap=False,
+            max_px=max_hero,
+            min_px=_MIN_HERO_PX,
+        )
+        return _InlinePlan(
+            value=r.value,
+            unit=r.unit,
+            missing=r.missing,
+            tint=r.tint,
+            icon=r.icon if show_icon else None,
+            icon_px=icon_px,
+            icon_gap=icon_gap,
+            label=fitted_label,
+            label_px=fitted_label_px,
+            col_gap=col_gap,
+            pad_x=pad_x,
+            pad_y=pad_y,
+            hero=hero,
+        )
+
+    def _render_inline(self, ctx: CellContext, state: WidgetState) -> str:
+        """Render the single-row inline layout."""
+        p = self._plan_inline(ctx, state)
+        left_parts: list[str] = []
+        if p.icon:
+            left_parts.append(
+                mdi_span(
+                    p.icon,
+                    "icon",
+                    f"color: {p.tint}; font-size: {p.icon_px:.1f}px; flex: none",
+                )
+            )
+        if p.label:
+            left_parts.append(
+                f'<div class="t-label" style="font-size: {p.label_px:.1f}px; '
+                f'text-align: left; flex: none">{escape(p.label)}</div>'
+            )
+
+        left_html = ""
+        if len(left_parts) == 2:
+            left_html = (
+                '<div style="display: flex; align-items: center; '
+                f'gap: {p.icon_gap:.1f}px; flex: none">{"".join(left_parts)}</div>'
+            )
+        elif left_parts:
+            left_html = left_parts[0]
+
+        hero_style = "flex: none; text-align: right"
+        if p.missing:
+            hero_style += "; color: var(--text-tertiary)"
+        hero_html = hero_block(p.hero, suffix=p.unit, suffix_scale=suffix_scale_for(p.unit))
+        hero_div = f'<div class="t-hero" style="{hero_style}">{hero_html}</div>'
+
+        justify = "space-between" if left_html else "center"
+        return (
+            f'<div class="cell row" style="padding: {p.pad_y:.1f}px {p.pad_x:.1f}px; '
+            f"justify-content: {justify}; align-items: center; gap: {p.col_gap:.1f}px; "
+            f'text-align: left">{left_html}{hero_div}</div>'
+        )
+
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Render the entity widget."""
+        if self.layout == "inline":
+            return self._render_inline(ctx, state)
         p = self._plan(ctx, state)
         return card_html(
             header=p.header,
@@ -328,6 +553,12 @@ class EntityWidget(Widget):
         should share one size, and so should a row of "On" / "Off" /
         "Locked" — but a long word must not shrink the numbers beside it.
         """
+        if self.layout == "inline":
+            p = self._plan_inline(ctx, state)
+            if p.missing or p.hero.wrapped:
+                return None
+            kind = "inline_num" if any(ch.isdigit() for ch in p.value) else "inline_word"
+            return kind, p.hero.px
         p = self._plan(ctx, state)
         if p.missing or p.hero.wrapped:
             return None
