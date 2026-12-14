@@ -123,6 +123,15 @@ export class GmDeviceCard extends LitElement {
       case "edit":
         this.dispatchEvent(new CustomEvent("edit-view", { detail: viewId, bubbles: true, composed: true }));
         break;
+      case "customize":
+        this.dispatchEvent(
+          new CustomEvent("customize-view", {
+            detail: { viewId, entryId: this.device.entry_id },
+            bubbles: true,
+            composed: true,
+          })
+        );
+        break;
       case "earlier":
         void this._setRotation(moveItem(this._rotation, index, -1), "reorder the rotation");
         break;
@@ -331,6 +340,7 @@ export class GmDeviceCard extends LitElement {
               const view = byId.get(id)!;
               const current = id === onScreen;
               const skipped = this._skipped.includes(id);
+              const overrideCount = Object.keys(this.device.view_overrides?.[id] ?? {}).length;
               const name = skipped ? `${view.name} (skipped when cycling)` : view.name;
               return html`<div class="thumb ${current ? "current" : ""} ${skipped ? "skipped" : ""}" role="listitem" data-view-id=${id}>
                 <button
@@ -349,12 +359,21 @@ export class GmDeviceCard extends LitElement {
                 ${skipped
                   ? html`<span class="skip-badge" title="Skipped when cycling"><ha-icon icon="mdi:debug-step-over"></ha-icon></span>`
                   : nothing}
+                ${overrideCount
+                  ? html`<span class="override-badge" title="Customized for ${this.device.name} (${plural(overrideCount, "slot")})"><ha-icon icon="mdi:tune-variant"></ha-icon></span>`
+                  : nothing}
                 <gm-menu
                   class="thumb-menu"
                   label="${view.name} actions"
                   .items=${[
                     { key: "show", label: "Show now", icon: "mdi:monitor-eye", disabled: current || !live },
                     { key: "edit", label: "Edit view", icon: "mdi:pencil" },
+                    {
+                      key: "customize",
+                      label: "Customize for this display",
+                      icon: "mdi:tune-variant",
+                      disabled: !view.widgets?.length,
+                    },
                     { key: "earlier", label: "Move earlier", icon: "mdi:arrow-left", disabled: index === 0 },
                     { key: "later", label: "Move later", icon: "mdi:arrow-right", disabled: index === rotation.length - 1 },
                     skipped
@@ -671,6 +690,21 @@ export class GmDeviceCard extends LitElement {
         background: rgba(0, 0, 0, 0.6);
         color: #fff;
         --mdc-icon-size: 16px;
+        pointer-events: none;
+      }
+      .override-badge {
+        position: absolute;
+        top: 64px;
+        left: 4px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--primary-color);
+        color: var(--text-primary-color, #fff);
+        --mdc-icon-size: 15px;
         pointer-events: none;
       }
       .thumb-name {

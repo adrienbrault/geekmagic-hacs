@@ -99,6 +99,10 @@ DEFAULT_SCREEN_CYCLE_INTERVAL = 0  # 0 = manual only, >0 = seconds between scree
 # on the display: the Display select, the panel and geekmagic.show_view can
 # still show them (issue #160).
 CONF_SKIPPED_VIEWS = "skipped_views"
+# Per-display slot overrides for assigned views:
+# {view_id: {"0": {"entity_id": "sensor.bedroom_temp", "label": "Bedroom"}}}.
+# Lets one shared view adapt its entities/labels on each display (issue #345).
+CONF_VIEW_OVERRIDES = "view_overrides"
 
 # Theme types
 THEME_WATCHOS = "watchos"

@@ -22,6 +22,16 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+def empty_display_context() -> dict[str, str]:
+    """Return an empty ``display`` template context (when not rendering for a display)."""
+    return {
+        "device_id": "",
+        "name": "",
+        "area_id": "",
+        "area_name": "",
+    }
+
+
 @dataclass(frozen=True)
 class EntityState:
     """Immutable snapshot of a Home Assistant entity state.
@@ -125,15 +135,41 @@ class WidgetState:
     # raw. See ``Widget.template_sources``.
     templates: dict[str, str] = field(default_factory=dict)
 
+    # The display rendering this frame (device_id, name, area_id, area_name).
+    # Empty strings when rendering without a display (e.g. generic preview).
+    display: dict[str, str] = field(default_factory=empty_display_context)
+
+    # On-demand lookup for dynamically resolved entity IDs (e.g. HTML templates
+    # calling states(var) where the entity ID is computed from display.area_id).
+    lookup_entity: Callable[[str], EntityState | None] | None = field(
+        default=None, repr=False, compare=False
+    )
+
     def get_entity(self, entity_id: str) -> EntityState | None:
-        """Get entity by ID, checking primary first then entities dict."""
+        """Get entity by ID, checking primary, pre-fetched entities, then live lookup."""
         if self.entity and self.entity.entity_id == entity_id:
             return self.entity
-        return self.entities.get(entity_id)
+        if (found := self.entities.get(entity_id)) is not None:
+            return found
+        if self.lookup_entity is not None and isinstance(entity_id, str) and entity_id:
+            return self.lookup_entity(entity_id)
+        return None
 
     def has_history(self) -> bool:
         """Check if history data is available."""
         return len(self.history) >= 2
+
+
+def snapshot_entity(get_state: Callable[[str], Any], entity_id: str) -> EntityState | None:
+    """Snapshot one entity state from ``get_state`` (``hass.states.get`` or lookalike)."""
+    ha_state = get_state(entity_id)
+    if ha_state is None:
+        return None
+    return EntityState(
+        entity_id=ha_state.entity_id,
+        state=ha_state.state,
+        attributes=dict(ha_state.attributes),
+    )
 
 
 def build_entity_states(
@@ -152,19 +188,8 @@ def build_entity_states(
     Shared by the coordinator's production render and the websocket
     preview so both resolve the same dependencies for a widget.
     """
-
-    def snapshot(entity_id: str) -> EntityState | None:
-        ha_state = get_state(entity_id)
-        if ha_state is None:
-            return None
-        return EntityState(
-            entity_id=ha_state.entity_id,
-            state=ha_state.state,
-            attributes=dict(ha_state.attributes),
-        )
-
     primary_id = widget.config.entity_id
-    primary = snapshot(primary_id) if primary_id else None
+    primary = snapshot_entity(get_state, primary_id) if primary_id else None
     additional: dict[str, EntityState] = {}
     # One widget with a broken entity list must not fail the whole frame:
     # an exception here would escape the coordinator's update and mark the
@@ -184,7 +209,7 @@ def build_entity_states(
                 continue
             if eid == primary_id or eid in additional:
                 continue
-            entity = snapshot(eid)
+            entity = snapshot_entity(get_state, eid)
             if entity is not None:
                 additional[eid] = entity
     except Exception:

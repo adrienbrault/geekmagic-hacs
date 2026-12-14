@@ -23,9 +23,11 @@ from homeassistant.exceptions import TemplateError
 from homeassistant.helpers.template import Template
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from .widgets.base import Widget
+
+from .widgets.state import empty_display_context
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -80,7 +82,9 @@ class WidgetTemplates:
         self._templates[source] = entry
         return entry
 
-    def _variables(self, widget: Widget) -> dict[str, Any]:
+    def _variables(
+        self, widget: Widget, display: Mapping[str, str] | None = None
+    ) -> dict[str, Any]:
         entity_id = widget.config.entity_id
         ha_state = self._hass.states.get(entity_id) if entity_id else None
         attributes = dict(ha_state.attributes) if ha_state else {}
@@ -90,10 +94,13 @@ class WidgetTemplates:
             "name": attributes.get("friendly_name", entity_id or ""),
             "unit": attributes.get("unit_of_measurement", ""),
             "attributes": attributes,
+            "display": dict(display) if display is not None else empty_display_context(),
         }
 
     @callback
-    def async_render(self, widget: Widget) -> dict[str, str]:
+    def async_render(
+        self, widget: Widget, display: Mapping[str, str] | None = None
+    ) -> dict[str, str]:
         """Render a widget's templates: source -> output.
 
         Must run in the event loop. Never raises: a source that fails is
@@ -102,7 +109,7 @@ class WidgetTemplates:
         sources = widget.template_sources()
         if not sources:
             return {}
-        variables = self._variables(widget)
+        variables = self._variables(widget, display)
         rendered: dict[str, str] = {}
         for source in sources:
             entry = self._template(source)

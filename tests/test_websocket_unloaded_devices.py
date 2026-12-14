@@ -26,6 +26,7 @@ DEVICE_KEYS = {
     "host",
     "assigned_views",
     "skipped_views",
+    "view_overrides",
     "current_view_index",
     "brightness",
     "refresh_interval",

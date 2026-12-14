@@ -5,6 +5,7 @@ import type {
   HomeAssistant,
   PreviewResponse,
   ViewConfig,
+  ViewOverrides,
 } from "./types";
 
 export type ViewDraft = Pick<ViewConfig, "layout" | "theme" | "widgets">;
@@ -79,6 +80,20 @@ export class GeekMagicApi {
     });
   }
 
+  /** Set per-display slot overrides (entity_id / label) for one assigned view. */
+  setViewOverrides(
+    entryId: string,
+    viewId: string,
+    overrides: ViewOverrides
+  ): Promise<{ view_overrides: Record<string, ViewOverrides> }> {
+    return this.send({
+      type: "geekmagic/devices/set_view_overrides",
+      entry_id: entryId,
+      view_id: viewId,
+      overrides,
+    });
+  }
+
   showView(entryId: string, viewId: string): Promise<unknown> {
     return this.send({ type: "geekmagic/devices/show_view", entry_id: entryId, view_id: viewId });
   }
@@ -88,12 +103,27 @@ export class GeekMagicApi {
    * GIF). ``problems`` also says what is wrong with each cell: for the
    * editor's preview only, as the checks lay HTML cells out again.
    */
-  render(view: ViewDraft, { animate = false, problems = false } = {}): Promise<PreviewResponse> {
+  render(
+    view: ViewDraft,
+    {
+      animate = false,
+      problems = false,
+      entryId,
+      overrides,
+    }: {
+      animate?: boolean;
+      problems?: boolean;
+      entryId?: string;
+      overrides?: ViewOverrides;
+    } = {}
+  ): Promise<PreviewResponse> {
     return this.send({
       type: "geekmagic/preview/render",
       view_config: { layout: view.layout, theme: view.theme, widgets: view.widgets },
       ...(animate ? { animate: true } : {}),
       ...(problems ? { problems: true } : {}),
+      ...(entryId ? { entry_id: entryId } : {}),
+      ...(overrides && Object.keys(overrides).length ? { overrides } : {}),
     });
   }
 

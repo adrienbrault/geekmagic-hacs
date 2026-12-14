@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.network import NoURLAvailableError
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
@@ -44,11 +46,13 @@ from .widgets.html import HtmlWidget
 from .widgets.image import ImageWidget
 from .widgets.media import MediaWidget
 from .widgets.radar import RadarWidget
+from .widgets.state import empty_display_context
 from .widgets.weather import WeatherWidget
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
+    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from PIL import Image
 
@@ -177,6 +181,40 @@ def get_forecast_cache(hass: HomeAssistant) -> ForecastCache:
     return cache
 
 
+def resolve_display_context(hass: HomeAssistant, entry: ConfigEntry | None) -> dict[str, str]:
+    """Resolve the ``display`` template context for a config entry.
+
+    Returns ``device_id``, ``name``, ``area_id`` and ``area_name`` from
+    Home Assistant's device and area registries. Missing fields (e.g. a
+    display without an assigned area, or a preview without a display)
+    default to empty strings.
+    """
+    ctx = empty_display_context()
+    if entry is None:
+        return ctx
+    ctx["name"] = entry.title or ""
+    try:
+        dev_reg = dr.async_get(hass)
+        devices = dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
+    except Exception:
+        return ctx
+    device = devices[0] if devices else None
+    if device is None:
+        return ctx
+    ctx["device_id"] = device.id
+    if device.name_by_user or device.name:
+        ctx["name"] = device.name_by_user or device.name or ctx["name"]
+    if device.area_id:
+        ctx["area_id"] = device.area_id
+        try:
+            area = ar.async_get(hass).async_get_area(device.area_id)
+        except Exception:
+            area = None
+        if area is not None:
+            ctx["area_name"] = area.name
+    return ctx
+
+
 class FrameInputs:
     """What frames read besides ``hass.states``, kept between frames.
 
@@ -186,7 +224,12 @@ class FrameInputs:
     """
 
     def __init__(
-        self, hass: HomeAssistant, *, fetch_timeout: float | None = None, quiet: bool = False
+        self,
+        hass: HomeAssistant,
+        *,
+        fetch_timeout: float | None = None,
+        quiet: bool = False,
+        display: Mapping[str, str] | None = None,
     ) -> None:
         """Initialize empty inputs.
 
@@ -226,6 +269,10 @@ class FrameInputs:
         # each frame, then read by the executor render (issue #73)
         self.widget_templates = WidgetTemplates(hass)
         self.templates: dict[Widget, dict[str, str]] = {}
+        # The rendering display (device_id, name, area_id, area_name)
+        self.display: dict[str, str] = (
+            dict(display) if display is not None else empty_display_context()
+        )
 
     async def async_gather(self, widgets: Iterable[Widget]) -> None:
         """Fetch every input ``widgets`` read, then render their templates.
@@ -254,7 +301,7 @@ class FrameInputs:
         """
         rendered: dict[Widget, dict[str, str]] = {}
         for widget in widgets:
-            if templates := self.widget_templates.async_render(widget):
+            if templates := self.widget_templates.async_render(widget, display=self.display):
                 rendered[widget] = templates
         self.templates = rendered
 
@@ -535,7 +582,9 @@ class FrameInputs:
         from the inputs gathered beforehand. Pictures decode here, off the
         event loop. One instant in HA's timezone for every widget.
         """
-        return assemble_widget_states(layout, self.hass.states.get, self, dt_util.now())
+        return assemble_widget_states(
+            layout, self.hass.states.get, self, dt_util.now(), display=self.display
+        )
 
     def picture(self, entity_id: str, kind: PictureKind) -> Image.Image | None:
         """A fetched picture: an ``image.*`` entity's, else the decoded bytes."""

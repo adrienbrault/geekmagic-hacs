@@ -29,6 +29,7 @@ from .const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SCREENS,
     CONF_SKIPPED_VIEWS,
+    CONF_VIEW_OVERRIDES,
     CONF_WIDGETS,
     DEFAULT_DISPLAY_ROTATION,
     DEFAULT_ENABLE_ANIMATIONS,
@@ -45,7 +46,7 @@ from .const import (
 )
 from .device import DeviceState, GeekMagicDevice, RenderedDashboardRequest, SpaceInfo
 from .engine import engine_available
-from .frame import FrameInputs, get_forecast_cache
+from .frame import FrameInputs, get_forecast_cache, resolve_display_context
 from .image_source import get_image_cache, is_image_source
 from .layouts.fullscreen import FullscreenLayout
 from .layouts.hero import HeroLayout
@@ -53,7 +54,13 @@ from .layouts.hero_simple import HeroSimpleLayout
 from .models import brightness_from_percent, brightness_to_percent
 from .radar_source import get_radar_cache
 from .renderer import Renderer
-from .view import build_layout, layout_widgets, render_animated, render_still
+from .view import (
+    apply_view_overrides,
+    build_layout,
+    layout_widgets,
+    render_animated,
+    render_still,
+)
 from .widgets.base import Widget, WidgetConfig
 from .widgets.camera import CameraWidget
 from .widgets.clock import ClockWidget
@@ -313,6 +320,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         _LOGGER.debug("Setting up %d view(s) from global store", len(view_ids))
 
+        view_overrides = self.options.get(CONF_VIEW_OVERRIDES, {})
         for i, view_id in enumerate(view_ids):
             view_config = store.get_view(view_id)
             if not view_config:
@@ -320,7 +328,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 continue
 
             view_name = view_config.get("name", f"View {i + 1}")
-            layout = build_layout(view_config)
+            effective_view = apply_view_overrides(
+                view_config,
+                view_overrides.get(view_id) if isinstance(view_overrides, dict) else None,
+            )
+            layout = build_layout(effective_view)
             self._layouts.append(layout)
             self._view_ids.append(view_id)
             _LOGGER.debug(
@@ -743,6 +755,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
     async def _async_gather_inputs(self, screen: int) -> None:
         """Gather everything a frame of ``screen`` reads, templates last."""
+        self._inputs.display = resolve_display_context(self.hass, self.config_entry)
         await self._inputs.async_gather(self._frame_widgets(screen))
 
     def _frame_widgets(self, screen: int) -> list[Widget]:
