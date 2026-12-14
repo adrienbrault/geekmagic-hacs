@@ -142,6 +142,74 @@ export function splitSlot(
   };
 }
 
+/** Where a rect starts along the axis a ``"v"``/``"h"`` seam runs across. */
+const alongStart = (r: Rect, axis: "v" | "h"): number => (axis === "v" ? r[0] : r[1]);
+
+/** Where a rect ends along that same axis (the edge a seam can sit on). */
+const alongEnd = (r: Rect, axis: "v" | "h"): number =>
+  axis === "v" ? r[0] + r[2] : r[1] + r[3];
+
+/** What the seam runs across: a vertical divider spans cells' heights. */
+const across = (r: Rect, axis: "v" | "h"): [number, number] =>
+  axis === "v" ? [r[1], r[1] + r[3]] : [r[0], r[0] + r[2]];
+
+/**
+ * Internal seam candidates along one axis, clustered so positions that differ
+ * only by rounding share one divider instead of painting two on top of each
+ * other (a ``Set`` of numbers would keep both).
+ */
+function seamPositions(rects: Rect[], axis: "v" | "h"): number[] {
+  const sorted = rects
+    .map((r) => alongEnd(r, axis))
+    .filter((end) => end < 1 - EPS)
+    .sort((a, b) => a - b);
+  const clusters: number[][] = [];
+  for (const value of sorted) {
+    const last = clusters[clusters.length - 1];
+    if (last && value - last[last.length - 1] <= EPS) last.push(value);
+    else clusters.push([value]);
+  }
+  return clusters.map((cluster) =>
+    round4(cluster.reduce((sum, value) => sum + value, 0) / cluster.length)
+  );
+}
+
+/** A cell a seam touches, with the extent it runs across. */
+interface SeamCell {
+  idx: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Contiguous runs of the cells a seam at ``pos`` actually separates. A seam
+ * shared by two rows with an unsplit row between them is two dividers, not
+ * one drawn straight through the row it doesn't cross.
+ */
+function seamGroups(rects: Rect[], axis: "v" | "h", pos: number): number[][] {
+  const touching: SeamCell[] = rects
+    .map((r, idx) => {
+      const [from, to] = across(r, axis);
+      return { idx, from, to };
+    })
+    .filter(({ idx }) => {
+      const r = rects[idx];
+      return (
+        Math.abs(alongEnd(r, axis) - pos) < EPS || Math.abs(alongStart(r, axis) - pos) < EPS
+      );
+    })
+    .sort((a, b) => a.from - b.from || a.idx - b.idx);
+
+  const groups: SeamCell[][] = [];
+  for (const cell of touching) {
+    const last = groups[groups.length - 1];
+    const reach = last ? Math.max(...last.map((c) => c.to)) : -Infinity;
+    if (last && cell.from <= reach + EPS) last.push(cell);
+    else groups.push([cell]);
+  }
+  return groups.map((group) => group.map((c) => c.idx).sort((a, b) => a - b));
+}
+
 /**
  * Find internal shared borders between adjacent cells.
  *
@@ -173,45 +241,34 @@ export function findDividers(
     return dividers;
   }
 
-  const vPos = new Set<number>();
-  const hPos = new Set<number>();
-  for (const [x, y, w, h] of rects) {
-    if (x + w < 1 - EPS) vPos.add(round4(x + w));
-    if (y + h < 1 - EPS) hPos.add(round4(y + h));
-  }
-
-  const dividers: Divider[] = [];
-  for (const pos of vPos) {
-    const before: number[] = [];
-    const after: number[] = [];
-    rects.forEach((r, idx) => {
-      if (Math.abs(r[0] + r[2] - pos) < EPS) before.push(idx);
-      else if (Math.abs(r[0] - pos) < EPS) after.push(idx);
-    });
-    if (before.length && after.length) {
-      const all = [...before, ...after];
-      const y1 = Math.min(...all.map((i) => rects[i][1]));
-      const y2 = Math.max(...all.map((i) => rects[i][1] + rects[i][3]));
-      dividers.push({ axis: "v", pos, before, after, span: [y1, y2] });
+  const forAxis = (axis: "v" | "h") => {
+    const dividers: Divider[] = [];
+    for (const pos of seamPositions(rects, axis)) {
+      for (const indices of seamGroups(rects, axis, pos)) {
+        const before: number[] = [];
+        const after: number[] = [];
+        for (const idx of indices) {
+          if (Math.abs(alongEnd(rects[idx], axis) - pos) < EPS) before.push(idx);
+          else after.push(idx);
+        }
+        if (!before.length || !after.length) continue;
+        const extents = indices.map((idx) => across(rects[idx], axis));
+        dividers.push({
+          axis,
+          pos,
+          before,
+          after,
+          span: [
+            round4(Math.min(...extents.map(([from]) => from))),
+            round4(Math.max(...extents.map(([, to]) => to))),
+          ],
+        });
+      }
     }
-  }
+    return dividers;
+  };
 
-  for (const pos of hPos) {
-    const before: number[] = [];
-    const after: number[] = [];
-    rects.forEach((r, idx) => {
-      if (Math.abs(r[1] + r[3] - pos) < EPS) before.push(idx);
-      else if (Math.abs(r[1] - pos) < EPS) after.push(idx);
-    });
-    if (before.length && after.length) {
-      const all = [...before, ...after];
-      const x1 = Math.min(...all.map((i) => rects[i][0]));
-      const x2 = Math.max(...all.map((i) => rects[i][0] + rects[i][2]));
-      dividers.push({ axis: "h", pos, before, after, span: [x1, x2] });
-    }
-  }
-
-  return dividers;
+  return [...forAxis("v"), ...forAxis("h")];
 }
 
 /**

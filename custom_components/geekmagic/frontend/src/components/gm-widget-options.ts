@@ -46,7 +46,11 @@ export class GmWidgetOptions extends LitElement {
   @property({ attribute: false }) hass!: HomeAssistant;
   @property({ attribute: false }) schema!: WidgetTypeSchema;
   @property({ attribute: false }) widget!: WidgetConfig;
-  @state() private _expanded = new Set<string>();
+  /**
+   * The rows the user opened, keyed by the item object itself: an index would
+   * open the wrong row once a row is moved or deleted.
+   */
+  @state() private _expanded = new Set<object>();
 
   private _emit(key: string, value: unknown): void {
     this.dispatchEvent(new CustomEvent("option-change", { detail: { key, value } }));
@@ -253,23 +257,21 @@ export class GmWidgetOptions extends LitElement {
   private _rows<T extends { entity_id: string; label?: string }>(
     opt: WidgetOption,
     items: T[],
-    kind: string,
     addLabel: string,
     blank: () => T,
     body: (item: T, set: (patch: Partial<T>) => void) => unknown
   ) {
     const update = (next: T[]) => this._emit(opt.key, next);
-    const toggle = (key: string) => {
+    const toggle = (item: T) => {
       const next = new Set(this._expanded);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      if (next.has(item)) next.delete(item);
+      else next.add(item);
       this._expanded = next;
     };
     return html`<div class="array">
       <div class="array-title">${opt.label}</div>
       ${items.map((item, idx) => {
-        const key = `${kind}-${idx}`;
-        const open = this._expanded.has(key);
+        const open = this._expanded.has(item);
         const set = (patch: Partial<T>) => {
           const next = [...items];
           next[idx] = { ...item, ...patch };
@@ -278,7 +280,7 @@ export class GmWidgetOptions extends LitElement {
         const title = rowTitle(item, this._friendly, "New entity");
         return html`<div class="array-item ${open ? "open" : ""}">
           <div class="array-item-header">
-            <button class="reset grow row" aria-expanded=${open ? "true" : "false"} @click=${() => toggle(key)}>
+            <button class="reset grow row" aria-expanded=${open ? "true" : "false"} @click=${() => toggle(item)}>
               ${item.entity_id
                 ? html`<ha-state-icon .hass=${this.hass} .stateObj=${this.hass.states[item.entity_id]}></ha-state-icon>`
                 : html`<ha-icon icon="mdi:plus-circle-outline"></ha-icon>`}
@@ -295,8 +297,9 @@ export class GmWidgetOptions extends LitElement {
         appearance="plain"
         size="s"
         @click=${() => {
-          update([...items, blank()]);
-          this._expanded = new Set([...this._expanded, `${kind}-${items.length}`]);
+          const added = blank();
+          update([...items, added]);
+          this._expanded = new Set(this._expanded).add(added);
         }}
       >
         <ha-svg-icon slot="start" .path=${mdi.plus}></ha-svg-icon>${addLabel}
@@ -315,7 +318,7 @@ export class GmWidgetOptions extends LitElement {
   }
 
   private _statusEntities(opt: WidgetOption, items: StatusEntity[]) {
-    return this._rows(opt, items, "status", "Add Status Entity", newStatusEntity, (item, set) => html`
+    return this._rows(opt, items, "Add Status Entity", newStatusEntity, (item, set) => html`
       ${this._entity(item.entity_id, (entity_id) => set({ entity_id }))}
       <ha-input label="Label" .value=${item.label ?? ""} @input=${(e: Event) => set({ label: (e.target as HTMLInputElement).value })}></ha-input>
       <ha-icon-picker .hass=${this.hass} label="Icon" .value=${item.icon ?? ""} @value-changed=${(e: CustomEvent) => set({ icon: e.detail.value || undefined })}></ha-icon-picker>
@@ -323,10 +326,11 @@ export class GmWidgetOptions extends LitElement {
   }
 
   private _progressItems(opt: WidgetOption, items: ProgressItem[]) {
-    return this._rows(opt, items, "progress", "Add Progress Item", newProgressItem, (item, set) => html`
+    return this._rows(opt, items, "Add Progress Item", newProgressItem, (item, set) => html`
       ${this._entity(item.entity_id, (entity_id) => set({ entity_id }))}
       <ha-input label="Label" .value=${item.label ?? ""} @input=${(e: Event) => set({ label: (e.target as HTMLInputElement).value })}></ha-input>
       <ha-input type="number" label="Target" .value=${item.target !== undefined ? String(item.target) : "100"} @input=${(e: Event) => set({ target: parseFloat((e.target as HTMLInputElement).value) || 100 })}></ha-input>
+      <ha-input label="Unit" .value=${item.unit ?? ""} placeholder="None" @input=${(e: Event) => set({ unit: (e.target as HTMLInputElement).value || undefined })}></ha-input>
       <ha-icon-picker .hass=${this.hass} label="Icon" .value=${item.icon ?? ""} @value-changed=${(e: CustomEvent) => set({ icon: e.detail.value || undefined })}></ha-icon-picker>
       ${this._color("Colour", isRgb(item.color) ? item.color : undefined, (color) => set({ color }), true)}
     `);

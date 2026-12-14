@@ -52,12 +52,14 @@ import {
   widgetAt,
 } from "../view-ops";
 import {
+  MAX_CUSTOM_SLOTS,
+  MIN_CELL_HEIGHT,
+  MIN_CELL_WIDTH,
   canSplitHorizontal,
   canSplitVertical,
   crampedDevices,
   findDividers,
   mergeSlots,
-  mergeableNeighbors,
   moveDivider,
   normalizeBaseRects,
   splitSlot,
@@ -138,14 +140,25 @@ export class GmViewEditor extends LitElement {
   @state() private _splitPreview: { slot: number; axis: "h" | "v"; parts: 2 | 3 } | null = null;
   @state() private _mergePreview: [number, number] | null = null;
   @state() private _disabledSplitHint: string | null = null;
+  /** Removes the divider drag's window listeners (also on unmount mid-drag). */
+  private _stopDrag?: () => void;
+  /** The field a burst of typing is coalescing into one undo step, if any. */
+  private _typingField: string | null = null;
+  private _typingTimer: ReturnType<typeof setTimeout> | undefined;
   private _onKeyDown = (e: KeyboardEvent) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (this._undoStack.length) {
-        e.preventDefault();
-        this._undo();
-      }
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+    // Inside a field, ⌘Z is the browser's own text undo, not ours.
+    const origin = e.composedPath()[0];
+    if (origin instanceof HTMLElement) {
+      if (origin.isContentEditable) return;
+      if (origin.tagName === "INPUT" || origin.tagName === "TEXTAREA") return;
+    }
+    // Scoped to one display there is no undo of its own: undoing here would
+    // silently revert the shared view.
+    if (this._selectedDeviceId) return;
+    if (this._undoStack.length) {
+      e.preventDefault();
+      this._undo();
     }
   };
 
@@ -297,6 +310,7 @@ export class GmViewEditor extends LitElement {
       this._undoStack = [];
       this._splitPreview = null;
       this._mergePreview = null;
+      this._typingField = null;
       this._slot = 0;
       this._initOverrides(this.view.id);
       this._selectedDeviceId =
@@ -333,12 +347,14 @@ export class GmViewEditor extends LitElement {
 
   disconnectedCallback(): void {
     window.removeEventListener("keydown", this._onKeyDown);
+    this._stopDrag?.();
     this._stopMinute?.();
     this._queue.dispose();
     this._autoplay.dispose();
     this._animations.clear();
     this._resize.disconnect();
     clearTimeout(this._themeTimer);
+    clearTimeout(this._typingTimer);
     this._themeGeneration += 1;
     super.disconnectedCallback();
   }
@@ -360,6 +376,23 @@ export class GmViewEditor extends LitElement {
     return normalizeBaseRects(preset);
   }
 
+  /**
+   * Re-key per-display slot overrides so they follow their widgets when a
+   * split, merge or swap moves the slots. Two slots landing on one (a merge)
+   * go to the last write, so the caller lists the surviving slot last.
+   */
+  private _remapOverrides(map: (slot: number) => number): void {
+    const out: Record<string, ViewOverrides> = {};
+    for (const [entryId, overrides] of Object.entries(this._overridesDraft)) {
+      const next: ViewOverrides = {};
+      for (const key of Object.keys(overrides).sort((a, b) => Number(b) - Number(a))) {
+        next[String(map(Number(key)))] = overrides[key];
+      }
+      if (Object.keys(next).length) out[entryId] = next;
+    }
+    this._overridesDraft = out;
+  }
+
   private _splitCell(slot: number, axis: "h" | "v", parts: 2 | 3 = 2): void {
     const rects = this._logicalRects();
     const ok =
@@ -369,6 +402,8 @@ export class GmViewEditor extends LitElement {
     if (!ok) return;
     this._splitPreview = null;
     this._slot = slot;
+    const delta = parts - 1;
+    this._remapOverrides((old) => (old <= slot ? old : old + delta));
     this._edit(splitSlot(this._draft, rects, slot, axis, parts));
   }
 
@@ -376,8 +411,18 @@ export class GmViewEditor extends LitElement {
     const rects = this._logicalRects();
     this._mergePreview = null;
     const { view, selectedSlot } = mergeSlots(this._draft, rects, a, b);
+    const keep = Math.min(a, b);
+    const drop = Math.max(a, b);
+    // The surviving cell keeps its own override; the merged-away one hands
+    // theirs over only if the survivor had none.
+    this._remapOverrides((old) => (old === drop ? keep : old < drop ? old : old - 1));
     this._slot = selectedSlot;
     this._edit(view);
+  }
+
+  private _swapSlots(a: number, b: number): void {
+    this._remapOverrides((old) => (old === a ? b : old === b ? a : old));
+    this._edit(swapSlots(this._draft, a, b));
   }
 
   private _undo(): void {
@@ -386,6 +431,7 @@ export class GmViewEditor extends LitElement {
     this._undoStack = this._undoStack.slice(0, -1);
     this._splitPreview = null;
     this._mergePreview = null;
+    this._typingField = null;
     this._draft = prev;
     this._slot = Math.min(this._slot, this._slotCount - 1);
     this._autoplay.edit(prev);
@@ -404,9 +450,10 @@ export class GmViewEditor extends LitElement {
     let currentDivider: Divider = { ...divider };
     let currentRects = startRects;
     this._activeDragDiv = currentDivider;
+    // The overlay doesn't move while the pointer is down: measure it once.
+    const box = overlay.getBoundingClientRect();
 
     const onMove = (ev: PointerEvent) => {
-      const box = overlay.getBoundingClientRect();
       const frac =
         divider.axis === "v"
           ? (ev.clientX - box.left) / box.width
@@ -429,6 +476,7 @@ export class GmViewEditor extends LitElement {
     };
 
     const onUp = () => {
+      this._stopDrag = undefined;
       this._activeDragDiv = null;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -443,11 +491,15 @@ export class GmViewEditor extends LitElement {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+    this._stopDrag = onUp;
   }
 
   private _edit(next: ViewConfig, { render = true, record = true } = {}): void {
     if (record && this._draft) {
       this._undoStack = [...this._undoStack.slice(-39), cloneView(this._draft)];
+      // A change of its own ends any typing burst: the next keystroke in a
+      // field is a new undo step, not a continuation of one.
+      this._typingField = null;
     }
     this._draft = next;
     if (render) {
@@ -456,7 +508,21 @@ export class GmViewEditor extends LitElement {
       this._autoplay.edit(next);
       this._queue.request(next);
     }
-    if (this._tab === "view") this._scheduleThemeTiles();
+    // Dragging a divider shouldn't spend a render per theme on every move.
+    if (this._tab === "view" && !this._activeDragDiv) this._scheduleThemeTiles();
+  }
+
+  /**
+   * A text edit. One undo step per typing burst, not per keystroke: typing a
+   * 40-character name shouldn't push 40 snapshots out of the undo stack.
+   */
+  private _editText(next: ViewConfig, field: string): void {
+    clearTimeout(this._typingTimer);
+    const fresh = this._typingField !== field;
+    this._edit(next, { render: false, record: fresh });
+    // A recorded step clears the burst: re-arm it for the keystrokes to come.
+    if (fresh) this._typingField = field;
+    this._typingTimer = setTimeout(() => (this._typingField = null), 600);
   }
 
   private _select(slot: number): void {
@@ -479,8 +545,6 @@ export class GmViewEditor extends LitElement {
     this._slot = Math.min(this._slot, slotCount(this.config, layout) - 1);
   }
 
-  // ---- animation ---------------------------------------------------------------
-
   // ---- save / leave ----------------------------------------------------------
 
   private _notify(message: string): void {
@@ -494,33 +558,51 @@ export class GmViewEditor extends LitElement {
     const saved = this._draft;
     const viewDirty = JSON.stringify(saved) !== this._saved;
     const currentOverrides = this._allCleanedOverrides();
-    const savedOverridesObj = JSON.parse(this._savedOverrides) as Record<string, ViewOverrides>;
+    const savedNow = JSON.parse(this._savedOverrides) as Record<string, ViewOverrides>;
     const changedDevices = this._assignedDevices.filter(
       (d) =>
         JSON.stringify(currentOverrides[d.entry_id] ?? {}) !==
-        JSON.stringify(savedOverridesObj[d.entry_id] ?? {})
+        JSON.stringify(savedNow[d.entry_id] ?? {})
     );
     this._saving = true;
+    const problems: string[] = [];
+    const failed: string[] = [];
     try {
       if (viewDirty) {
-        await this.api.updateView(saved);
-        this._saved = JSON.stringify(saved);
-        this.dispatchEvent(new CustomEvent("saved", { detail: cloneView(saved) }));
+        try {
+          await this.api.updateView(saved);
+          this._saved = JSON.stringify(saved);
+          this.dispatchEvent(new CustomEvent("saved", { detail: cloneView(saved) }));
+        } catch (err) {
+          problems.push(errorMessage(err));
+        }
       }
       for (const device of changedDevices) {
-        await this.api.setViewOverrides(
-          device.entry_id,
-          saved.id,
-          currentOverrides[device.entry_id] ?? {}
-        );
-      }
-      if (changedDevices.length) {
-        this._savedOverrides = JSON.stringify(currentOverrides);
+        try {
+          await this.api.setViewOverrides(
+            device.entry_id,
+            saved.id,
+            currentOverrides[device.entry_id] ?? {}
+          );
+        } catch (err) {
+          failed.push(device.name);
+          problems.push(errorMessage(err));
+          continue;
+        }
+        // Record each display that got through: one display refusing the rest
+        // must not leave the ones already saved looking unsaved.
+        const current = currentOverrides[device.entry_id];
+        if (current && Object.keys(current).length) savedNow[device.entry_id] = current;
+        else delete savedNow[device.entry_id];
+        this._savedOverrides = JSON.stringify(savedNow);
         this.dispatchEvent(new CustomEvent("devices-changed", { bubbles: true, composed: true }));
       }
-      this._notify(`Saved "${saved.name}"`);
-    } catch (err) {
-      this._notify(`Couldn't save "${saved.name}": ${errorMessage(err)}`);
+      if (problems.length) {
+        const who = failed.length ? ` and ${failed.join(", ")}` : "";
+        this._notify(`Couldn't save "${saved.name}"${who}: ${problems[0]}`);
+      } else {
+        this._notify(`Saved "${saved.name}"`);
+      }
     } finally {
       this._saving = false;
     }
@@ -577,7 +659,7 @@ export class GmViewEditor extends LitElement {
           aria-label="View name"
           .value=${this._draft.name}
           @input=${(e: Event) =>
-            this._edit({ ...this._draft, name: (e.target as HTMLInputElement).value }, { render: false })}
+            this._editText({ ...this._draft, name: (e.target as HTMLInputElement).value }, "title")}
         />
         ${this.dirty
           ? html`<span class="unsaved" title="Unsaved changes"
@@ -587,8 +669,10 @@ export class GmViewEditor extends LitElement {
         <ha-button
           appearance="plain"
           size="s"
-          ?disabled=${!this._undoStack.length}
-          title="Undo last change (⌘Z)"
+          ?disabled=${!this._undoStack.length || Boolean(this._selectedDeviceId)}
+          title=${this._selectedDeviceId
+            ? "Switch to Shared to undo changes to the view"
+            : "Undo last change (⌘Z)"}
           @click=${this._undo}
           >Undo</ha-button
         >
@@ -820,8 +904,8 @@ export class GmViewEditor extends LitElement {
     const cramped = crampedDevices(this._logicalRects(), this.devices, this._draft.id);
     if (!cramped.length) return nothing;
     return html`<ha-alert alert-type="warning">
-      Some cells in this custom layout are under 70×64 px on ${cramped.join(", ")} and may
-      look cramped there.
+      Some cells in this custom layout are under ${MIN_CELL_WIDTH}×${MIN_CELL_HEIGHT} px on
+      ${cramped.join(", ")} and may look cramped there.
     </ha-alert>`;
   }
 
@@ -894,7 +978,7 @@ export class GmViewEditor extends LitElement {
                 @drop=${(e: DragEvent) => {
                   e.preventDefault();
                   if (!this._selectedDeviceId && this._dragFrom !== null && this._dragFrom !== slot) {
-                    this._edit(swapSlots(this._draft, this._dragFrom, slot));
+                    this._swapSlots(this._dragFrom, slot);
                     this._slot = slot;
                   }
                   this._dragFrom = null;
@@ -932,17 +1016,17 @@ export class GmViewEditor extends LitElement {
               const logRect = logical[pillSlot];
               const cellPxW = logRect ? Math.round(logRect[2] * this._previewWidth) : 0;
               const cellPxH = logRect ? Math.round(logRect[3] * this._previewHeight) : 0;
-              const atMax = logical.length >= 12;
+              const atMax = logical.length >= MAX_CUSTOM_SLOTS;
               const canH2 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 2);
               const canH3 = canSplitHorizontal(logical, pillSlot, this._previewWidth, 3);
               const canV2 = canSplitVertical(logical, pillSlot, this._previewHeight, 2);
               const canV3 = canSplitVertical(logical, pillSlot, this._previewHeight, 3);
               const h2Reason = atMax
-                ? "Maximum 12 cells reached"
-                : `Too narrow to split (${cellPxW}px wide; needs ≥140px)`;
+                ? `Maximum ${MAX_CUSTOM_SLOTS} cells reached`
+                : `Too narrow to split (${cellPxW}px wide; needs ≥${MIN_CELL_WIDTH * 2}px)`;
               const v2Reason = atMax
-                ? "Maximum 12 cells reached"
-                : `Too short to split (${cellPxH}px tall; needs ≥128px)`;
+                ? `Maximum ${MAX_CUSTOM_SLOTS} cells reached`
+                : `Too short to split (${cellPxH}px tall; needs ≥${MIN_CELL_HEIGHT * 2}px)`;
 
               // Ghost preview for split hover: 2 (or 3) dashed child boxes with gap
               const sp = this._splitPreview;
@@ -1448,6 +1532,9 @@ export class GmViewEditor extends LitElement {
   private _renderMiniMap() {
     const rects = this._rects();
     if (rects.length < 2) return nothing;
+    // Scoped to one display: a cell picks that slot, it never swaps widgets
+    // in the shared view behind this display's overrides.
+    const scoped = Boolean(this._selectedDeviceId);
     return html`<div class="position">
       <span class="caption">Position</span>
       <div class="minimap" role="group" aria-label="Move to slot">
@@ -1455,11 +1542,23 @@ export class GmViewEditor extends LitElement {
           ([x, y, w, h], slot) => html`<button
             class="reset mini ${slot === this._slot ? "here" : ""}"
             style="left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%"
-            aria-label=${slot === this._slot ? `Slot ${slot + 1} (here)` : `Move to slot ${slot + 1}`}
-            title=${slot === this._slot ? "Here" : `Move to slot ${slot + 1} (swaps)`}
+            aria-label=${
+              slot === this._slot
+                ? `Slot ${slot + 1} (here)`
+                : scoped
+                  ? `Select slot ${slot + 1}`
+                  : `Move to slot ${slot + 1}`
+            }
+            title=${
+              slot === this._slot ? "Here" : scoped ? `Slot ${slot + 1}` : `Move to slot ${slot + 1} (swaps)`
+            }
             @click=${() => {
               if (slot === this._slot) return;
-              this._edit(swapSlots(this._draft, this._slot, slot));
+              if (scoped) {
+                this._select(slot);
+                return;
+              }
+              this._swapSlots(this._slot, slot);
               this._slot = slot;
             }}
           ></button>`
@@ -1505,7 +1604,10 @@ export class GmViewEditor extends LitElement {
             hint="Optional. Supports templates."
             .value=${widget.label ?? ""}
             @input=${(e: Event) =>
-              this._edit(setWidget(this._draft, slot, { label: (e.target as HTMLInputElement).value }))}
+              this._editText(
+                setWidget(this._draft, slot, { label: (e.target as HTMLInputElement).value }),
+                `label:${slot}`
+              )}
           ></ha-input>`}
       ${schema.options?.length
         ? html`<gm-widget-options
@@ -2068,34 +2170,6 @@ export class GmViewEditor extends LitElement {
         flex: none;
         white-space: nowrap;
       }
-      .cell-split-bar {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 6px;
-        margin-top: 8px;
-      }
-      .cell-split-btn {
-        padding: 4px 10px;
-        border-radius: 6px;
-        font-size: 12px;
-        background: var(--secondary-background-color);
-        border: 1px solid var(--divider-color);
-        color: var(--primary-text-color);
-        cursor: pointer;
-      }
-      .cell-split-btn:hover:not(:disabled) {
-        border-color: var(--primary-color);
-      }
-      .cell-split-btn.active {
-        background: var(--primary-color);
-        border-color: var(--primary-color);
-        color: var(--text-primary-color, #fff);
-      }
-      .cell-split-btn:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
       .layout-divider {
         position: absolute;
         z-index: 6;
@@ -2250,7 +2324,8 @@ export class GmViewEditor extends LitElement {
         transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
         pointer-events: none;
       }
-      .layout-divider:hover .merge-chip {
+      .layout-divider:hover .merge-chip,
+      .layout-divider:focus-within .merge-chip {
         opacity: 1;
         transform: scale(1);
         pointer-events: auto;
@@ -2275,6 +2350,16 @@ export class GmViewEditor extends LitElement {
       .overlay:hover .cell-split-pill,
       .cell-split-pill:focus-within {
         opacity: 1;
+      }
+      /* A touchscreen has no hover to reveal these with, and a keyboard has
+         no pointer: show them when either is what's driving. */
+      @media (hover: none) {
+        .cell-split-pill,
+        .merge-chip {
+          opacity: 1;
+          transform: scale(1);
+          pointer-events: auto;
+        }
       }
       .pill-icon {
         position: relative;
@@ -2330,21 +2415,6 @@ export class GmViewEditor extends LitElement {
           opacity: 1;
           transform: translate(-50%, 0);
         }
-      }
-      .ghost-split-line {
-        position: absolute;
-        z-index: 8;
-        pointer-events: none;
-      }
-      .ghost-split-line.v {
-        width: 0;
-        border-left: 2px dashed var(--primary-color);
-        transform: translateX(-1px);
-      }
-      .ghost-split-line.h {
-        height: 0;
-        border-top: 2px dashed var(--primary-color);
-        transform: translateY(-1px);
       }
       .ghost-merge-box {
         position: absolute;

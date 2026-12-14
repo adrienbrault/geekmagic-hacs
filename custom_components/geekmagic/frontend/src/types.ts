@@ -223,32 +223,7 @@ export interface GeekMagicConfig {
   themes: Record<string, string>;
 }
 
-export interface EntityInfo {
-  entity_id: string;
-  name: string;
-  state: string;
-  unit?: string;
-  device_class?: string;
-  area?: string;
-  device?: string;
-  domain: string;
-  icon?: string;
-}
-
 // WebSocket response types
-export interface ViewsListResponse {
-  views: ViewConfig[];
-}
-
-export interface ViewResponse {
-  view: ViewConfig;
-  view_id?: string;
-}
-
-export interface DevicesListResponse {
-  devices: DeviceConfig[];
-}
-
 export interface PreviewResponse {
   image: string;
   content_type: string;
@@ -295,10 +270,4 @@ export interface PreviewProblem {
   /** Text the cell cuts off, and how many px past its edge (when measured). */
   texts?: string[];
   px?: number[];
-}
-
-export interface EntitiesListResponse {
-  entities: EntityInfo[];
-  total: number;
-  has_more: boolean;
 }
