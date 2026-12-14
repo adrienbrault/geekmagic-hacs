@@ -355,15 +355,26 @@ def ws_devices_list(
     for entry in hass.config_entries.async_entries(DOMAIN):
         coordinator = _get_coordinator(hass, entry.entry_id)
         devices.append(
-            _loaded_device(hass, entry, coordinator) if coordinator else _unloaded_device(entry)
+            _loaded_device(hass, entry, coordinator)
+            if coordinator
+            else _unloaded_device(hass, entry)
         )
     connection.send_result(msg["id"], {"devices": devices})
 
 
-def _entry_fields(entry: ConfigEntry, options: Mapping[str, Any]) -> dict[str, Any]:
+def _device_registry_id(hass: HomeAssistant, entry_id: str) -> str | None:
+    """Return the Home Assistant device registry ID for a config entry, if any."""
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry_id)
+    return devices[0].id if devices else None
+
+
+def _entry_fields(
+    hass: HomeAssistant, entry: ConfigEntry, options: Mapping[str, Any]
+) -> dict[str, Any]:
     """What the panel needs that the config entry alone knows."""
     return {
         "entry_id": entry.entry_id,
+        "device_id": _device_registry_id(hass, entry.entry_id),
         "assigned_views": options.get("assigned_views", []),
         "skipped_views": options.get(CONF_SKIPPED_VIEWS, []),
         "view_overrides": normalize_view_overrides(options.get(CONF_VIEW_OVERRIDES)),
@@ -379,7 +390,7 @@ def _loaded_device(
     hass: HomeAssistant, entry: ConfigEntry, coordinator: GeekMagicCoordinator
 ) -> dict[str, Any]:
     return {
-        **_entry_fields(entry, coordinator.options),
+        **_entry_fields(hass, entry, coordinator.options),
         "name": coordinator.device_name,
         "host": coordinator.device.host,
         "current_view_index": coordinator.current_screen,
@@ -395,9 +406,9 @@ def _loaded_device(
     }
 
 
-def _unloaded_device(entry: ConfigEntry) -> dict[str, Any]:
+def _unloaded_device(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     return {
-        **_entry_fields(entry, entry.options),
+        **_entry_fields(hass, entry, entry.options),
         "name": entry.title,
         "host": entry.data.get(CONF_HOST, ""),
         "current_view_index": None,

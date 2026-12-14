@@ -22,6 +22,7 @@ OFFLINE_HOST = "192.168.1.101"
 # Every key the panel reads from a devices/list item.
 DEVICE_KEYS = {
     "entry_id",
+    "device_id",
     "name",
     "host",
     "assigned_views",
@@ -107,6 +108,7 @@ async def test_loaded_display_lists_as_before(hass: HomeAssistant, aioclient_moc
     assert device["brightness"] == 20
     assert device["display_mode"] == "custom"
     assert "brightness" in device["entities"]
+    assert isinstance(device["device_id"], str) and device["device_id"]
 
 
 async def test_list_includes_a_disabled_display(hass: HomeAssistant, hass_ws_client):

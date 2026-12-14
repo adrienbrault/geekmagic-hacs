@@ -105,6 +105,8 @@ export type ViewOverrides = Record<string, SlotOverride>;
 
 export interface DeviceConfig {
   entry_id: string;
+  /** Home Assistant device registry id (for linking to /config/devices/device/:id). */
+  device_id?: string | null;
   name: string;
   host: string;
   assigned_views: string[];

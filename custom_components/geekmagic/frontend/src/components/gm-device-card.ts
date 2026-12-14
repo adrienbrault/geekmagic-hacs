@@ -191,6 +191,17 @@ export class GmDeviceCard extends LitElement {
               <span class="status ${status.kind}">
                 <span class="led"></span>${status.label}
               </span>
+              ${device.device_id
+                ? html`<a
+                    class="device-link focus-ring"
+                    href="/config/devices/device/${device.device_id}"
+                    title="Device info &amp; entities"
+                    aria-label="Open ${device.name} device page"
+                  >
+                    <ha-icon icon="mdi:cog-outline"></ha-icon>
+                    <span>Device</span>
+                  </a>`
+                : nothing}
             </div>
             <a class="host" href="http://${device.host}" target="_blank" rel="noopener noreferrer">${device.host}</a>
 
@@ -489,6 +500,27 @@ export class GmDeviceCard extends LitElement {
         font-size: 13px;
         color: var(--secondary-text-color);
         white-space: nowrap;
+      }
+      .device-link {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--divider-color);
+        color: var(--secondary-text-color);
+        text-decoration: none;
+        font-size: 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        --mdc-icon-size: 16px;
+        transition: border-color 0.12s, color 0.12s, background 0.12s;
+      }
+      .device-link:hover {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 10%, transparent);
       }
       .led {
         width: 8px;
