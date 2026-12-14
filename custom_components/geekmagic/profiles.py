@@ -713,17 +713,26 @@ class SdProProfile(FirmwareProfile):
         _LOGGER.debug("Set SD_PRO photo slideshow mode for %s", filename)
 
     async def prepare_exclusive_photo(self, filename: str) -> None:
-        """Make one SD_PRO photo and the Photo theme active for visual testing."""
+        """Make one SD_PRO photo and the Photo theme active."""
+        target_theme = self.custom_image_theme if self.custom_image_theme is not None else 2
+
         photos = await self.get_sdpro_photo_settings()
-        for photo in photos.files:
-            await self.set_sdpro_photo_enabled(photo.name, photo.name == filename)
+        # Enable the target photo before disabling others, and skip no-op toggles.
+        for photo in sorted(photos.files, key=lambda p: p.name != filename):
+            want = photo.name == filename
+            if photo.enabled != want:
+                await self.set_sdpro_photo_enabled(photo.name, want)
 
         themes = await self.get_sdpro_theme_settings()
-        for theme in themes.themes:
-            await self.set_sdpro_theme_enabled(theme.id, theme.id == self.custom_image_theme)
+        # SD_PRO firmware rejects disabling the last enabled theme with HTTP 403,
+        # so enable the target theme before disabling any others.
+        for theme in sorted(themes.themes, key=lambda t: t.id != target_theme):
+            want = theme.id == target_theme
+            if theme.enabled != want:
+                await self.set_sdpro_theme_enabled(theme.id, want)
 
         await self.set_sdpro_photo_interval(1)
-        await self.set_theme(self.custom_image_theme or 2)
+        await self.set_theme(target_theme)
 
     async def get_sdpro_photo_settings(self) -> SdProPhotoSettings:
         """Read SD_PRO photo slideshow settings."""
