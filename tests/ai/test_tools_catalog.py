@@ -6,7 +6,7 @@ import json
 
 from jinja2.sandbox import SandboxedEnvironment
 
-from custom_components.geekmagic.const import LAYOUT_SLOT_COUNTS
+from custom_components.geekmagic.const import LAYOUT_CUSTOM, LAYOUT_SLOT_COUNTS
 from custom_components.geekmagic.widgets import WIDGET_TYPE_SCHEMAS
 from custom_components.geekmagic.widgets.html import template_names
 
@@ -17,9 +17,12 @@ async def test_catalog_lists_everything(api: Agent) -> None:
     catalog = await call(api, "geekmagic__get_catalog")
     json.dumps(catalog)
     assert set(catalog["widget_types"]) == set(WIDGET_TYPE_SCHEMAS)
-    assert set(catalog["layouts"]) == set(LAYOUT_SLOT_COUNTS)
+    assert set(catalog["layouts"]) == set(LAYOUT_SLOT_COUNTS) | {LAYOUT_CUSTOM}
     for layout_id, layout in catalog["layouts"].items():
-        assert len(layout["slots"]) == LAYOUT_SLOT_COUNTS[layout_id]
+        if layout_id == LAYOUT_CUSTOM:
+            assert "description" in layout
+        else:
+            assert len(layout["slots"]) == LAYOUT_SLOT_COUNTS[layout_id]
     assert catalog["layouts"]["fullscreen"]["slots"] == [[0, 0, 240, 240]]
     # Where each slot is, not only its size: these two differ only by position
     bl, br = (catalog["layouts"][f"hero_corner_{c}"]["slots"] for c in ("bl", "br"))

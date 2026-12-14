@@ -17,7 +17,14 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from ..const import LAYOUT_GRID_2X2, LAYOUT_SLOT_COUNTS, THEME_OPTIONS
+from ..const import (
+    CONF_CUSTOM_SLOTS,
+    LAYOUT_CUSTOM,
+    LAYOUT_GRID_2X2,
+    LAYOUT_SLOT_COUNTS,
+    THEME_OPTIONS,
+)
+from ..layouts.custom import MAX_CUSTOM_SLOTS, normalize_custom_slots
 from ..problems import is_number
 from ..widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, stored_slot
 from ..widgets.html import template_syntax_error
@@ -203,7 +210,7 @@ def widget_from_args(
         return None
     slot = args.get("slot")
     layout_id = view.get("layout", LAYOUT_GRID_2X2)
-    slots = LAYOUT_SLOT_COUNTS.get(layout_id, 4)
+    slots = view_slot_count(view)
     if not isinstance(slot, int) or isinstance(slot, bool) or not 0 <= slot < slots:
         errors.append(f"{where}slot: layout {layout_id} has slots 0 to {slots - 1}")
 
@@ -264,12 +271,52 @@ def validate_widget(
     return widget
 
 
-def layout_theme_errors(layout: Any, theme: Any, where: str = "") -> list[str]:
-    errors = []
-    if layout is not None and layout not in LAYOUT_SLOT_COUNTS:
-        errors.append(f"{where}layout: one of {', '.join(LAYOUT_SLOT_COUNTS)}")
+def view_slot_count(view: dict[str, Any]) -> int:
+    """Number of slots in ``view``, supporting both preset and custom layouts."""
+    layout_id = view.get("layout", LAYOUT_GRID_2X2)
+    if layout_id == LAYOUT_CUSTOM:
+        return len(normalize_custom_slots(view.get(CONF_CUSTOM_SLOTS)))
+    return LAYOUT_SLOT_COUNTS.get(str(layout_id), 4)
+
+
+def validate_custom_slots(raw: Any, where: str, errors: list[str]) -> list[list[float]] | None:
+    """Validate normalized ``[[x, y, w, h], ...]`` custom_slots into ``errors``."""
+    if not isinstance(raw, list) or not raw:
+        errors.append(f"{where}custom_slots: expected a non-empty list of [x, y, w, h] rects")
+        return None
+    if len(raw) > MAX_CUSTOM_SLOTS:
+        errors.append(f"{where}custom_slots: at most {MAX_CUSTOM_SLOTS} slots (got {len(raw)})")
+        return None
+    cleaned: list[list[float]] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, (list, tuple)) or len(item) != 4:
+            errors.append(f"{where}custom_slots[{idx}]: expected [x, y, w, h]")
+            continue
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in item):
+            errors.append(f"{where}custom_slots[{idx}]: coordinates must be numbers")
+            continue
+        x, y, w, h = (float(item[0]), float(item[1]), float(item[2]), float(item[3]))
+        if not (0.0 <= x < 1.0 and 0.0 <= y < 1.0 and w > 0.0 and h > 0.0):
+            errors.append(f"{where}custom_slots[{idx}]: need 0 <= x,y < 1 and w,h > 0")
+            continue
+        if x + w > 1.0 + 1e-6 or y + h > 1.0 + 1e-6:
+            errors.append(f"{where}custom_slots[{idx}]: rect extends past 1.0")
+            continue
+        cleaned.append([x, y, min(w, 1.0 - x), min(h, 1.0 - y)])
+    return cleaned if not errors else None
+
+
+def layout_theme_errors(
+    layout: Any, theme: Any, where: str = "", *, custom_slots: Any = None
+) -> list[str]:
+    errors: list[str] = []
+    valid_layouts = (*LAYOUT_SLOT_COUNTS, LAYOUT_CUSTOM)
+    if layout is not None and layout not in valid_layouts:
+        errors.append(f"{where}layout: one of {', '.join(valid_layouts)}")
     if theme is not None and theme not in THEME_OPTIONS:
         errors.append(f"{where}theme: one of {', '.join(THEME_OPTIONS)}")
+    if custom_slots is not None:
+        validate_custom_slots(custom_slots, where, errors)
     return errors
 
 
