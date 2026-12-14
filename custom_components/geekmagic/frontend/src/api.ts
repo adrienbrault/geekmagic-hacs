@@ -8,7 +8,7 @@ import type {
   ViewOverrides,
 } from "./types";
 
-export type ViewDraft = Pick<ViewConfig, "layout" | "theme" | "widgets">;
+export type ViewDraft = Pick<ViewConfig, "layout" | "theme" | "widgets" | "custom_slots">;
 
 export class GeekMagicApi {
   constructor(private readonly hass: () => HomeAssistant) {}
@@ -49,6 +49,7 @@ export class GeekMagicApi {
       layout: view.layout,
       theme: view.theme,
       widgets: view.widgets,
+      custom_slots: view.layout === "custom" ? (view.custom_slots ?? null) : null,
     });
   }
 
@@ -119,7 +120,14 @@ export class GeekMagicApi {
   ): Promise<PreviewResponse> {
     return this.send({
       type: "geekmagic/preview/render",
-      view_config: { layout: view.layout, theme: view.theme, widgets: view.widgets },
+      view_config: {
+        layout: view.layout,
+        theme: view.theme,
+        widgets: view.widgets,
+        ...(view.layout === "custom" && view.custom_slots
+          ? { custom_slots: view.custom_slots }
+          : {}),
+      },
       ...(animate ? { animate: true } : {}),
       ...(problems ? { problems: true } : {}),
       ...(entryId ? { entry_id: entryId } : {}),

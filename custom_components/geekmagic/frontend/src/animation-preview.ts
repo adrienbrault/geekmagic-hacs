@@ -30,8 +30,9 @@ export function animationStatus(loading: boolean, animated: boolean): string {
 }
 
 /** The render input of a draft: equal keys render the same frame. */
-export const renderKey = (view: Pick<ViewConfig, "layout" | "theme" | "widgets">): string =>
-  JSON.stringify([view.layout, view.theme, view.widgets]);
+export const renderKey = (
+  view: Pick<ViewConfig, "layout" | "theme" | "widgets" | "custom_slots">
+): string => JSON.stringify([view.layout, view.theme, view.widgets, view.custom_slots ?? null]);
 
 /**
  * Worth keeping: a GIF, or an over-budget answer (its still and warning are
