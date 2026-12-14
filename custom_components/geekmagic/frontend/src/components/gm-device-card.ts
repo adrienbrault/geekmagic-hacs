@@ -172,6 +172,8 @@ export class GmDeviceCard extends LitElement {
           <gm-screen
             .src=${resolved}
             .size=${this.narrow ? 200 : 184}
+            .width=${device.width ?? 240}
+            .height=${device.height ?? 240}
             alt="${device.name}'s screen"
             ?dim=${!device.online || paused}
           >

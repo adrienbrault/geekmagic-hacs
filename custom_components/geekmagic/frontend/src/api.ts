@@ -111,11 +111,15 @@ export class GeekMagicApi {
       problems = false,
       entryId,
       overrides,
+      width,
+      height,
     }: {
       animate?: boolean;
       problems?: boolean;
       entryId?: string;
       overrides?: ViewOverrides;
+      width?: number;
+      height?: number;
     } = {}
   ): Promise<PreviewResponse> {
     return this.send({
@@ -132,6 +136,8 @@ export class GeekMagicApi {
       ...(problems ? { problems: true } : {}),
       ...(entryId ? { entry_id: entryId } : {}),
       ...(overrides && Object.keys(overrides).length ? { overrides } : {}),
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
     });
   }
 

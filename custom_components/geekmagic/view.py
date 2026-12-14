@@ -32,6 +32,8 @@ from .const import (
     CONF_LAYOUT,
     CONF_SCREEN_THEME,
     CONF_WIDGETS,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
     LAYOUT_CUSTOM,
     LAYOUT_FULLSCREEN,
     LAYOUT_GRID_2X2,
@@ -177,7 +179,12 @@ def apply_view_overrides(
     return {**view_config, CONF_WIDGETS: new_widgets}
 
 
-def build_layout(view_config: dict[str, Any]) -> Layout:
+def build_layout(
+    view_config: dict[str, Any],
+    *,
+    width: int = DISPLAY_WIDTH,
+    height: int = DISPLAY_HEIGHT,
+) -> Layout:
     """Build a view's layout, theme and widgets.
 
     An unknown layout falls back to a 2x2 grid, a view without a theme gets
@@ -190,6 +197,7 @@ def build_layout(view_config: dict[str, Any]) -> Layout:
     else:
         layout_class = LAYOUT_CLASSES.get(layout_type, Grid2x2)
         layout = layout_class()
+    layout.set_size(width, height)
     layout.theme = get_theme(view_config.get(CONF_SCREEN_THEME, THEME_WATCHOS))
 
     widgets_config = view_config.get(CONF_WIDGETS, [])

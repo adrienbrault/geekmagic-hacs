@@ -199,7 +199,10 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        """Return rotation options."""
+        """Return rotation options (90°/270° omitted on non-square panels)."""
+        cap = self.coordinator.device.capabilities
+        if cap.width != cap.height:
+            return ["0°", "180°"]
         return list(ROTATION_OPTIONS.keys())
 
     @property

@@ -58,11 +58,12 @@ async def async_setup_entry(
     """Set up GeekMagic switch entities."""
     coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = [
+    entities: list[SwitchEntity] = [
         GeekMagicActiveSwitch(coordinator),
         GeekMagicViewCyclingSwitch(coordinator),
-        GeekMagicAnimationsSwitch(coordinator),
     ]
+    if coordinator.device.capabilities.supports_animations:
+        entities.append(GeekMagicAnimationsSwitch(coordinator))
 
     async_add_entities(entities)
 

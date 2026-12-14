@@ -19,17 +19,21 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import (
+    CONF_PROFILE_ID,
     CONF_REFRESH_INTERVAL,
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SKIPPED_VIEWS,
     CONF_VIEW_OVERRIDES,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
+    DISPLAY_HEIGHT,
+    DISPLAY_WIDTH,
     DOMAIN,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
     MAX_IMAGE_SIZE,
+    MODEL_MAX,
     THEME_CLASSIC,
     THEME_OPTIONS,
 )
@@ -405,11 +409,14 @@ def _loaded_device(
         "display_mode": coordinator.display_mode,
         "current_view_id": coordinator.current_view_id,
         "builtin_mode": _builtin_mode_name(coordinator),
+        "width": coordinator.renderer.width,
+        "height": coordinator.renderer.height,
         "entities": _device_entities(hass, coordinator),
     }
 
 
 def _unloaded_device(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    is_max = entry.data.get(CONF_PROFILE_ID) == MODEL_MAX
     return {
         **_entry_fields(hass, entry, entry.options),
         "name": entry.title,
@@ -420,6 +427,8 @@ def _unloaded_device(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
         "display_mode": None,
         "current_view_id": None,
         "builtin_mode": None,
+        "width": 480 if is_max else DISPLAY_WIDTH,
+        "height": 272 if is_max else DISPLAY_HEIGHT,
         "entities": {},
     }
 
@@ -647,6 +656,8 @@ async def ws_devices_settings(
         # show how a shared view renders on a specific display
         vol.Optional("entry_id"): str,
         vol.Optional("overrides"): dict,
+        vol.Optional("width", default=DISPLAY_WIDTH): vol.All(int, vol.Range(min=64, max=960)),
+        vol.Optional("height", default=DISPLAY_HEIGHT): vol.All(int, vol.Range(min=64, max=960)),
     }
 )
 @websocket_api.async_response
@@ -684,7 +695,9 @@ async def ws_preview_render(
         effective_view = apply_view_overrides(msg["view_config"], msg.get("overrides"))
         display_entry = _entry(hass, msg["entry_id"]) if msg.get("entry_id") else None
         display_ctx = resolve_display_context(hass, display_entry)
-        layout = build_layout(effective_view)
+        width = msg["width"]
+        height = msg["height"]
+        layout = build_layout(effective_view, width=width, height=height)
         animatable = layout.has_animated_widgets()
         inputs = FrameInputs(
             hass,
@@ -700,7 +713,7 @@ async def ws_preview_render(
 
         def _render() -> tuple[bytes, bool, int | None, dict[int, list[Problem]] | None]:
             """(image, whether it is the GIF, its size if one was made, what a check found)."""
-            renderer = Renderer()
+            renderer = Renderer(width, height)
             widget_states = inputs.widget_states(layout)
             if msg["animate"] and animatable:
                 animation = render_animated(renderer, layout, widget_states)
@@ -719,8 +732,8 @@ async def ws_preview_render(
         result: dict[str, Any] = {
             "image": base64.b64encode(data).decode("utf-8"),
             "content_type": "image/gif" if animated else "image/png",
-            "width": 240,
-            "height": 240,
+            "width": width,
+            "height": height,
             # Pixel rects [x1, y1, x2, y2] of each slot, for the panel's
             # click-to-select overlay (theme-dependent padding and gap).
             "slots": [list(slot.rect) for slot in layout.slots],

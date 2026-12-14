@@ -183,6 +183,79 @@ class DeviceTransport:
                 return
             raise
 
+    async def _read_post_response(
+        self, response: aiohttp.ClientResponse
+    ) -> tuple[int, dict[str, object] | str]:
+        """Read status and JSON-or-text body from a POST response."""
+        raw = await response.read()
+        body: dict[str, object] | str
+        try:
+            parsed = await response.json(content_type=None)
+            body = parsed if isinstance(parsed, dict) else raw.decode(errors="replace")
+        except Exception:
+            body = raw.decode(errors="replace")
+        return response.status, body
+
+    async def post_bytes(
+        self,
+        path: str,
+        data: bytes,
+        content_type: str,
+        request_timeout: aiohttp.ClientTimeout | None = None,
+    ) -> tuple[int, dict[str, object] | str]:
+        """Post raw bytes with explicit Content-Length and return (status, parsed_body)."""
+        session = await self.get_session()
+        url = f"{self.base_url}{path}"
+        headers = {"Content-Type": content_type}
+        req = (
+            session.post(url, data=data, headers=headers)
+            if request_timeout is None
+            else session.post(url, data=data, headers=headers, timeout=request_timeout)
+        )
+        async with req as response:
+            return await self._read_post_response(response)
+
+    async def post_form(
+        self,
+        path: str,
+        data: dict[str, str],
+        request_timeout: aiohttp.ClientTimeout | None = None,
+    ) -> tuple[int, dict[str, object] | str]:
+        """Post form-encoded fields and return (status, parsed_body)."""
+        session = await self.get_session()
+        url = f"{self.base_url}{path}"
+        req = (
+            session.post(url, data=data)
+            if request_timeout is None
+            else session.post(url, data=data, timeout=request_timeout)
+        )
+        async with req as response:
+            return await self._read_post_response(response)
+
+    async def post_json(
+        self,
+        path: str,
+        payload: dict[str, object] | None = None,
+        request_timeout: aiohttp.ClientTimeout | None = None,
+    ) -> tuple[int, dict[str, object] | str]:
+        """Post a JSON object (or empty body) and return (status, parsed_body)."""
+        session = await self.get_session()
+        url = f"{self.base_url}{path}"
+        if payload is None:
+            req = (
+                session.post(url)
+                if request_timeout is None
+                else session.post(url, timeout=request_timeout)
+            )
+        else:
+            req = (
+                session.post(url, json=payload)
+                if request_timeout is None
+                else session.post(url, json=payload, timeout=request_timeout)
+            )
+        async with req as response:
+            return await self._read_post_response(response)
+
     @staticmethod
     def is_malformed_firmware_response(err: aiohttp.ClientResponseError) -> bool:
         """Return whether aiohttp rejected a known malformed device response."""

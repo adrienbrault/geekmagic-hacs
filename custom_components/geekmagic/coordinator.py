@@ -153,7 +153,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """
         self.device = device
         self.options = self._migrate_options(options)
-        self.renderer = Renderer()
+        width, height = self._display_dimensions()
+        self.renderer = Renderer(width, height)
         self._layouts: list = []  # List of layouts for each screen
         # The view each layout was built from (see ``screen_view_ids``)
         self._view_ids: list[str] = []
@@ -334,7 +335,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 view_config,
                 view_overrides.get(view_id) if isinstance(view_overrides, dict) else None,
             )
-            layout = build_layout(effective_view)
+            layout = build_layout(
+                effective_view,
+                width=self.renderer.width,
+                height=self.renderer.height,
+            )
             self._layouts.append(layout)
             self._view_ids.append(view_id)
             _LOGGER.debug(
@@ -392,7 +397,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         for i, screen_config in enumerate(screens):
             screen_name = screen_config.get("name", f"Screen {i + 1}")
-            layout = build_layout(screen_config)
+            layout = build_layout(
+                screen_config,
+                width=self.renderer.width,
+                height=self.renderer.height,
+            )
             self._layouts.append(layout)
             _LOGGER.debug(
                 "Created screen %d '%s' with layout %s (%d slots)",
@@ -417,6 +426,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             A HeroLayout with clock, HA version, and entity stats.
         """
         layout = HeroLayout(footer_slots=3, hero_ratio=0.65, padding=8, gap=8)
+        layout.set_size(self.renderer.width, self.renderer.height)
 
         # Hero: Clock widget showing current time. No explicit color — the
         # widget defaults to theme.text_primary so the welcome screen reads
@@ -818,10 +828,14 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         )
         widget_states = self._build_widget_states(layout)
         rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
+        if self.renderer.width != self.renderer.height and rotation in (90, 270):
+            rotation = 0
+        max_image_bytes = self._max_image_bytes
 
         # Animated path (opt-in): render CSS animations to a looping GIF.
         if (
-            self.options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)
+            self._supports_animations
+            and self.options.get(CONF_ENABLE_ANIMATIONS, DEFAULT_ENABLE_ANIMATIONS)
             and engine_available()
             and layout.has_animated_widgets()
         ):
@@ -839,7 +853,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 )
                 jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
                 jpeg_data = self.renderer.to_jpeg(
-                    animation.first_frame, quality=jpeg_quality, rotation=rotation
+                    animation.first_frame,
+                    quality=jpeg_quality,
+                    max_size=max_image_bytes,
+                    rotation=rotation,
                 )
                 return jpeg_data, png_data, "dashboard.jpg"
             _LOGGER.warning("Animated render failed; falling back to a still frame")
@@ -847,7 +864,12 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         img = render_still(self.renderer, layout, widget_states)
 
         jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
-        jpeg_data = self.renderer.to_jpeg(img, quality=jpeg_quality, rotation=rotation)
+        jpeg_data = self.renderer.to_jpeg(
+            img,
+            quality=jpeg_quality,
+            max_size=max_image_bytes,
+            rotation=rotation,
+        )
         png_data = self.renderer.to_png(img, rotation=rotation)
 
         return jpeg_data, png_data, "dashboard.jpg"
@@ -932,6 +954,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Scenario 1: No message -> Fullscreen Layout (Image/Icon only)
         if not message:
             layout = FullscreenLayout()
+            layout.set_size(self.renderer.width, self.renderer.height)
             # Apply theme if specified
             theme_name = data.get("theme", THEME_WATCHOS)
             layout.theme = get_theme(theme_name)
@@ -959,6 +982,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         # Scenario 2: Message exists -> Hero Simple Layout
         layout = HeroSimpleLayout()
+        layout.set_size(self.renderer.width, self.renderer.height)
 
         # Apply theme if specified
         theme_name = data.get("theme", THEME_WATCHOS)
@@ -1140,11 +1164,35 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 state_read = True
                 self._space_info = await self.device.get_space()
 
-                # Sync display mode with device state on first poll
-                # If device is in a built-in theme, respect that
+                # Sync display mode with device state.
                 if self._device_state and self._device_state.theme is not None:
                     device_theme = self._device_state.theme
-                    if (
+                    if self._respects_manual_screen_switch:
+                        if self._display_mode == "custom" and self._custom_display_requested:
+                            # Explicit HA view selection/startup: switch the device to
+                            # HA Screen once, then yield to manual rotary-knob changes.
+                            if self.device.is_builtin_theme(device_theme):
+                                await self.device.set_theme_custom()
+                            self._custom_display_requested = False
+                        elif self._display_mode == "custom" and self.device.is_builtin_theme(
+                            device_theme
+                        ):
+                            _LOGGER.debug(
+                                "User switched to built-in screen (theme=%d); pausing HA pushes",
+                                device_theme,
+                            )
+                            self._display_mode = "builtin"
+                            self._builtin_theme = device_theme
+                            self._invalidate_push()
+                        elif self._display_mode == "builtin" and self.device.is_custom_theme(
+                            device_theme
+                        ):
+                            _LOGGER.debug(
+                                "User switched device back to HA Screen; resuming HA pushes"
+                            )
+                            self._display_mode = "custom"
+                            self._invalidate_push()
+                    elif (
                         self.device.is_builtin_theme(device_theme)
                         and self._display_mode == "custom"
                         and not self._custom_display_requested
@@ -1661,6 +1709,59 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         raw = brightness_from_percent(brightness, self._brightness_range)
         await self.device.set_brightness(raw)
         self._device_brightness = raw
+
+    def _display_dimensions(self) -> tuple[int, int]:
+        """Return (width, height) reported by the firmware profile."""
+        from .const import DISPLAY_HEIGHT, DISPLAY_WIDTH
+
+        try:
+            cap = self.device.capabilities
+            width, height = cap.width, cap.height
+            if (
+                isinstance(width, int)
+                and isinstance(height, int)
+                and not isinstance(width, bool)
+                and not isinstance(height, bool)
+                and width > 0
+                and height > 0
+            ):
+                return width, height
+        except AttributeError:
+            pass
+        return DISPLAY_WIDTH, DISPLAY_HEIGHT
+
+    @property
+    def _max_image_bytes(self) -> int:
+        """Maximum encoded image size accepted by the firmware."""
+        try:
+            value = self.device.capabilities.max_image_bytes
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return value
+        except AttributeError:
+            pass
+        return MAX_IMAGE_SIZE
+
+    @property
+    def _supports_animations(self) -> bool:
+        """Return whether the firmware supports animated GIF uploads."""
+        try:
+            value = self.device.capabilities.supports_animations
+            if isinstance(value, bool):
+                return value
+        except AttributeError:
+            pass
+        return True
+
+    @property
+    def _respects_manual_screen_switch(self) -> bool:
+        """Return whether manual screen switches on the device should pause HA pushes."""
+        try:
+            value = self.device.capabilities.respects_manual_screen_switch
+            if isinstance(value, bool):
+                return value
+        except AttributeError:
+            pass
+        return False
 
     @property
     def _brightness_range(self) -> tuple[int, int]:

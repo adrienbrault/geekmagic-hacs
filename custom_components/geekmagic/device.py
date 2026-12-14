@@ -23,6 +23,7 @@ from .models import (
     SpaceInfo,
 )
 from .profiles import (
+    MAX_BUILTIN_MODES,
     PRO_BUILTIN_MODES,
     SD_PRO_BUILTIN_MODES,
     ULTRA_BUILTIN_MODES,
@@ -45,6 +46,7 @@ class GeekMagicDevice:
     this class as the stable Home Assistant and script interface.
     """
 
+    MAX_BUILTIN_MODES = MAX_BUILTIN_MODES
     PRO_BUILTIN_MODES = PRO_BUILTIN_MODES
     ULTRA_BUILTIN_MODES = ULTRA_BUILTIN_MODES
     SD_PRO_BUILTIN_MODES = SD_PRO_BUILTIN_MODES
@@ -407,6 +409,28 @@ class GeekMagicDevice:
                 success=False,
                 error="http_error",
                 message=f"HTTP error {err.status}: {err.message}",
+            )
+        except (ValueError, TypeError) as err:
+            if self.model == MODEL_UNKNOWN:
+                # Devices with a SPA web UI (e.g. SmallTV-Max) return 200 OK
+                # HTML for unknown paths like /space.json instead of 404.
+                await self.detect_model()
+                if self.model != MODEL_UNKNOWN:
+                    try:
+                        await self.get_space()
+                    except Exception as retry_err:
+                        _LOGGER.warning(
+                            "Connection retry failed for %s: %s",
+                            self.host,
+                            retry_err,
+                        )
+                    else:
+                        return ConnectionResult(success=True)
+            _LOGGER.warning("Connection test failed for %s: %s", self.host, err)
+            return ConnectionResult(
+                success=False,
+                error="unknown",
+                message=str(err),
             )
         except Exception as err:
             _LOGGER.warning("Connection test failed for %s: %s", self.host, err)

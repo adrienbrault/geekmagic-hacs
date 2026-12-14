@@ -40,6 +40,8 @@ DEVICE_KEYS = {
     "state",
     "reason",
     "disabled",
+    "width",
+    "height",
 }
 
 

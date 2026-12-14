@@ -14,15 +14,23 @@ export class GmScreen extends LitElement {
   @property() src: string | null = null;
   @property() alt = "";
   @property({ type: Number }) size = 240;
+  /** Native display width/height in px (aspect ratio is preserved within ``size``). */
+  @property({ type: Number }) width = 240;
+  @property({ type: Number }) height = 240;
   /** Class put on the <img> (e2e and screenshot tooling look for it). */
   @property({ attribute: "img-class" }) imgClass = "";
   @property({ type: Boolean, reflect: true }) busy = false;
   @property({ type: Boolean, reflect: true }) dim = false;
 
   render() {
-    const pixelated = this.size >= 480;
+    const natW = this.width > 0 ? this.width : 240;
+    const natH = this.height > 0 ? this.height : 240;
+    const longest = Math.max(natW, natH);
+    const cssW = Math.round((this.size * natW) / longest);
+    const cssH = Math.round((this.size * natH) / longest);
+    const pixelated = cssW >= natW * 2 && cssH >= natH * 2;
     return html`
-      <div class="bezel" style="--size: ${this.size}px">
+      <div class="bezel" style="--size: ${this.size}px; --w: ${cssW}px; --h: ${cssH}px">
         <div class="screen">
           ${this.src
             ? html`<img
@@ -56,8 +64,8 @@ export class GmScreen extends LitElement {
     }
     .screen {
       position: relative;
-      width: var(--size);
-      height: var(--size);
+      width: var(--w, var(--size));
+      height: var(--h, var(--size));
       overflow: hidden;
       border-radius: 2px;
       background: #000;
