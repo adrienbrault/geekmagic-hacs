@@ -10,7 +10,7 @@ Sizes read *rows × columns*: `1x2` is two cells side by side, `2x1` two stacked
 
 `entity` — any Home Assistant entity's state, with its icon, name and unit. Use **Entity Attribute** to show an attribute instead of the state.
 
-Options: Show Name / Unit / Icon, Icon Override, On Icon / Off Icon ([details](#different-icons-for-on-and-off)), Decimal Places, Entity Attribute.
+Options: Layout (`stacked` / `inline`), Show Name / Unit / Icon, Icon Override, On Icon / Off Icon ([details](#different-icons-for-on-and-off)), Decimal Places, Entity Attribute, Color Thresholds.
 
 With an **Icon Override**:
 
@@ -270,7 +270,7 @@ Options: Show Name, Show Target Temp, Show Humidity, Show HVAC Mode.
 
 `chart` — a sparkline of an entity's history over a chosen period.
 
-Options: Period (5 min to 24 hours), Y-Axis Min/Max, Show Name, Show Current Value, Show Min/Max Range, Fill Area, Value Gradient.
+Options: Period (5 min to 24 hours), Y-Axis Min/Max, Decimal Places, Show Name, Show Current Value, Show Min/Max Range, Fill Area, Value Gradient.
 
 The line plots the period as 96 time-weighted averages (15 minutes each over 24 hours), so a short spike shows as a bump, not a peak. The range strip under it (Show Min/Max Range) gives the real extremes: `L` and `H` are the lowest and highest values recorded in the period, and `H` can sit above the line. Its middle tag is the period, or how much history there is when that's clearly less: a 24-hour chart of a sensor added 7 hours ago stretches those 7 hours over its full width and says `7h`.
 
@@ -414,4 +414,4 @@ Entity: camera.birdnet_vogelbild
 Label: {{ states('sensor.birdnet_go_last_detection') }}
 ```
 
-These are regular Home Assistant templates (`states()`, `state_attr()`, `is_state()`, `now()`, filters like `| float | round(1)`), evaluated on every refresh. The widget's own entity is also available as `entity_id`, `state`, `name`, `unit` and `attributes`. A label whose template evaluates to nothing is hidden; one with an error is shown as its raw text (and logged), so the mistake stays visible.
+These are regular Home Assistant templates (`states()`, `state_attr()`, `is_state()`, `now()`, filters like `| float | round(1)`), evaluated on every refresh. The widget's own entity is also available as `entity_id`, `state`, `name`, `unit` and `attributes`, and the rendering display is exposed as `display` (`display.device_id`, `display.name`, `display.area_id`, `display.area_name`). A label whose template evaluates to nothing is hidden; one with an error is shown as its raw text (and logged), so the mistake stays visible.

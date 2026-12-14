@@ -108,6 +108,7 @@ CONF_VIEW_OVERRIDES = "view_overrides"
 THEME_WATCHOS = "watchos"
 THEME_STANDBY = "standby"
 THEME_NIGHT = "night"
+THEME_BEDSIDE = "bedside"
 THEME_CLASSIC = "classic"
 THEME_MINIMAL = "minimal"
 THEME_NEON = "neon"
@@ -130,6 +131,7 @@ THEME_OPTIONS = {
     THEME_WATCHOS: "watchOS",
     THEME_STANDBY: "StandBy",
     THEME_NIGHT: "Night",
+    THEME_BEDSIDE: "Bedside",
     THEME_CLASSIC: "Classic",
     THEME_MINIMAL: "Minimal",
     THEME_NEON: "Neon",

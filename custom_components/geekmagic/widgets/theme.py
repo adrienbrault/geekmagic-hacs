@@ -387,6 +387,39 @@ THEME_NIGHT = Theme(
     backdrop_css="body { background: #000; }",
 )
 
+# 0d. Bedside — dim pure-red LED clock on true black (issue #312)
+#
+# Darker than Night and strictly red-only (near-zero green/blue) so the
+# display stays gentle on dark-adapted eyes even at 1% backlight in a
+# pitch-black bedroom.
+_BEDSIDE_RED = (168, 12, 12)
+THEME_BEDSIDE = Theme(
+    name="bedside",
+    primary=_BEDSIDE_RED,
+    secondary=(140, 10, 10),
+    success=(152, 12, 12),
+    warning=(168, 16, 12),
+    error=(196, 14, 14),
+    info=(136, 10, 10),
+    muted=(64, 6, 6),
+    background=(0, 0, 0),
+    surface=(0, 0, 0),
+    surface_variant=(18, 2, 2),
+    border=(48, 6, 6),
+    text_primary=(176, 14, 14),
+    text_secondary=(116, 10, 10),
+    text_tertiary=(72, 8, 8),
+    text_on_primary=(0, 0, 0),
+    accent_colors=(_BEDSIDE_RED, (144, 10, 10), (160, 12, 12), (128, 10, 10)),
+    monochrome=True,
+    corner_radius=12,
+    layout_padding=2,
+    gap=8,
+    tint_track_opacity=0.22,
+    chrome_css="",
+    backdrop_css="body { background: #000; }",
+)
+
 # 1. Classic — Linear-style dark, elevated cards
 #
 # Near-black neutral canvas, cards lifted by a 1px inner top highlight
@@ -1138,6 +1171,7 @@ THEMES: dict[str, Theme] = {
     "watchos": THEME_WATCHOS,
     "standby": THEME_STANDBY,
     "night": THEME_NIGHT,
+    "bedside": THEME_BEDSIDE,
     "classic": THEME_CLASSIC,
     "minimal": THEME_MINIMAL,
     "neon": THEME_NEON,
@@ -1177,6 +1211,7 @@ __all__ = [
     "SYSTEM_YELLOW",
     "THEMES",
     "THEME_AURORA",
+    "THEME_BEDSIDE",
     "THEME_BLUEPRINT",
     "THEME_BRUTAL",
     "THEME_CANDY",
