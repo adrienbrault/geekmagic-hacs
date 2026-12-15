@@ -1,6 +1,8 @@
 """Tests for the canvas/encoding renderer (drawing happens in Blitz)."""
 
-from PIL import Image, ImageDraw
+from io import BytesIO
+
+from PIL import Image, ImageDraw, JpegImagePlugin
 
 from custom_components.geekmagic.const import (
     COLOR_BLACK,
@@ -49,6 +51,17 @@ class TestRenderer:
         # JPEG should start with FF D8 FF
         assert jpeg_bytes[:3] == b"\xff\xd8\xff"
         assert len(jpeg_bytes) > 0
+
+    def test_to_jpeg_keeps_colour_at_full_resolution(self):
+        """Coloured text keeps sharp edges: no 4:2:0 chroma subsampling."""
+        renderer = Renderer()
+        img, draw = _make_canvas()
+        draw.rectangle((40, 40, 200, 80), fill=(48, 209, 88))
+
+        jpeg = Image.open(BytesIO(renderer.to_jpeg(img, max_size=None)))
+
+        assert isinstance(jpeg, JpegImagePlugin.JpegImageFile)
+        assert JpegImagePlugin.get_sampling(jpeg) == 0  # 4:4:4
 
     def test_to_jpeg_quality_affects_size(self):
         """Test that quality affects file size."""

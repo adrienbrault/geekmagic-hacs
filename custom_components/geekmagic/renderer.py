@@ -26,6 +26,11 @@ from .const import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+# JPEG chroma subsampling, as Pillow names it: 0 is 4:4:4. Pillow's default
+# 4:2:0 halves the colour resolution, which smears the edges of coloured text
+# on a dark background; this costs about 20% more bytes.
+JPEG_SUBSAMPLING = 0
+
 # Palette entries an animation may reserve for colours that must survive
 # quantization (``Renderer.to_gif(keep_colors=...)``)
 MAX_KEEP_COLORS = 16
@@ -92,7 +97,7 @@ class Renderer:
 
         # Try at requested quality first
         buffer = BytesIO()
-        final_img.save(buffer, format="JPEG", quality=quality)
+        final_img.save(buffer, format="JPEG", quality=quality, subsampling=JPEG_SUBSAMPLING)
         result = buffer.getvalue()
 
         # Reduce quality if size exceeds max
@@ -100,7 +105,9 @@ class Renderer:
         while len(result) > max_size and current_quality > 20:
             current_quality -= 10
             buffer = BytesIO()
-            final_img.save(buffer, format="JPEG", quality=current_quality)
+            final_img.save(
+                buffer, format="JPEG", quality=current_quality, subsampling=JPEG_SUBSAMPLING
+            )
             result = buffer.getvalue()
 
         return result
