@@ -208,8 +208,10 @@ class SetViewOverridesTool(GeekMagicTool):
             slot_idx: int | None = None
             if isinstance(slot_key, int) and not isinstance(slot_key, bool):
                 slot_idx = slot_key
-            elif isinstance(slot_key, str) and slot_key.strip().isdigit():
-                slot_idx = int(slot_key.strip())
+            elif isinstance(slot_key, str):
+                stripped = slot_key.strip()
+                if stripped.isascii() and stripped.isdigit():
+                    slot_idx = int(stripped)
             if slot_idx is None or not 0 <= slot_idx < slot_count:
                 errors.append(
                     f"overrides[{slot_key!r}]: slot must be an integer from 0 to {slot_count - 1}"
