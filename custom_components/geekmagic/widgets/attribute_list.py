@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import ABSENT_STATES, PLACEHOLDER_NAME, PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb
+from ._card import list_cell_html
 from ._cardfit import fit_caption_sized
 from ._cellkit import cell_box_px, cell_padding, hairline_css
 from ._textfit import TextMetrics, metrics_for
@@ -222,20 +223,12 @@ class AttributeListWidget(Widget):
                 for i, item in enumerate(items)
             )
 
-        title_html = ""
-        if show_title:
-            title_html = (
-                '<div class="t-label" style="text-align: left; flex: none; '
-                f"font-size: {title_px:.1f}px; "
-                f'padding-bottom: {title_px * 0.55:.1f}px">{escape(title_text)}</div>'
-            )
-
-        return (
-            f'<div class="cell" style="padding: {pad_y:.1f}px {pad_x:.1f}px; '
-            'align-items: stretch; justify-content: center; text-align: left">'
-            f"{title_html}"
-            '<div style="flex: none; display: flex; flex-direction: column">'
-            f"{body}</div></div>"
+        return list_cell_html(
+            body,
+            pad_x=pad_x,
+            pad_y=pad_y,
+            title_text=title_text if show_title else "",
+            title_px=title_px,
         )
 
     @staticmethod

@@ -16,10 +16,12 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import ABSENT_STATES, PLACEHOLDER_NAME, PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, mdi_span
+from ._card import list_cell_html
 from ._cardfit import fit_caption_sized
 from ._cellkit import cell_box_px, cell_padding, hairline_css, tint_css
 from ._textfit import TextMetrics, metrics_for
 from .base import WidgetConfig
+from .helpers import parse_precision
 from .status import (
     _PILL_FILL_ALPHA,
     StatusEntry,
@@ -100,11 +102,7 @@ class MultiEntityWidget(StatusListWidget):
         self.show_icon = config.options.get("show_icon", True) is not False
         if config.options.get("show_title", True) is False:
             self.title = None
-        precision = config.options.get("precision")
-        try:
-            self.precision = int(precision) if precision not in (None, "") else None
-        except (TypeError, ValueError):
-            self.precision = None
+        self.precision = parse_precision(config.options.get("precision"))
 
     def _value_text(self, entity: EntityState | None) -> tuple[str, str | None]:
         """The reading with its unit, and the bare number when the state is one."""
@@ -210,19 +208,12 @@ class MultiEntityWidget(StatusListWidget):
                 f"{''.join(parts)}</div>"
             )
 
-        title_html = ""
-        if show_title:
-            title_html = (
-                '<div class="t-label" style="text-align: left; flex: none; '
-                f"font-size: {title_px:.1f}px; "
-                f'padding-bottom: {title_px * 0.55:.1f}px">{escape(title_text)}</div>'
-            )
-        return (
-            f'<div class="cell" style="padding: {pad_y:.1f}px {pad_x:.1f}px; '
-            'align-items: stretch; justify-content: center; text-align: left">'
-            f"{title_html}"
-            '<div style="flex: none; display: flex; flex-direction: column">'
-            f"{''.join(body)}</div></div>"
+        return list_cell_html(
+            "".join(body),
+            pad_x=pad_x,
+            pad_y=pad_y,
+            title_text=title_text if show_title else "",
+            title_px=title_px,
         )
 
     def _fit_values(

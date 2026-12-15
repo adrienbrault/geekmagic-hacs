@@ -14,10 +14,9 @@ from __future__ import annotations
 from io import BytesIO
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from .const import (
-    COLOR_BLACK,
     DEFAULT_JPEG_QUALITY,
     DISPLAY_HEIGHT,
     DISPLAY_WIDTH,
@@ -40,28 +39,11 @@ class Renderer:
         self.width = DISPLAY_WIDTH
         self.height = DISPLAY_HEIGHT
         self._scale = SUPERSAMPLE_SCALE
-        self._scaled_width = self.width * self._scale
-        self._scaled_height = self.height * self._scale
 
     @property
     def scale(self) -> int:
         """Return the supersampling scale factor."""
         return self._scale
-
-    def create_canvas(
-        self, background: tuple[int, int, int] = COLOR_BLACK
-    ) -> tuple[Image.Image, ImageDraw.ImageDraw]:
-        """Create a new image canvas at supersampled resolution.
-
-        Args:
-            background: RGB background color tuple
-
-        Returns:
-            Tuple of (Image, ImageDraw)
-        """
-        img = Image.new("RGB", (self._scaled_width, self._scaled_height), background)
-        draw = ImageDraw.Draw(img)
-        return img, draw
 
     def _downscale(self, img: Image.Image) -> Image.Image:
         """Downscale supersampled image to final resolution with anti-aliasing."""

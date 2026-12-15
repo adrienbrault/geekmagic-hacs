@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from ..const import PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, mdi_span
 from ._card import chip_html
+from ._cardfit import fit_caption_sized
+from ._cellkit import label_px
 from ._gauge import (
     bar_html,
     caption_band,
     cell_box,
     char_em,
-    fit_caption_sized,
     hero_font_css,
     hero_font_resolved_px,
-    label_px,
     reading_of,
     track_css,
     value_unit_html,
@@ -234,7 +234,7 @@ class MultiProgressWidget(Widget):
         # shrinks to the 10px floor before it is dropped.
         title_html = ""
         if self.title:
-            title_text, title_px = fit_caption_sized(ctx, self.title, width_px=avail_w)
+            title_text, title_px = fit_caption_sized(self.title, ctx, avail_w)
             count = max(1, len(self.items))
             if title_text and (avail_h - title_px * 1.8) / count >= _LABELLED_ROW_PX:
                 size = f"font-size: {title_px:.1f}px; " if title_px < lbl_px - 0.25 else ""

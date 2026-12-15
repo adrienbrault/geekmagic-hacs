@@ -353,3 +353,28 @@ def card_html(
     if stack_gap_px is not None and len(bands) == 2:
         style = f' style="justify-content: center; gap: {stack_gap_px:.1f}px"'
     return f'<div class="cell"{style}>{"".join(bands)}</div>'
+
+
+def list_cell_html(
+    body: str,
+    *,
+    pad_x: float,
+    pad_y: float,
+    title_text: str = "",
+    title_px: float = 0.0,
+) -> str:
+    """Wrap a list widget's rows (and optional fitted title) in a padded cell."""
+    title_html = ""
+    if title_text:
+        title_html = (
+            '<div class="t-label" style="text-align: left; flex: none; '
+            f"font-size: {title_px:.1f}px; "
+            f'padding-bottom: {title_px * 0.55:.1f}px">{escape(title_text)}</div>'
+        )
+    return (
+        f'<div class="cell" style="padding: {pad_y:.1f}px {pad_x:.1f}px; '
+        'align-items: stretch; justify-content: center; text-align: left">'
+        f"{title_html}"
+        '<div style="flex: none; display: flex; flex-direction: column">'
+        f"{body}</div></div>"
+    )
