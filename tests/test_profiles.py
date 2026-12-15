@@ -13,9 +13,11 @@ from custom_components.geekmagic.const import (
     MODEL_ULTRA,
     MODEL_WEATHER_CLOCK_LEGACY,
 )
+from custom_components.geekmagic.device import GeekMagicDevice
 from custom_components.geekmagic.models import RenderedDashboardRequest
 from custom_components.geekmagic.profiles import (
     SdProProfile,
+    StockFirmwareProfile,
     StockProProfile,
     StockUltraProfile,
     UnknownStockProfile,
@@ -100,7 +102,6 @@ class FakeTransport(DeviceTransport):
         self.uploads.append((path, field_name, image_data, filename, content_type))
 
 
-@pytest.mark.asyncio
 async def test_ultra_profile_uploads_and_selects_direct_image() -> None:
     """Ultra stock profile uses theme 3 and direct image selection."""
     transport = FakeTransport(
@@ -139,7 +140,6 @@ async def test_ultra_profile_uploads_and_selects_direct_image() -> None:
     ]
 
 
-@pytest.mark.asyncio
 async def test_ultra_profile_brightness_range_reaches_full_backlight() -> None:
     """Ultra backlight goes up to 255; the stock web UI's 100 is not the max."""
     transport = FakeTransport()
@@ -156,7 +156,6 @@ async def test_ultra_profile_brightness_range_reaches_full_backlight() -> None:
     ]
 
 
-@pytest.mark.asyncio
 async def test_pro_profile_uses_picture_theme_without_buttons_by_default() -> None:
     """Pro stock profile uses theme 4 and does not press menu buttons by default."""
     transport = FakeTransport(
@@ -183,7 +182,6 @@ async def test_pro_profile_uses_picture_theme_without_buttons_by_default() -> No
     assert transport.checked == [("/set?theme=4", "theme update")]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -202,7 +200,6 @@ async def test_pro_profile_undoes_inverted_brightness_readback(raw: str, expecte
     assert await profile.get_brightness() == expected
 
 
-@pytest.mark.asyncio
 async def test_pro_profile_brightness_write_and_readback_keep_the_percentage() -> None:
     """A written percentage survives the device's inverted storage."""
     transport = FakeTransport()
@@ -216,14 +213,13 @@ async def test_pro_profile_brightness_write_and_readback_keep_the_percentage() -
     assert transport.checked == [("/set?brt=66", "brightness update")]
 
 
-@pytest.mark.asyncio
 async def test_pro_profile_menu_navigation_is_explicit() -> None:
     """Pro stock profile only presses buttons when the request opts in."""
     # No /.sys/album.json yet: the first selection configures the album.
     transport = FakeTransport()
     profile = StockProProfile(transport)
 
-    with patch("custom_components.geekmagic.profiles.asyncio.sleep", new_callable=AsyncMock):
+    with patch("custom_components.geekmagic.profiles.stock.asyncio.sleep", new_callable=AsyncMock):
         await profile.set_image("dashboard.jpg", try_menu_navigation=True)
 
     assert [path for path, _action in transport.checked] == [
@@ -247,7 +243,6 @@ def _pro_album_writes(transport: FakeTransport) -> list[str]:
     return [path for path, action in transport.checked if action == "album display update"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("managed", [True, False])
 @pytest.mark.parametrize("autoplay", [0, 1, "0", "1"])
 async def test_pro_refresh_leaves_configured_album_autoplay_alone(
@@ -282,7 +277,6 @@ async def test_pro_refresh_leaves_configured_album_autoplay_alone(
     assert transport.json_reads == ["/.sys/album.json"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("managed", [True, False])
 async def test_pro_first_refresh_configures_unset_album_once(managed: bool) -> None:
     """An album that was never configured gets Auto display once, then is left alone.
@@ -312,7 +306,6 @@ async def test_pro_first_refresh_configures_unset_album_once(managed: bool) -> N
     assert transport.json_reads == ["/.sys/album.json"]
 
 
-@pytest.mark.asyncio
 async def test_pro_album_without_autoplay_key_is_configured() -> None:
     """An album.json without the autoplay key counts as unconfigured."""
     transport = FakeTransport({"/.sys/album.json": {"i_i": "10"}})
@@ -324,7 +317,6 @@ async def test_pro_album_without_autoplay_key_is_configured() -> None:
     assert _pro_album_writes(transport) == [PRO_ALBUM_WRITE]
 
 
-@pytest.mark.asyncio
 async def test_pro_album_read_failure_skips_write_and_retries() -> None:
     """A failed album read never forces autoplay and never fails the refresh."""
     transport = FakeTransport(
@@ -345,7 +337,6 @@ async def test_pro_album_read_failure_skips_write_and_retries() -> None:
     assert transport.json_reads == ["/.sys/album.json", "/.sys/album.json"]
 
 
-@pytest.mark.asyncio
 async def test_sdpro_profile_uses_photo_slideshow_operations() -> None:
     """SD_PRO profile owns config, upload, and slideshow toggles."""
     transport = FakeTransport(
@@ -396,7 +387,6 @@ async def test_sdpro_profile_uses_photo_slideshow_operations() -> None:
     ]
 
 
-@pytest.mark.asyncio
 async def test_sdpro_prepare_exclusive_photo_enables_targets_before_disabling() -> None:
     """Target photo and theme are enabled before any others are disabled (issue #323).
 
@@ -450,7 +440,6 @@ async def test_sdpro_prepare_exclusive_photo_enables_targets_before_disabling() 
     assert paths.index("/theme/toggle?id=2&state=1") < paths.index("/theme/toggle?id=0&state=0")
 
 
-@pytest.mark.asyncio
 async def test_sdpro_prepare_exclusive_photo_skips_toggles_when_already_desired() -> None:
     """No /photo/toggle or /theme/toggle requests are sent when already in desired state."""
     transport = FakeTransport(
@@ -487,7 +476,6 @@ async def test_sdpro_prepare_exclusive_photo_skips_toggles_when_already_desired(
     ]
 
 
-@pytest.mark.asyncio
 async def test_sdpro_prepare_exclusive_photo_falls_back_when_custom_image_theme_is_none() -> None:
     """When custom_image_theme is None, fall back to theme 2 instead of disabling all themes."""
     transport = FakeTransport(
@@ -522,7 +510,6 @@ async def test_sdpro_prepare_exclusive_photo_falls_back_when_custom_image_theme_
     ]
 
 
-@pytest.mark.asyncio
 async def test_sdpro_profile_reboots_via_restart() -> None:
     """SD_PRO restarts on /restart; it has no stock /set?reboot=1 console."""
     transport = FakeTransport()
@@ -572,7 +559,6 @@ def connect_error() -> aiohttp.ClientConnectorError:
     return aiohttp.ClientConnectorError(MagicMock(), OSError(111, "Connection refused"))
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "profile_cls", [StockUltraProfile, SdProProfile, WeatherClockLegacyProfile]
 )
@@ -585,7 +571,6 @@ async def test_reboot_accepts_device_dropping_the_connection(profile_cls) -> Non
     assert [action for _path, action in transport.checked] == ["reboot"]
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [
@@ -600,7 +585,6 @@ async def test_reboot_accepts_failures_after_the_request_reached_the_device(erro
     await StockUltraProfile(DisconnectingTransport(error)).reboot()
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error",
     [
@@ -617,7 +601,6 @@ async def test_reboot_raises_when_device_did_not_take_it(error) -> None:
         await StockUltraProfile(DisconnectingTransport(error)).reboot()
 
 
-@pytest.mark.asyncio
 async def test_reboot_request_is_bounded_by_a_short_timeout() -> None:
     """A device that goes silent mid-reboot must not hold the caller for long."""
     transport = FakeTransport()
@@ -633,7 +616,6 @@ async def test_reboot_request_is_bounded_by_a_short_timeout() -> None:
     assert timeout.sock_read <= 10
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_reisolates_photo_slot_after_reboot() -> None:
     """Slot isolation is redone after a reboot instead of trusting it persisted."""
     transport = FakeTransport()
@@ -648,7 +630,6 @@ async def test_weather_clock_legacy_profile_reisolates_photo_slot_after_reboot()
     assert ("/file1-switch?getstate=1", "enable photo slot 1") in transport.checked
 
 
-@pytest.mark.asyncio
 async def test_detects_sdpro_profile_from_theme_list() -> None:
     """Detection falls through to SD_PRO when stock paths are absent."""
     transport = FakeTransport({"/theme/list": {"themes": [{"id": 2, "name": "Photo"}]}})
@@ -658,7 +639,6 @@ async def test_detects_sdpro_profile_from_theme_list() -> None:
     assert profile.capabilities.profile_id == MODEL_SD_PRO
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_reads_state_and_pushes_to_photo_slot_1() -> None:
     """Legacy Weather Clock profile polls /home?num= and drives Photo mode + slot 1.
 
@@ -706,7 +686,6 @@ async def test_weather_clock_legacy_profile_reads_state_and_pushes_to_photo_slot
     ]
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_switches_to_photo_mode_on_first_push() -> None:
     """With no readback yet, the first push pins the slots and selects Photo mode."""
     transport = FakeTransport()
@@ -728,7 +707,6 @@ async def test_weather_clock_legacy_profile_switches_to_photo_mode_on_first_push
     assert profile.last_image == "file1.jpg"
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_skips_redundant_setup_once_in_photo_mode() -> None:
     """Second and later pushes skip the slot-isolation round-trips.
 
@@ -754,7 +732,6 @@ async def test_weather_clock_legacy_profile_skips_redundant_setup_once_in_photo_
     assert transport.checked == first_push_calls
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_reenters_photo_mode_after_readback() -> None:
     """A state poll that finds the device outside Photo mode re-arms the setup.
 
@@ -784,7 +761,6 @@ async def test_weather_clock_legacy_profile_reenters_photo_mode_after_readback()
     assert profile.last_theme == 2
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_get_space_probes_device() -> None:
     """get_space() must hit the device: it is the connectivity check behind test_connection()."""
     transport = FakeTransport()
@@ -794,7 +770,6 @@ async def test_weather_clock_legacy_profile_get_space_probes_device() -> None:
         await profile.get_space()
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_uses_own_brightness_and_reboot_paths() -> None:
     """Legacy Weather Clock brightness/reboot use its own non-/set paths."""
     transport = FakeTransport()
@@ -809,21 +784,27 @@ async def test_weather_clock_legacy_profile_uses_own_brightness_and_reboot_paths
     ]
 
 
-@pytest.mark.asyncio
 async def test_weather_clock_legacy_profile_rejects_unsupported_operations() -> None:
     """Operations with no known endpoint on this firmware fail loudly, not silently."""
     transport = FakeTransport()
     profile = WeatherClockLegacyProfile(transport)
 
+    assert not isinstance(profile, StockFirmwareProfile)
+    assert not hasattr(profile, "navigate_next")
+    assert not hasattr(profile, "get_album_settings")
+    assert not hasattr(profile, "get_image_files")
+
+    device = GeekMagicDevice("192.168.1.100", model=MODEL_WEATHER_CLOCK_LEGACY)
     with pytest.raises(NotImplementedError):
-        await profile.navigate_next()
+        await device.navigate_next()
     with pytest.raises(NotImplementedError):
-        await profile.get_album_settings()
+        await device.get_album_settings()
     with pytest.raises(NotImplementedError):
-        await profile.get_image_files()
+        await device.get_pro_image_files()
+    with pytest.raises(NotImplementedError):
+        await device.clear_images()
 
 
-@pytest.mark.asyncio
 async def test_detects_weather_clock_legacy_profile_from_root_page_fingerprint() -> None:
     """Detection falls through to the legacy Weather Clock profile as a last resort."""
     transport = FakeTransport(
@@ -840,7 +821,6 @@ async def test_detects_weather_clock_legacy_profile_from_root_page_fingerprint()
     assert profile.capabilities.profile_id == MODEL_WEATHER_CLOCK_LEGACY
 
 
-@pytest.mark.asyncio
 async def test_detection_falls_back_to_unknown_when_no_fingerprint_matches() -> None:
     """Detection still falls back to unknown when nothing, including the root page, matches."""
     transport = FakeTransport(text_by_path={"/": "<html>not a recognized device</html>"})
@@ -850,7 +830,6 @@ async def test_detection_falls_back_to_unknown_when_no_fingerprint_matches() -> 
     assert profile.capabilities.profile_id == "unknown"
 
 
-@pytest.mark.asyncio
 async def test_sdpro_prepare_exclusive_photo_keeps_the_others_when_the_photo_is_absent() -> None:
     """A stale listing must not blank the screen: "exclusive" with the target
     missing from it would disable every photo the device has."""
@@ -889,7 +868,6 @@ async def test_sdpro_prepare_exclusive_photo_keeps_the_others_when_the_photo_is_
     ]
 
 
-@pytest.mark.asyncio
 async def test_sdpro_prepare_exclusive_photo_keeps_the_themes_when_the_theme_is_absent() -> None:
     """Same, for the theme: disabling every theme is what the firmware's 403
     on the last enabled theme exists to prevent."""

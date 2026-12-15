@@ -56,9 +56,9 @@ from custom_components.geekmagic.widgets.theme import (
 WIDGETS_DIR = Path(__file__).parent.parent / "custom_components" / "geekmagic" / "widgets"
 
 # Files exempt from the widget-source color scans:
-# - theme.py IS the design-token source (SYSTEM_* palette lives there)
+# - theme.py / _themes_data.py ARE the design-token source (SYSTEM_* palette & presets)
 # - helpers.py hosts shared plumbing (e.g. stored_rgb), not widget visuals
-_SCAN_EXEMPT = {"theme.py", "helpers.py", "__init__.py"}
+_SCAN_EXEMPT = {"theme.py", "_themes_data.py", "helpers.py", "__init__.py"}
 
 
 def _widget_sources() -> list[Path]:

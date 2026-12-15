@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, svg_arc, svg_ring
-from ._cardfit import CAPTION_MIN_KEEP, fit_caption_sized
+from ._cardfit import CAPTION_MIN_KEEP, CAPTION_MIN_PX, fit_caption_sized
+from ._cellkit import label_px
 from ._gauge import (
-    CAPTION_MIN_PX,
     STROKE_UNITS,
     bar_html,
     caption_band,
@@ -18,7 +18,6 @@ from ._gauge import (
     hero_font_css,
     hero_font_resolved_px,
     hero_metrics,
-    label_px,
     reading_of,
     track_css,
     value_unit_html,

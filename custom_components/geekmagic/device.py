@@ -28,6 +28,8 @@ from .profiles import (
     ULTRA_BUILTIN_MODES,
     WEATHER_CLOCK_LEGACY_BUILTIN_MODES,
     FirmwareProfile,
+    SdProProfile,
+    StockFirmwareProfile,
     detect_firmware_profile,
     profile_for_model,
 )
@@ -196,9 +198,25 @@ class GeekMagicDevice:
         """Set the firmware's custom image theme."""
         await self.profile.set_theme_custom()
 
+    def _stock_profile(self, feature: str) -> StockFirmwareProfile:
+        """Return the active profile when it speaks the stock HTTP protocol."""
+        if not isinstance(self.profile, StockFirmwareProfile):
+            raise NotImplementedError(
+                f"Firmware profile '{self.profile_id}' does not support {feature}"
+            )
+        return self.profile
+
+    def _sdpro_profile(self, feature: str) -> SdProProfile:
+        """Return the active profile when it is an SD_PRO adapter."""
+        if not isinstance(self.profile, SdProProfile):
+            raise NotImplementedError(
+                f"Firmware profile '{self.profile_id}' does not expose {feature}"
+            )
+        return self.profile
+
     async def get_album_settings(self) -> AlbumSettings:
         """Get photo album settings."""
-        return await self.profile.get_album_settings()
+        return await self._stock_profile("album settings").get_album_settings()
 
     async def set_album_display(
         self,
@@ -207,7 +225,7 @@ class GeekMagicDevice:
         autoplay: int | None = 1,
     ) -> None:
         """Set photo album display settings."""
-        await self.profile.set_album_display(
+        await self._stock_profile("album settings").set_album_display(
             interval=interval,
             gif_loop=gif_loop,
             autoplay=autoplay,
@@ -215,55 +233,57 @@ class GeekMagicDevice:
 
     async def get_pro_image_files(self) -> list[DeviceFile]:
         """List files in the stock firmware image album."""
-        return await self.profile.get_image_files()
+        return await self._stock_profile("image file listing").get_image_files()
 
     async def backup_pro_album_files(self) -> list[DeviceFileBackup]:
         """Download the current stock firmware image album."""
-        return await self.profile.backup_image_files()
+        return await self._stock_profile("image album backup").backup_image_files()
 
     async def restore_pro_album_files(self, backups: list[DeviceFileBackup]) -> None:
         """Restore a previously backed-up stock firmware image album."""
-        await self.profile.restore_image_files(backups)
+        await self._stock_profile("image album restore").restore_image_files(backups)
 
     async def clear_pro_album_files(self) -> None:
         """Clear the stock firmware image album."""
-        await self.profile.clear_album_files()
+        await self._stock_profile("image album clear").clear_album_files()
 
     async def pro_image_exists(self, filename: str) -> bool:
         """Return whether the stock firmware image album contains filename."""
-        return await self.profile.image_exists(filename)
+        return await self._stock_profile("image existence check").image_exists(filename)
 
     async def keep_only_pro_image(self, filename: str) -> None:
         """Delete every Pro album file except filename."""
-        await self.profile.keep_only_image(filename)
+        await self._stock_profile("managed album cleanup").keep_only_image(filename)
 
     async def get_sdpro_photo_settings(self) -> SdProPhotoSettings:
         """Read SD_PRO photo slideshow settings."""
-        return await self.profile.get_sdpro_photo_settings()
+        return await self._sdpro_profile("SD_PRO photo settings").get_sdpro_photo_settings()
 
     async def get_sdpro_theme_settings(self) -> SdProThemeSettings:
         """Read SD_PRO theme rotation settings."""
-        return await self.profile.get_sdpro_theme_settings()
+        return await self._sdpro_profile("SD_PRO theme settings").get_sdpro_theme_settings()
 
     async def set_sdpro_photo_enabled(self, name: str, enabled: bool) -> None:
         """Enable or disable a photo in the SD_PRO slideshow."""
-        await self.profile.set_sdpro_photo_enabled(name, enabled)
+        await self._sdpro_profile("SD_PRO photo settings").set_sdpro_photo_enabled(name, enabled)
 
     async def set_sdpro_photo_interval(self, interval: int) -> None:
         """Set SD_PRO photo slideshow interval."""
-        await self.profile.set_sdpro_photo_interval(interval)
+        await self._sdpro_profile("SD_PRO photo settings").set_sdpro_photo_interval(interval)
 
     async def set_sdpro_theme_enabled(self, theme_id: int, enabled: bool) -> None:
         """Enable or disable a theme in the SD_PRO rotation."""
-        await self.profile.set_sdpro_theme_enabled(theme_id, enabled)
+        await self._sdpro_profile("SD_PRO theme settings").set_sdpro_theme_enabled(
+            theme_id, enabled
+        )
 
     async def set_sdpro_theme_interval(self, interval: int) -> None:
         """Set SD_PRO theme rotation interval."""
-        await self.profile.set_sdpro_theme_interval(interval)
+        await self._sdpro_profile("SD_PRO theme settings").set_sdpro_theme_interval(interval)
 
     async def delete_sdpro_photo(self, name: str) -> None:
         """Delete a photo from the SD_PRO slideshow."""
-        await self.profile.delete_sdpro_photo(name)
+        await self._sdpro_profile("SD_PRO photo settings").delete_sdpro_photo(name)
 
     async def upload_sdpro_photo(self, image_data: bytes, filename: str) -> None:
         """Upload a photo to the SD_PRO slideshow."""
@@ -271,7 +291,7 @@ class GeekMagicDevice:
 
     async def prepare_sdpro_exclusive_photo(self, filename: str) -> None:
         """Make one SD_PRO photo and the Photo theme active."""
-        await self.profile.prepare_exclusive_photo(filename)
+        await self._sdpro_profile("SD_PRO photo settings").prepare_exclusive_photo(filename)
 
     async def set_image(self, filename: str, enter_picture: bool = False) -> None:
         """Set the displayed image."""
@@ -304,15 +324,15 @@ class GeekMagicDevice:
 
     async def select_image_path(self, image_path: str) -> None:
         """Select an uploaded image path on firmware that supports it."""
-        await self.profile.select_image_path(image_path)
+        await self._stock_profile("direct image selection").select_image_path(image_path)
 
     async def delete_file(self, path: str) -> None:
         """Delete a file from the device."""
-        await self.profile.delete_file(path)
+        await self._stock_profile("file deletion").delete_file(path)
 
     async def clear_images(self) -> None:
         """Clear all images from the device."""
-        await self.profile.clear_images()
+        await self._stock_profile("bulk image clear").clear_images()
 
     async def test_connection(self) -> ConnectionResult:  # noqa: PLR0911
         """Test if the device is reachable."""
@@ -372,15 +392,15 @@ class GeekMagicDevice:
 
     async def navigate_next(self) -> None:
         """Navigate to next page."""
-        await self.profile.navigate_next()
+        await self._stock_profile("page navigation").navigate_next()
 
     async def navigate_previous(self) -> None:
         """Navigate to previous page."""
-        await self.profile.navigate_previous()
+        await self._stock_profile("page navigation").navigate_previous()
 
     async def navigate_enter(self) -> None:
         """Press enter/exit button."""
-        await self.profile.navigate_enter()
+        await self._stock_profile("page navigation").navigate_enter()
 
     async def reboot(self) -> None:
         """Reboot the device."""

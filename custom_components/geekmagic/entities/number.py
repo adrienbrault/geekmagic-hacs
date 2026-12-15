@@ -12,11 +12,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from ..const import (
+    CONF_JPEG_QUALITY,
     CONF_REFRESH_INTERVAL,
+    CONF_SCREEN_CYCLE_INTERVAL,
     DEFAULT_JPEG_QUALITY,
     DEFAULT_REFRESH_INTERVAL,
+    DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
 )
+from ..runtime import update_entry_options
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -92,12 +96,11 @@ class GeekMagicRefreshIntervalNumber(GeekMagicEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Set refresh interval."""
-        # Update options
-        new_options = {
-            **self.coordinator.entry.options,
-            CONF_REFRESH_INTERVAL: int(value),
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_REFRESH_INTERVAL: int(value)},
+        )
 
 
 class GeekMagicCycleIntervalNumber(GeekMagicEntity, NumberEntity):
@@ -122,16 +125,17 @@ class GeekMagicCycleIntervalNumber(GeekMagicEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         """Return current cycle interval (0 = disabled)."""
-        return self.coordinator.options.get("screen_cycle_interval", 0)
+        return self.coordinator.options.get(
+            CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL
+        )
 
     async def async_set_native_value(self, value: float) -> None:
         """Set cycle interval."""
-        # Update options
-        new_options = {
-            **self.coordinator.entry.options,
-            "screen_cycle_interval": int(value),
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_SCREEN_CYCLE_INTERVAL: int(value)},
+        )
 
 
 class GeekMagicJpegQualityNumber(GeekMagicEntity, NumberEntity):
@@ -158,13 +162,12 @@ class GeekMagicJpegQualityNumber(GeekMagicEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         """Return current JPEG quality."""
-        return self.coordinator.options.get("jpeg_quality", DEFAULT_JPEG_QUALITY)
+        return self.coordinator.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
 
     async def async_set_native_value(self, value: float) -> None:
         """Set JPEG quality."""
-        # Update options
-        new_options = {
-            **self.coordinator.entry.options,
-            "jpeg_quality": int(value),
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_JPEG_QUALITY: int(value)},
+        )

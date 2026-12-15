@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +18,6 @@ import pytest
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
-
-sys.path.insert(0, str(Path(__file__).parents[2]))
 
 from custom_components.geekmagic.ai import API_PROMPT, core_has_home_assistant_api, make_tools
 from custom_components.geekmagic.const import DOMAIN

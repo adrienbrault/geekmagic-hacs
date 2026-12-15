@@ -20,7 +20,8 @@ from custom_components.geekmagic.widgets._textfit import metrics_for
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.multi_entity import MultiEntityWidget
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
-from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+
+from .conftest import ctx_for
 
 ENTITIES: list[dict[str, Any]] = [
     {"entity_id": "sensor.living_temp", "label": "Living"},
@@ -28,8 +29,7 @@ ENTITIES: list[dict[str, Any]] = [
 ]
 
 
-def _ctx(width: int = 240, height: int = 240) -> CellContext:
-    return CellContext(width=width, height=height, slot_index=0, theme=DEFAULT_THEME)
+_ctx = ctx_for
 
 
 def _widget(**options: Any) -> MultiEntityWidget:
@@ -187,7 +187,7 @@ def _long_reading_state(reading: tuple[str, str]) -> WidgetState:
 
 def _cell(layout: type[Layout]) -> CellContext:
     x1, y1, x2, y2 = layout().slots[0].rect
-    return CellContext(width=x2 - x1, height=y2 - y1, slot_index=0, theme=DEFAULT_THEME)
+    return ctx_for(x2 - x1, y2 - y1)
 
 
 _ROW = re.compile(r'<div style="[^"]*gap: ([\d.]+)px">(.*?)</div>')

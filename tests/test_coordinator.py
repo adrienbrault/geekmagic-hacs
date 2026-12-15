@@ -189,7 +189,6 @@ class TestCoordinatorMultiScreen:
         coordinator = GeekMagicCoordinator(hass, coordinator_device, new_format_options)
         assert coordinator.current_screen_name == "Dashboard"
 
-    @pytest.mark.asyncio
     async def test_set_screen(self, hass, coordinator_device, new_format_options):
         """Test setting screen by index."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, new_format_options)
@@ -199,7 +198,6 @@ class TestCoordinatorMultiScreen:
         assert coordinator.current_screen == 1
         assert coordinator.current_screen_name == "Media"
 
-    @pytest.mark.asyncio
     async def test_set_screen_is_an_explicit_selection(
         self, hass, coordinator_device, new_format_options
     ):
@@ -223,7 +221,6 @@ class TestCoordinatorMultiScreen:
         assert coordinator.view_selection_serial == serial + 1
         listeners_updated.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_set_screen_invalid_index(self, hass, coordinator_device, new_format_options):
         """Test setting invalid screen index is ignored."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, new_format_options)
@@ -232,7 +229,6 @@ class TestCoordinatorMultiScreen:
         await coordinator.async_set_screen(10)  # Invalid index
         assert coordinator.current_screen == 0  # Should remain unchanged
 
-    @pytest.mark.asyncio
     async def test_next_screen(self, hass, coordinator_device, new_format_options):
         """Test cycling to next screen."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, new_format_options)
@@ -244,7 +240,6 @@ class TestCoordinatorMultiScreen:
         await coordinator.async_next_screen()
         assert coordinator.current_screen == 0  # Wraps around
 
-    @pytest.mark.asyncio
     async def test_previous_screen(self, hass, coordinator_device, new_format_options):
         """Test cycling to previous screen."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, new_format_options)
@@ -857,7 +852,6 @@ class TestCoordinatorBackoff:
         assert coordinator._base_update_interval == 30
         assert coordinator.update_interval == timedelta(seconds=30)
 
-    @pytest.mark.asyncio
     async def test_device_offline_skips_rendering(self, hass, backoff_device, simple_options):
         """Test that offline device skips expensive rendering.
 
@@ -891,7 +885,6 @@ class TestCoordinatorBackoff:
         # Verify connectivity check WAS called
         backoff_device.test_connection.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_device_comes_back_online(self, hass, backoff_device, simple_options):
         """Test that device recovery resets backoff and resumes updates."""
         coordinator = GeekMagicCoordinator(hass, backoff_device, simple_options)
@@ -920,7 +913,6 @@ class TestCoordinatorBackoff:
         # Verify update succeeded
         assert result["success"] is True
 
-    @pytest.mark.asyncio
     async def test_managed_pro_album_option_passed_to_device(
         self, hass, backoff_device, simple_options
     ):
@@ -947,7 +939,6 @@ class TestCoordinatorBackoff:
             try_menu_navigation=False,
         )
 
-    @pytest.mark.asyncio
     async def test_startup_builtin_state_skips_render_without_custom_request(
         self, hass, backoff_device, simple_options
     ):
@@ -967,7 +958,6 @@ class TestCoordinatorBackoff:
         assert coordinator.display_mode == "builtin"
         backoff_device.display_rendered_dashboard.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_custom_selection_renders_even_when_device_reports_builtin_theme(
         self, hass, backoff_device, simple_options
     ):
@@ -988,7 +978,6 @@ class TestCoordinatorBackoff:
         assert coordinator.display_mode == "custom"
         backoff_device.display_rendered_dashboard.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_assigned_views_switch_from_builtin_to_custom_rendering(
         self, hass, backoff_device, simple_options
     ):
@@ -1016,7 +1005,6 @@ class TestCoordinatorBackoff:
         assert coordinator.display_mode == "custom"
         backoff_device.display_rendered_dashboard.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_pro_picture_entry_is_not_automated(self, hass, backoff_device, simple_options):
         """Test Pro button navigation is never attempted by HA refreshes."""
         backoff_device.model = MODEL_PRO
@@ -1039,7 +1027,6 @@ class TestCoordinatorBackoff:
         assert requests[0].try_menu_navigation is False
         assert requests[1].try_menu_navigation is False
 
-    @pytest.mark.asyncio
     async def test_first_failure_marks_offline(self, hass, backoff_device, simple_options):
         """Test that first update failure marks device offline and applies backoff."""
         from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -1068,7 +1055,6 @@ class TestCoordinatorBackoff:
         # Verify backoff was applied
         assert coordinator.update_interval == timedelta(seconds=20)  # 10 * 2^1
 
-    @pytest.mark.asyncio
     async def test_test_connection_exception_handled(self, hass, backoff_device, simple_options):
         """Test that exceptions from test_connection() are handled gracefully.
 
@@ -1144,7 +1130,6 @@ class TestCycleOutOfBuiltinMode:
         coordinator.set_display_mode("builtin", 1)
         coordinator._last_screen_change -= seconds_ago
 
-    @pytest.mark.asyncio
     async def test_elapsed_interval_cycles_back_to_next_view(
         self, hass, builtin_device, cycling_options
     ):
@@ -1166,7 +1151,6 @@ class TestCycleOutOfBuiltinMode:
         assert coordinator.display_mode == "custom"
         assert builtin_device.display_rendered_dashboard.await_count == 2
 
-    @pytest.mark.asyncio
     async def test_builtin_gets_a_full_interval_before_cycling_on(
         self, hass, builtin_device, cycling_options
     ):
@@ -1183,7 +1167,6 @@ class TestCycleOutOfBuiltinMode:
         builtin_device.set_theme_custom.assert_not_awaited()
         builtin_device.display_rendered_dashboard.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_builtin_stays_before_interval_elapses(
         self, hass, builtin_device, cycling_options
     ):
@@ -1197,7 +1180,6 @@ class TestCycleOutOfBuiltinMode:
         builtin_device.set_theme_custom.assert_not_awaited()
         builtin_device.display_rendered_dashboard.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_builtin_stays_when_view_cycling_is_off(
         self, hass, builtin_device, cycling_options
     ):
@@ -1212,7 +1194,6 @@ class TestCycleOutOfBuiltinMode:
         builtin_device.set_theme_custom.assert_not_awaited()
         builtin_device.display_rendered_dashboard.assert_not_awaited()
 
-    @pytest.mark.asyncio
     async def test_failed_theme_switch_stays_in_builtin_mode(
         self, hass, builtin_device, cycling_options
     ):
@@ -1301,7 +1282,6 @@ class TestCycleIntervalPacesUpdates:
         coordinator.update_options(self._options(new_format_options, cycle=0))
         assert coordinator.update_interval == timedelta(seconds=10)
 
-    @pytest.mark.asyncio
     async def test_update_one_interval_later_cycles_despite_jitter(
         self, hass, custom_device, new_format_options
     ):
@@ -1323,7 +1303,6 @@ class TestCycleIntervalPacesUpdates:
 
         assert coordinator.current_screen == 1
 
-    @pytest.mark.asyncio
     async def test_view_kept_well_before_interval(self, hass, custom_device, new_format_options):
         coordinator = GeekMagicCoordinator(
             hass, custom_device, self._options(new_format_options, cycle=2)
@@ -1698,7 +1677,6 @@ class TestCoordinatorPause:
         assert coordinator._paused is False
         assert coordinator._pre_pause_brightness is None
 
-    @pytest.mark.asyncio
     async def test_update_skips_render_when_paused(self, hass, pause_device, simple_options):
         """Test that _async_update_data returns early without rendering when paused."""
         coordinator = GeekMagicCoordinator(hass, pause_device, simple_options)
@@ -1709,7 +1687,6 @@ class TestCoordinatorPause:
         assert result == {"success": True, "paused": True}
         pause_device.display_rendered_dashboard.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_set_active_false_dims_screen_and_pauses(
         self, hass, pause_device, simple_options
     ):
@@ -1724,7 +1701,6 @@ class TestCoordinatorPause:
         assert coordinator._device_brightness == 0
         pause_device.set_brightness.assert_called_once_with(0)
 
-    @pytest.mark.asyncio
     async def test_set_active_true_restores_brightness_and_refreshes(
         self, hass, pause_device, simple_options
     ):
@@ -1745,7 +1721,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_called_once_with(75)
         mock_refresh.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_set_active_false_handles_no_brightness(self, hass, pause_device, simple_options):
         """Test async_set_active(False) works when brightness was never polled."""
         coordinator = GeekMagicCoordinator(hass, pause_device, simple_options)
@@ -1757,7 +1732,6 @@ class TestCoordinatorPause:
         assert coordinator._pre_pause_brightness is None
         pause_device.set_brightness.assert_called_once_with(0)
 
-    @pytest.mark.asyncio
     async def test_set_active_true_skips_brightness_when_none_stored(
         self, hass, pause_device, simple_options
     ):
@@ -1775,7 +1749,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_not_called()
         mock_refresh.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_set_active_false_twice_preserves_pre_pause_brightness(
         self, hass, pause_device, simple_options
     ):
@@ -1790,7 +1763,6 @@ class TestCoordinatorPause:
         await coordinator.async_set_active(False)
         assert coordinator._pre_pause_brightness == 80
 
-    @pytest.mark.asyncio
     async def test_set_active_false_notifies_listeners(self, hass, pause_device, simple_options):
         """Test that sleeping calls async_update_listeners for an immediate UI state update."""
         coordinator = GeekMagicCoordinator(hass, pause_device, simple_options)
@@ -1801,7 +1773,6 @@ class TestCoordinatorPause:
 
         mock_notify.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_set_active_false_does_not_store_floor_brightness(
         self, hass, pause_device, simple_options
     ):
@@ -1818,7 +1789,6 @@ class TestCoordinatorPause:
         assert coordinator._paused is True
         assert coordinator._pre_pause_brightness is None
 
-    @pytest.mark.asyncio
     async def test_set_active_true_heals_dim_screen_after_restart(
         self, hass, pause_device, simple_options
     ):
@@ -1840,7 +1810,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_called_once_with(100)
         assert coordinator._device_brightness == 100
 
-    @pytest.mark.asyncio
     async def test_set_active_true_heal_clamped_to_firmware_max(
         self, hass, pause_device, simple_options
     ):
@@ -1857,7 +1826,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_called_once_with(99)
         assert coordinator._device_brightness == 99
 
-    @pytest.mark.asyncio
     async def test_set_active_true_heal_stays_at_stock_max_on_ultra(
         self, hass, pause_device, simple_options
     ):
@@ -1874,7 +1842,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_called_once_with(100)
         assert coordinator._device_brightness == 100
 
-    @pytest.mark.asyncio
     async def test_set_active_true_no_heal_while_already_active(
         self, hass, pause_device, simple_options
     ):
@@ -1893,7 +1860,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_not_called()
         assert coordinator._device_brightness == 0
 
-    @pytest.mark.asyncio
     async def test_set_active_true_keeps_visible_brightness(
         self, hass, pause_device, simple_options
     ):
@@ -1907,7 +1873,6 @@ class TestCoordinatorPause:
 
         pause_device.set_brightness.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_set_active_true_heal_skipped_when_user_raised_brightness(
         self, hass, pause_device, simple_options
     ):
@@ -1923,7 +1888,6 @@ class TestCoordinatorPause:
 
         pause_device.set_brightness.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_sdpro_min_brightness_survives_pause_cycle(
         self, hass, pause_device, simple_options
     ):
@@ -1948,7 +1912,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_not_called()
         assert coordinator._device_brightness == 2
 
-    @pytest.mark.asyncio
     async def test_reboot_cycle_recovers_brightness(self, hass, pause_device, simple_options):
         """Test the full issue #177 scenario: pause, reboot, automation cycle."""
         # Before the reboot: PIR automation pauses the display at 75%
@@ -1972,7 +1935,6 @@ class TestCoordinatorPause:
         await coordinator.async_set_active(False)
         assert coordinator._pre_pause_brightness == 100
 
-    @pytest.mark.asyncio
     async def test_restore_paused_dims_and_pauses(self, hass, pause_device, simple_options):
         """Test async_restore_paused re-enters the paused state and arms the heal."""
         coordinator = GeekMagicCoordinator(hass, pause_device, simple_options)
@@ -1987,7 +1949,6 @@ class TestCoordinatorPause:
         pause_device.set_brightness.assert_called_once_with(0)
         mock_notify.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_restore_paused_tolerates_unreachable_device(
         self, hass, pause_device, simple_options
     ):
@@ -2054,7 +2015,6 @@ class TestPreviewUpdates:
         ):
             await coordinator._async_update_data()
 
-    @pytest.mark.asyncio
     async def test_first_render_signals_preview(self, hass, preview_device, simple_options):
         """The first render populates the preview."""
         coordinator = GeekMagicCoordinator(hass, preview_device, simple_options)
@@ -2064,7 +2024,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is True
         assert coordinator.last_image == b"png1"
 
-    @pytest.mark.asyncio
     async def test_periodic_render_with_new_content_updates_preview(
         self, hass, preview_device, simple_options
     ):
@@ -2078,7 +2037,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is True
         assert coordinator.last_image == b"png2"
 
-    @pytest.mark.asyncio
     async def test_periodic_render_with_same_content_does_not_signal(
         self, hass, preview_device, simple_options
     ):
@@ -2091,7 +2049,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is False
         assert coordinator.last_image == b"png1"
 
-    @pytest.mark.asyncio
     async def test_config_change_with_new_content_updates_preview(
         self, hass, preview_device, simple_options
     ):
@@ -2106,7 +2063,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is True
         assert coordinator.last_image == b"png2"
 
-    @pytest.mark.asyncio
     async def test_paused_cycle_does_not_signal_preview_update(
         self, hass, preview_device, simple_options
     ):
@@ -2122,7 +2078,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is False
         assert coordinator.last_image == b"png1"
 
-    @pytest.mark.asyncio
     async def test_builtin_mode_does_not_signal_preview_update(
         self, hass, preview_device, simple_options
     ):
@@ -2139,7 +2094,6 @@ class TestPreviewUpdates:
         # The last rendered image is kept as the entity's content
         assert coordinator.last_image == b"png1"
 
-    @pytest.mark.asyncio
     async def test_pause_does_not_signal_preview_update(self, hass, preview_device, simple_options):
         """Pausing notifies listeners out-of-cycle; the flag left over from
         the last render must not re-signal an unchanged image."""
@@ -2151,7 +2105,6 @@ class TestPreviewUpdates:
 
         assert coordinator.preview_just_updated is False
 
-    @pytest.mark.asyncio
     async def test_restore_paused_does_not_signal_preview_update(
         self, hass, preview_device, simple_options
     ):
@@ -2165,7 +2118,6 @@ class TestPreviewUpdates:
 
         assert coordinator.preview_just_updated is False
 
-    @pytest.mark.asyncio
     async def test_failed_upload_keeps_preview_on_what_the_device_shows(
         self, hass, preview_device, simple_options
     ):
@@ -2186,7 +2138,6 @@ class TestPreviewUpdates:
         assert coordinator.preview_just_updated is False
         assert coordinator.last_image == b"png1"
 
-    @pytest.mark.asyncio
     async def test_failed_render_does_not_signal_preview_update(
         self, hass, preview_device, simple_options
     ):
@@ -2383,7 +2334,6 @@ class TestSkipUnchangedUploads:
             call.args[0].image_data for call in device.display_rendered_dashboard.await_args_list
         ]
 
-    @pytest.mark.asyncio
     async def test_unchanged_frame_is_not_reuploaded(self, coordinator, device):
         """The second identical frame is skipped, and the cycle is a success."""
         await self._cycle(coordinator)
@@ -2400,7 +2350,6 @@ class TestSkipUnchangedUploads:
         assert coordinator.last_update_time >= first_time
         assert coordinator._device_offline is False
 
-    @pytest.mark.asyncio
     async def test_changed_frame_is_uploaded(self, coordinator, device):
         """A different frame is pushed; going back to the first one is too."""
         await self._cycle(coordinator, b"frame1")
@@ -2410,7 +2359,6 @@ class TestSkipUnchangedUploads:
         assert result["uploaded"] is True
         assert self._uploads(device) == [b"frame1", b"frame2", b"frame1"]
 
-    @pytest.mark.asyncio
     async def test_same_bytes_under_another_filename_are_uploaded(self, coordinator, device):
         """The filename (JPEG vs GIF) is part of what the device shows."""
         await self._cycle(coordinator, b"frame1", "dashboard.jpg")
@@ -2418,7 +2366,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_unchanged_frame_is_repushed_after_the_interval(
         self, coordinator, device, freezer
     ):
@@ -2438,7 +2385,6 @@ class TestSkipUnchangedUploads:
         await self._cycle(coordinator)
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_failed_state_read_pushes_so_an_offline_device_is_caught(
         self, coordinator, device
     ):
@@ -2457,7 +2403,6 @@ class TestSkipUnchangedUploads:
         assert coordinator.last_update_success is False
         assert coordinator._device_offline is True
 
-    @pytest.mark.asyncio
     async def test_state_without_evidence_still_skips(self, coordinator, device):
         """Firmware that reports neither theme nor image cannot contradict."""
         device.get_state = AsyncMock(
@@ -2468,7 +2413,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 1
 
-    @pytest.mark.asyncio
     async def test_device_switched_to_builtin_theme_forces_a_push(self, coordinator, device):
         """A built-in mode picked on the device itself gets our frame back."""
         coordinator.set_display_mode("custom", 0)  # HA views are authoritative
@@ -2481,7 +2425,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_reported_image_name_does_not_force_a_push(self, coordinator, device):
         """The reported image is not evidence: the Pro never selects ours."""
         device.get_state = AsyncMock(
@@ -2494,7 +2437,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 1
 
-    @pytest.mark.asyncio
     async def test_failed_upload_forces_the_next_push(self, coordinator, device):
         """A frame that may only partly have reached the device is re-sent."""
         from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -2510,7 +2452,6 @@ class TestSkipUnchangedUploads:
 
         assert self._uploads(device) == [b"frame2"]
 
-    @pytest.mark.asyncio
     async def test_failed_first_upload_of_a_frame_forces_its_next_push(self, coordinator, device):
         """The same frame failing then succeeding is pushed both times."""
         from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -2524,7 +2465,6 @@ class TestSkipUnchangedUploads:
 
         assert self._uploads(device) == [b"frame1"]
 
-    @pytest.mark.asyncio
     async def test_failed_render_forces_the_next_push(self, coordinator, device):
         """Any failed cycle forgets the last push."""
         from homeassistant.helpers.update_coordinator import UpdateFailed
@@ -2540,7 +2480,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_reconnect_after_offline_forces_a_push(self, coordinator, device):
         """Whatever a device shows after an outage is re-pushed."""
         await self._cycle(coordinator)
@@ -2565,7 +2504,6 @@ class TestSkipUnchangedUploads:
             pytest.param(lambda c, o: c._clear_notification(), id="notify-end"),
         ],
     )
-    @pytest.mark.asyncio
     async def test_invalidation_forces_the_next_push(self, coordinator, device, options, action):
         """Each of these makes the next cycle push even an identical frame."""
         await self._cycle(coordinator)
@@ -2585,7 +2523,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_screen_change_from_builtin_forces_a_push(self, coordinator, device):
         """Leaving a built-in mode for a view puts our frame back."""
         await self._cycle(coordinator)
@@ -2596,7 +2533,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_view_cycling_out_of_builtin_forces_a_push(self, hass, device, options):
         """View Cycling leaving a built-in mode puts our frame back (issue #126)."""
         screen = options[CONF_SCREENS][0]
@@ -2620,7 +2556,6 @@ class TestSkipUnchangedUploads:
         assert result["uploaded"] is True
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_device_found_in_builtin_mode_is_repushed_on_return(self, coordinator, device):
         """A device found in a built-in mode is re-pushed when we take over."""
         await self._cycle(coordinator)
@@ -2640,7 +2575,6 @@ class TestSkipUnchangedUploads:
 
         assert len(self._uploads(device)) == 2
 
-    @pytest.mark.asyncio
     async def test_invalidation_during_an_upload_is_not_lost(self, coordinator, device, options):
         """An invalidation that lands while a push is in flight still counts."""
         device.display_rendered_dashboard = AsyncMock(
@@ -2653,7 +2587,6 @@ class TestSkipUnchangedUploads:
 
         device.display_rendered_dashboard.assert_awaited_once()
 
-    @pytest.mark.asyncio
     async def test_refresh_button_invalidates_even_if_theme_switch_fails(self, coordinator, device):
         """The manual refresh's re-push survives a failing theme switch."""
         await self._cycle(coordinator)
@@ -2712,7 +2645,6 @@ def _legacy_profile():
     [_ultra_profile, _pro_profile, _pro_profile_without_state, _legacy_profile],
     ids=["ultra", "pro", "pro-no-state", "legacy"],
 )
-@pytest.mark.asyncio
 async def test_unchanged_frame_is_uploaded_once_through_real_profiles(hass, make_profile):
     """End to end through the firmware adapters: one upload, then skips."""
     profile, transport = make_profile()
@@ -2744,7 +2676,6 @@ async def test_unchanged_frame_is_uploaded_once_through_real_profiles(hass, make
     assert coordinator.last_update_success is True
 
 
-@pytest.mark.asyncio
 async def test_pro_brightness_poll_reports_the_percentage(hass) -> None:
     """The Pro poll undoes the inverted read-back (issue #172)."""
     profile, transport = _pro_profile()
@@ -2796,7 +2727,6 @@ class TestBuiltinModeUploadRace:
             ],
         }
 
-    @pytest.mark.asyncio
     async def test_display_select_builtin_mode_not_clobbered_by_inflight_upload(
         self, hass, coordinator_device
     ) -> None:
@@ -2864,7 +2794,6 @@ class TestBuiltinModeUploadRace:
         assert coordinator.builtin_theme == 7
         assert coordinator._last_push is None
 
-    @pytest.mark.asyncio
     async def test_builtin_mode_selected_during_executor_render_skips_upload(
         self, hass, coordinator_device
     ) -> None:
@@ -2905,7 +2834,6 @@ class TestBuiltinModeUploadRace:
         assert result["builtin_mode"] is True
         assert result["theme"] == 7
 
-    @pytest.mark.asyncio
     async def test_builtin_mode_selected_during_gather_inputs_skips_render_and_upload(
         self, hass, coordinator_device
     ) -> None:
@@ -2939,7 +2867,6 @@ class TestBuiltinModeUploadRace:
         assert coordinator.builtin_theme == 5
         assert result["builtin_mode"] is True
 
-    @pytest.mark.asyncio
     async def test_stale_render_dropped_when_mode_bounces_during_executor_render(
         self, hass, coordinator_device
     ) -> None:
@@ -2972,7 +2899,6 @@ class TestBuiltinModeUploadRace:
         assert result["stale"] is True
         assert coordinator.last_image is None
 
-    @pytest.mark.asyncio
     async def test_notification_restore_builtin_serialized_with_inflight_upload(
         self, hass, coordinator_device
     ) -> None:

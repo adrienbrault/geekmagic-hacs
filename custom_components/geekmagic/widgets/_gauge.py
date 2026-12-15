@@ -20,8 +20,6 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from ..htmldoc import css_rgba
-from ._cellkit import label_px
-from .helpers import truncate_text
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -92,90 +90,6 @@ def char_em(ctx: CellContext, *, caps: bool = False) -> float:
         # DejaVu themes) on top of the average caps advance.
         return 0.70 if rounded else 0.83
     return 0.53 if rounded else 0.62
-
-
-# A caption gives up size before it gives up letters, down to this
-# floor — the whole word at 10px beats "LIVI…" at 12px on a 2" panel.
-# Mirrors ``_cardfit.CAPTION_MIN_PX``.
-CAPTION_MIN_PX = 10.0
-
-# Cell height from which the feature icon stacks above the caption
-# instead of riding inline (matches entity.py's _FEATURE_MIN_H + insets).
-STACK_MIN_CELL_H = 64.0
-
-# Characters that must survive truncation for a caption to be worth
-# drawing ("NET…" is noise, "NETW…" is not). Pass 0 when the caption is
-# the only thing the cell has left to say.
-# Mirrors ``_cardfit.CAPTION_MIN_KEEP``.
-CAPTION_MIN_KEEP = 4
-
-
-def fit_caption(
-    ctx: CellContext,
-    text: str,
-    *,
-    reserve_em: float = 0.0,
-    width_px: float | None = None,
-    font_px: float | None = None,
-    min_keep: int = CAPTION_MIN_KEEP,
-) -> str:
-    """Truncate a caps caption to the width it has to live in.
-
-    Blitz has no ``text-overflow`` and ignores ``overflow: hidden`` on
-    text, so every caption is fitted here instead. ``font_px`` overrides
-    the kit's ``.t-label`` size for captions rendered at a custom size.
-    """
-    px = font_px if font_px is not None else label_px(ctx)
-    per_char = px * char_em(ctx, caps=True)
-    usable = (width_px if width_px is not None else ctx.width * 0.90) - reserve_em * px
-    fitted = truncate_text(text, max(3, int(usable / per_char)))
-    # Only a truly destroyed stub is worse than nothing — an unlabeled
-    # gauge is a number without a meaning. Same rule as
-    # _cardfit.fit_caption.
-    if fitted != text:
-        kept = len(fitted.rstrip("…"))
-        if kept < min_keep:
-            return ""
-    return fitted
-
-
-def fit_caption_sized(
-    ctx: CellContext,
-    text: str,
-    *,
-    reserve_em: float = 0.0,
-    width_px: float | None = None,
-    max_px: float | None = None,
-    min_keep: int = CAPTION_MIN_KEEP,
-) -> tuple[str, float]:
-    """Fit a caps caption: shrink to the whole word before truncating.
-
-    Returns ``(text, px)``. The gauge-family counterpart of
-    ``_cardfit.fit_caption_sized`` — same shrink-then-truncate contract,
-    budgeting width with :func:`char_em` (which already carries the kit's
-    label tracking) rather than the measured card metrics. ``max_px``
-    overrides the kit's ``.t-label`` size for captions that live in a
-    custom band (a ring's hole).
-    """
-    upper = text.upper()
-    # The kit clamp's vw term guards unmeasured captions; a fitted one
-    # may take the full 18px cap when the text has the width (mirrors
-    # _cardfit.fit_caption_sized).
-    top = max_px if max_px is not None else max(12.0, min(0.12 * min(ctx.width, ctx.height), 18.0))
-    usable = width_px if width_px is not None else ctx.width * 0.90
-    per_em = char_em(ctx, caps=True)
-    px_fit = usable / max(1e-6, len(upper) * per_em + reserve_em)
-    if px_fit >= CAPTION_MIN_PX:
-        return upper, max(CAPTION_MIN_PX, min(top, px_fit))
-    fitted = fit_caption(
-        ctx,
-        upper,
-        reserve_em=reserve_em,
-        width_px=usable,
-        font_px=CAPTION_MIN_PX,
-        min_keep=min_keep,
-    )
-    return fitted, CAPTION_MIN_PX
 
 
 # Below this the cell cannot hold a caption band on top of its value and

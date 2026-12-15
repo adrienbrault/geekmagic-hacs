@@ -7,11 +7,7 @@ the websocket preview go through that same step.
 """
 
 import logging
-import sys
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
 from homeassistant.components import websocket_api

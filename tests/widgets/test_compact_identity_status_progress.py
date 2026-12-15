@@ -9,22 +9,18 @@ the widget shrank for.
 Fragments are asserted on substrings, never full-string equality.
 """
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
 
-from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.widgets.attribute_list import AttributeListWidget
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.progress import MultiProgressWidget, ProgressWidget
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.status import StatusListWidget, StatusWidget
-from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+
+from .conftest import ctx_for
 
 FIXED_NOW = datetime(2025, 12, 29, 13, 45, 30, tzinfo=UTC)
 
@@ -58,9 +54,7 @@ def make_state(
     )
 
 
-def cell(width: int, height: int) -> CellContext:
-    """Cell context of an arbitrary size."""
-    return CellContext(width=width, height=height, slot_index=0, theme=DEFAULT_THEME)
+cell = ctx_for
 
 
 @pytest.fixture
@@ -397,15 +391,15 @@ class TestStackedFeatureIcon:
         )
         entity = EntityState(entity_id="sensor.steps", state="8500", attributes={"max": "10000"})
         state = WidgetState(entity=entity, now=FIXED_NOW)
-        tall = CellContext(width=69, height=108, slot_index=0, theme=DEFAULT_THEME)
+        tall = ctx_for(69, 108)
         assert "card-icon" in widget.render_html(tall, state)
         # The header shape is GEOMETRIC: a wide, short cell keeps the
         # inline row (icon beside the caption) whatever its content, so
         # sibling cells always match.
-        short = CellContext(width=108, height=69, slot_index=0, theme=DEFAULT_THEME)
+        short = ctx_for(108, 69)
         assert "card-icon" not in widget.render_html(short, state)
         assert "caption-row" in widget.render_html(short, state)
-        very_short = CellContext(width=108, height=40, slot_index=0, theme=DEFAULT_THEME)
+        very_short = ctx_for(108, 40)
         assert "card-icon" not in widget.render_html(very_short, state)
 
     def test_status_tall_narrow_cell_uses_stack(self):
@@ -416,5 +410,5 @@ class TestStackedFeatureIcon:
             entity_id="binary_sensor.door", state="on", attributes={"device_class": "door"}
         )
         state = WidgetState(entity=entity, now=FIXED_NOW)
-        tall = CellContext(width=69, height=108, slot_index=0, theme=DEFAULT_THEME)
+        tall = ctx_for(69, 108)
         assert "card-icon" in widget.render_html(tall, state)

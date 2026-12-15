@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 
-from .const import MODEL_PRO, MODEL_SD_PRO
-from .device import GeekMagicDevice
-from .models import DeviceSettingsBackup, DeviceState
+from custom_components.geekmagic.const import MODEL_PRO, MODEL_SD_PRO
+from custom_components.geekmagic.device import GeekMagicDevice
+from custom_components.geekmagic.models import DeviceSettingsBackup, DeviceState
 
 _LOGGER = logging.getLogger(__name__)
 

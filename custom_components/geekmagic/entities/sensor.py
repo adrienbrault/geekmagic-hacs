@@ -15,7 +15,12 @@ from homeassistant.const import PERCENTAGE, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL, DOMAIN
+from ..const import (
+    CONF_ASSIGNED_VIEWS,
+    CONF_REFRESH_INTERVAL,
+    DEFAULT_REFRESH_INTERVAL,
+    DOMAIN,
+)
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -83,7 +88,7 @@ class GeekMagicStatusSensor(GeekMagicEntity, SensorEntity):
             CONF_REFRESH_INTERVAL: self.coordinator.options.get(
                 CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL
             ),
-            "assigned_views": len(self.coordinator.options.get("assigned_views", [])),
+            CONF_ASSIGNED_VIEWS: len(self.coordinator.options.get(CONF_ASSIGNED_VIEWS, [])),
         }
 
 

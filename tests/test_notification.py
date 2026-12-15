@@ -51,7 +51,6 @@ def options():
 class TestNotification:
     """Test notification functionality."""
 
-    @pytest.mark.asyncio
     async def test_trigger_notification(self, hass, coordinator_device, options):
         """Test triggering a notification sets state."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -71,7 +70,6 @@ class TestNotification:
             assert refresh.called
             mock_call_later.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_trigger_notification_accepts_a_templated_duration(
         self, hass, coordinator_device, options
     ):
@@ -99,7 +97,6 @@ class TestNotification:
             # The clear callback is scheduled for the same 30 seconds.
             assert mock_call_later.call_args.args[0] == 30
 
-    @pytest.mark.asyncio
     async def test_trigger_notification_ignores_an_unreadable_duration(
         self, hass, coordinator_device, options
     ):
@@ -117,7 +114,6 @@ class TestNotification:
                 assert coordinator._notification_expiry == 1010
                 assert mock_call_later.call_args.args[0] == 10
 
-    @pytest.mark.asyncio
     async def test_trigger_notification_takes_the_screen_from_a_builtin_mode(
         self, hass, coordinator_device, options
     ):
@@ -143,7 +139,6 @@ class TestNotification:
         assert coordinator.display_mode == "custom"
         assert coordinator._notification_expiry == 1005
 
-    @pytest.mark.asyncio
     async def test_notification_restores_builtin_theme_after_duration(
         self, hass, coordinator_device, options
     ):
@@ -176,7 +171,6 @@ class TestNotification:
         assert coordinator.display_mode == "builtin"
         assert coordinator.builtin_theme == 2
 
-    @pytest.mark.asyncio
     async def test_notification_does_not_restore_builtin_theme_after_user_switches_view(
         self, hass, coordinator_device, options
     ):
@@ -207,7 +201,6 @@ class TestNotification:
         coordinator_device.set_theme.assert_not_awaited()
         assert coordinator.display_mode == "custom"
 
-    @pytest.mark.asyncio
     async def test_notify_service_continues_when_one_device_fails(self, hass, options):
         """An error leaving built-in mode on one device must not block other devices."""
         with (
@@ -260,7 +253,6 @@ class TestNotification:
         devices_and_coords[1][1].set_theme_custom.assert_awaited_once()
         assert devices_and_coords[1][2]._notification_data is not None
 
-    @pytest.mark.asyncio
     async def test_notification_layout_creation(self, hass, coordinator_device, options):
         """Test notification layout is created correctly (HeroSimpleLayout)."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -290,7 +282,6 @@ class TestNotification:
         assert text_widget.config.options["text"] == "Test Message"
         assert text_widget.config.options["align"] == "center"
 
-    @pytest.mark.asyncio
     async def test_notification_layout_image_only(self, hass, coordinator_device, options):
         """Test notification layout with no message (FullscreenLayout)."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -311,7 +302,6 @@ class TestNotification:
         assert camera_widget.config.widget_type == "camera"
         assert camera_widget.config.options["fit"] == "contain"
 
-    @pytest.mark.asyncio
     async def test_notification_layout_image_entity(self, hass, coordinator_device, options):
         """Test notification layout with an image entity."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -329,7 +319,6 @@ class TestNotification:
         assert image_widget.config.widget_type == "camera"
         assert image_widget.config.entity_id == "image.reolink_snap"
 
-    @pytest.mark.asyncio
     async def test_notification_layout_icon_only(self, hass, coordinator_device, options):
         """Test notification with no message and no image (Fullscreen Icon)."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -350,7 +339,6 @@ class TestNotification:
         assert icon_widget.config.options["icon"] == "mdi:alert"
         assert icon_widget.config.options["size"] == "huge"
 
-    @pytest.mark.asyncio
     async def test_render_notification_active(self, hass, coordinator_device, options):
         """Test render loop uses notification layout when active."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)
@@ -377,7 +365,6 @@ class TestNotification:
             coordinator._render_display()
             mock_create.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_render_notification_expired(self, hass, coordinator_device, options):
         """Test render loop ignores notification when expired."""
         coordinator = GeekMagicCoordinator(hass, coordinator_device, options)

@@ -19,6 +19,8 @@ from custom_components.geekmagic.widgets.html import (
 from custom_components.geekmagic.widgets.state import WidgetState
 from custom_components.geekmagic.widgets.theme import THEMES, get_theme
 
+from .conftest import ctx_for
+
 FORECAST = [
     {"datetime": "2026-11-16T23:00:00+00:00", "condition": "rainy", "temperature": 9},
     {"datetime": "2026-11-17T23:00:00+00:00", "condition": "partlycloudy", "temperature": 12},
@@ -32,7 +34,7 @@ def _widget(html: str, entity_id: str | None = None) -> HtmlWidget:
 
 
 def _ctx(theme: str = "watchos", slot: int = 0) -> CellContext:
-    return CellContext(width=240, height=240, slot_index=slot, theme=get_theme(theme))
+    return ctx_for(theme=theme, slot_index=slot)
 
 
 def _render(source: str, state: WidgetState | None = None, ctx: CellContext | None = None) -> str:

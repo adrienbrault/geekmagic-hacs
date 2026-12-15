@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, ClassVar
 
 import voluptuous as vol
@@ -101,8 +100,10 @@ class AssignViewsTool(GeekMagicTool):
             entry, options=with_assigned_views(entry.options, assigned)
         )
         if show is not None and coordinator is not None:
-            # The options listener hands the coordinator its new list
-            await asyncio.sleep(0)
+            # Apply the updated options directly so async_show_view never
+            # races with the background options update listener.
+            coordinator.update_options(dict(entry.options))
+            coordinator.async_notify_options_changed()
             await coordinator.async_show_view(show)
         store = get_store(hass)
         skipped = set(entry.options.get(CONF_SKIPPED_VIEWS, []))

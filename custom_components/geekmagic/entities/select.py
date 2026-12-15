@@ -11,7 +11,13 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import DOMAIN
+from ..const import (
+    CONF_ASSIGNED_VIEWS,
+    CONF_DISPLAY_ROTATION,
+    DEFAULT_DISPLAY_ROTATION,
+    DOMAIN,
+)
+from ..runtime import update_entry_options
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -71,7 +77,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
         if not store:
             return []
 
-        assigned_views = self.coordinator.options.get("assigned_views", [])
+        assigned_views = self.coordinator.options.get(CONF_ASSIGNED_VIEWS, [])
         names = []
         for view_id in assigned_views:
             view = store.get_view(view_id)
@@ -202,7 +208,9 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
     @property
     def current_option(self) -> str | None:
         """Return currently selected rotation."""
-        current_rotation = self.coordinator.options.get("display_rotation", 0)
+        current_rotation = self.coordinator.options.get(
+            CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION
+        )
         for name, degrees in ROTATION_OPTIONS.items():
             if degrees == current_rotation:
                 return name
@@ -213,11 +221,11 @@ class GeekMagicRotationSelect(GeekMagicEntity, SelectEntity):
         if option in ROTATION_OPTIONS:
             rotation = ROTATION_OPTIONS[option]
             _LOGGER.debug("Setting display rotation to %d degrees", rotation)
-            new_options = {
-                **self.coordinator.entry.options,
-                "display_rotation": rotation,
-            }
             # The options update listener re-renders and re-pushes (it
             # invalidates the push), so no explicit refresh here: doing
             # both rendered the frame twice for one rotation.
-            self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+            update_entry_options(
+                self.hass,
+                self.coordinator.entry,
+                {CONF_DISPLAY_ROTATION: rotation},
+            )

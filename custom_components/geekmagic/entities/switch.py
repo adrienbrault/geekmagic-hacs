@@ -19,6 +19,7 @@ from ..const import (
     DEFAULT_ENABLE_ANIMATIONS,
     DOMAIN,
 )
+from ..runtime import update_entry_options
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
@@ -171,11 +172,11 @@ class GeekMagicViewCyclingSwitch(GeekMagicEntity, SwitchEntity, RestoreEntity):
         # Use the last known interval, or default
         new_interval = self._last_interval
 
-        new_options = {
-            **self.coordinator.entry.options,
-            CONF_SCREEN_CYCLE_INTERVAL: new_interval,
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_SCREEN_CYCLE_INTERVAL: new_interval},
+        )
         _LOGGER.debug("View cycling enabled with interval %ds", new_interval)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
@@ -188,11 +189,11 @@ class GeekMagicViewCyclingSwitch(GeekMagicEntity, SwitchEntity, RestoreEntity):
         # Store the current interval so we can restore it later
         self._last_interval = current_interval
 
-        new_options = {
-            **self.coordinator.entry.options,
-            CONF_SCREEN_CYCLE_INTERVAL: 0,
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_SCREEN_CYCLE_INTERVAL: 0},
+        )
         _LOGGER.debug("View cycling disabled (was %ds)", current_interval)
 
 
@@ -221,18 +222,18 @@ class GeekMagicAnimationsSwitch(GeekMagicEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable animated rendering."""
-        new_options = {
-            **self.coordinator.entry.options,
-            CONF_ENABLE_ANIMATIONS: True,
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_ENABLE_ANIMATIONS: True},
+        )
         _LOGGER.debug("Animated rendering enabled")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable animated rendering."""
-        new_options = {
-            **self.coordinator.entry.options,
-            CONF_ENABLE_ANIMATIONS: False,
-        }
-        self.hass.config_entries.async_update_entry(self.coordinator.entry, options=new_options)
+        update_entry_options(
+            self.hass,
+            self.coordinator.entry,
+            {CONF_ENABLE_ANIMATIONS: False},
+        )
         _LOGGER.debug("Animated rendering disabled")

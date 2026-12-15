@@ -1,10 +1,5 @@
 """Tests for the canvas/encoding renderer (drawing happens in Blitz)."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from PIL import Image, ImageDraw
 
 from custom_components.geekmagic.const import (
@@ -14,6 +9,16 @@ from custom_components.geekmagic.const import (
     SUPERSAMPLE_SCALE,
 )
 from custom_components.geekmagic.renderer import Renderer
+
+
+def _make_canvas(
+    background: tuple[int, int, int] = COLOR_BLACK,
+) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    """Create a supersampled test image and drawing context."""
+    img = Image.new(
+        "RGB", (DISPLAY_WIDTH * SUPERSAMPLE_SCALE, DISPLAY_HEIGHT * SUPERSAMPLE_SCALE), background
+    )
+    return img, ImageDraw.Draw(img)
 
 
 class TestRenderer:
@@ -26,31 +31,10 @@ class TestRenderer:
         assert renderer.height == DISPLAY_HEIGHT
         assert renderer.scale == SUPERSAMPLE_SCALE
 
-    def test_create_canvas_default(self):
-        """Test creating canvas with default black background."""
-        renderer = Renderer()
-        img, draw = renderer.create_canvas()
-
-        assert isinstance(img, Image.Image)
-        assert isinstance(draw, ImageDraw.ImageDraw)
-        # Raw image is supersampled
-        assert img.size == (DISPLAY_WIDTH * SUPERSAMPLE_SCALE, DISPLAY_HEIGHT * SUPERSAMPLE_SCALE)
-        assert img.mode == "RGB"
-        # Check that background is black
-        assert img.getpixel((0, 0)) == COLOR_BLACK
-
-    def test_create_canvas_custom_background(self):
-        """Test creating canvas with custom background color."""
-        renderer = Renderer()
-        bg_color = (100, 50, 200)
-        img, _draw = renderer.create_canvas(background=bg_color)
-
-        assert img.getpixel((0, 0)) == bg_color
-
     def test_finalize_downscales(self):
         """Test that finalize downscales to display resolution."""
         renderer = Renderer()
-        img, _draw = renderer.create_canvas()
+        img, _draw = _make_canvas()
 
         final = renderer.finalize(img)
         assert final.size == (DISPLAY_WIDTH, DISPLAY_HEIGHT)
@@ -58,7 +42,7 @@ class TestRenderer:
     def test_to_jpeg(self):
         """Test converting to JPEG."""
         renderer = Renderer()
-        img, _ = renderer.create_canvas()
+        img, _ = _make_canvas()
 
         jpeg_bytes = renderer.to_jpeg(img, quality=50, max_size=None)
 
@@ -69,7 +53,7 @@ class TestRenderer:
     def test_to_jpeg_quality_affects_size(self):
         """Test that quality affects file size."""
         renderer = Renderer()
-        img, draw = renderer.create_canvas()
+        img, draw = _make_canvas()
 
         # Draw complex content to make quality difference visible
         for i in range(0, img.width, 2):
@@ -92,7 +76,7 @@ class TestRenderer:
     def test_to_jpeg_respects_max_size(self):
         """Test that JPEG output respects max_size cap."""
         renderer = Renderer()
-        img, draw = renderer.create_canvas()
+        img, draw = _make_canvas()
 
         # Noisy content so quality reduction has an effect
         for i in range(0, img.width, 3):
@@ -113,7 +97,7 @@ class TestRenderer:
         assert MAX_IMAGE_SIZE == 400 * 1024
 
         renderer = Renderer()
-        img, _ = renderer.create_canvas()
+        img, _ = _make_canvas()
 
         jpeg = renderer.to_jpeg(img)
         assert len(jpeg) < MAX_IMAGE_SIZE
@@ -121,7 +105,7 @@ class TestRenderer:
     def test_to_png(self):
         """Test converting to PNG."""
         renderer = Renderer()
-        img, _ = renderer.create_canvas()
+        img, _ = _make_canvas()
 
         png_bytes = renderer.to_png(img)
 
@@ -133,7 +117,7 @@ class TestRenderer:
     def test_rotation(self):
         """Rotation produces same-size output."""
         renderer = Renderer()
-        img, draw = renderer.create_canvas()
+        img, draw = _make_canvas()
         draw.rectangle((0, 0, 50, 50), fill=(255, 0, 0))
 
         for rotation in (0, 90, 180, 270):
@@ -149,7 +133,7 @@ class TestGifEncoding:
         renderer = Renderer()
         frames = []
         for i in range(4):
-            img, draw = renderer.create_canvas()
+            img, draw = _make_canvas()
             draw.rectangle((i * 40, 0, i * 40 + 80, 80), fill=(255, 159, 10))
             frames.append(img)
         gif = renderer.to_gif(frames, fps=10)
@@ -171,13 +155,10 @@ class TestGifKeepColors:
     """``to_gif(keep_colors=...)`` reserves palette entries for tiny features."""
 
     @staticmethod
-    def _frames(renderer):
-        from PIL import ImageDraw
-
+    def _frames():
         frames = []
         for i in range(4):
-            img, _ = renderer.create_canvas()
-            draw = ImageDraw.Draw(img)
+            img, draw = _make_canvas()
             # A smooth gradient eats the adaptive palette...
             for x in range(img.width):
                 draw.line([(x, 0), (x, img.height)], fill=(x % 256, (x * 3 + i) % 256, 128))
@@ -190,11 +171,11 @@ class TestGifKeepColors:
         from io import BytesIO
 
         renderer = Renderer()
-        gif = renderer.to_gif(self._frames(renderer), keep_colors=[(255, 40, 40)])
+        gif = renderer.to_gif(self._frames(), keep_colors=[(255, 40, 40)])
         first = Image.open(BytesIO(gif)).convert("RGB")
         assert first.getpixel((101, 101)) == (255, 40, 40)
 
     def test_without_keep_colors_the_palette_is_unchanged(self):
         renderer = Renderer()
-        frames = self._frames(renderer)
+        frames = self._frames()
         assert renderer.to_gif(frames) == renderer.to_gif(frames, keep_colors=())

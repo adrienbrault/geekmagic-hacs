@@ -1,11 +1,7 @@
 """Tests for the HTML widget and the htmldoc document assembly."""
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import ClassVar
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
 from PIL import Image

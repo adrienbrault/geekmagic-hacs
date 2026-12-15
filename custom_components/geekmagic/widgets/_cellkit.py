@@ -45,8 +45,7 @@ _FALLBACK_BG: tuple[int, int, int] = (0, 0, 0)
 _FALLBACK_INK: tuple[int, int, int] = (235, 235, 235)
 
 # Themes declare .root chrome as a single shorthand each; pull the px off
-# the first rule rather than guessing from the surface_chrome flag, which
-# minimal and retro leave False while still padding .root.
+# the first rule.
 _ROOT_RULE = re.compile(r"\.root\s*\{(.*?)\}", re.DOTALL)
 _PADDING = re.compile(r"padding:\s*([^;}]+)")
 _PX = re.compile(r"([\d.]+)px")
