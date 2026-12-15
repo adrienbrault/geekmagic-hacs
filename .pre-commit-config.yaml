@@ -4,7 +4,7 @@
 # check red here before it reaches users.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.9
+    rev: v0.17.5
     hooks:
       - id: ruff
         args: [--fix]
