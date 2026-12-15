@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .base import GeekMagicTool
 from .catalog import GetCatalogTool
-from .displays import AssignViewsTool, ShowViewTool
+from .displays import AssignViewsTool, SetViewOverridesTool, ShowViewTool
 from .entities import FindEntitiesTool
 from .preview import EvalTemplateTool, RenderViewTool
 from .views import CreateViewTool, DeleteViewTool, DuplicateViewTool, GetViewsTool, UpdateViewTool
@@ -24,5 +24,6 @@ TOOLS: list[type[GeekMagicTool]] = [
     ClearWidgetTool,
     DeleteViewTool,
     AssignViewsTool,
+    SetViewOverridesTool,
     ShowViewTool,
 ]

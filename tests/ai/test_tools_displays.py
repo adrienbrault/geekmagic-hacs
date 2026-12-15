@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -10,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.geekmagic.ai.tools.displays import _showing_note
-from custom_components.geekmagic.const import DOMAIN
+from custom_components.geekmagic.const import CONF_VIEW_OVERRIDES, DOMAIN
 from custom_components.geekmagic.store import GeekMagicStore
 
 from .conftest import ANIMATED, Agent, call
@@ -116,3 +117,117 @@ async def test_assign_views_keeps_skipped_views_to_the_display(
     await call(api, "geekmagic__assign_views", display="Desk", add=["Second"])
     assert entry.options["assigned_views"] == [first, second]
     assert entry.options["skipped_views"] == []
+
+
+async def test_set_view_overrides_persists_normalizes_and_clears(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
+) -> None:
+    view_id = await store.async_create_view(
+        name="Shared",
+        layout="grid_2x2",
+        widgets=[{"type": "entity", "slot": 0, "entity_id": "sensor.temp"}],
+    )
+    entry = MockConfigEntry(domain=DOMAIN, title="Office", options={"assigned_views": [view_id]})
+    entry.add_to_hass(hass)
+
+    coordinator = MagicMock()
+    coordinator.device_name = "Office"
+    entry.runtime_data = coordinator
+
+    result = await call(
+        api,
+        "geekmagic__set_view_overrides",
+        display="office",
+        view="shared",
+        overrides={"0": {"entity_id": "  sensor.humidity ", "label": "  Office Hum  "}},
+    )
+    assert result == {
+        "display_id": entry.entry_id,
+        "display": "Office",
+        "view_id": view_id,
+        "view_name": "Shared",
+        "overrides": {"0": {"entity_id": "sensor.humidity", "label": "Office Hum"}},
+    }
+    assert entry.options[CONF_VIEW_OVERRIDES] == {
+        view_id: {"0": {"entity_id": "sensor.humidity", "label": "Office Hum"}}
+    }
+    coordinator.update_options.assert_called_once_with(dict(entry.options))
+    coordinator.async_notify_options_changed.assert_called_once_with()
+
+    coordinator.reset_mock()
+    cleared = await call(
+        api,
+        "geekmagic__set_view_overrides",
+        display="Office",
+        view=view_id,
+        overrides={},
+    )
+    assert cleared["overrides"] == {}
+    assert CONF_VIEW_OVERRIDES not in entry.options
+    coordinator.update_options.assert_called_once_with(dict(entry.options))
+    coordinator.async_notify_options_changed.assert_called_once_with()
+
+
+async def test_set_view_overrides_rejects_invalid_inputs(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
+) -> None:
+    view_id = await store.async_create_view(name="Shared", layout="grid_2x2")
+    unassigned = await store.async_create_view(name="Other", layout="grid_2x2")
+    entry = MockConfigEntry(domain=DOMAIN, title="Desk", options={"assigned_views": [view_id]})
+    entry.add_to_hass(hass)
+
+    with pytest.raises(HomeAssistantError, match="not assigned"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=unassigned,
+            overrides={"0": {"label": "X"}},
+        )
+
+    with pytest.raises(HomeAssistantError, match="slot must be an integer from 0 to 3"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=view_id,
+            overrides={"4": {"label": "Out of range"}},
+        )
+
+    with pytest.raises(HomeAssistantError, match="slot must be an integer from 0 to 3"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=view_id,
+            overrides={"-1": {"label": "Negative"}},
+        )
+
+    with pytest.raises(HomeAssistantError, match="unknown key"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=view_id,
+            overrides={"0": {"color": "#ff0000"}},
+        )
+
+    with pytest.raises(HomeAssistantError, match="expected a string"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=view_id,
+            overrides={"0": {"label": 123}},
+        )
+
+    with pytest.raises(HomeAssistantError, match="does not exist"):
+        await call(
+            api,
+            "geekmagic__set_view_overrides",
+            display="Desk",
+            view=view_id,
+            overrides={"0": {"entity_id": "sensor.nope"}},
+        )
+
+    assert CONF_VIEW_OVERRIDES not in entry.options

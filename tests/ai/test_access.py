@@ -41,6 +41,7 @@ ALL_TOOLS = READ_ONLY_TOOLS | {
     "geekmagic__clear_widget",
     "geekmagic__delete_view",
     "geekmagic__assign_views",
+    "geekmagic__set_view_overrides",
     "geekmagic__show_view",
 }
 
@@ -106,6 +107,7 @@ async def test_mcp_hints(api: Agent) -> None:
         "geekmagic__clear_widget",
         "geekmagic__delete_view",
         "geekmagic__assign_views",
+        "geekmagic__set_view_overrides",
     }
     assert {name for name, hint in hints.items() if not hint.idempotent} == {
         "geekmagic__create_view",
