@@ -141,8 +141,9 @@ def with_view_overrides(
 
 def with_assigned_views(options: Mapping[str, Any], assigned: Iterable[str]) -> dict[str, Any]:
     """``options`` with ``assigned`` as its views; skipped views and overrides it dropped go too."""
+    deduped = list(dict.fromkeys(assigned))
     updated = with_skipped_views(
-        {**options, CONF_ASSIGNED_VIEWS: list(assigned)}, options.get(CONF_SKIPPED_VIEWS, [])
+        {**options, CONF_ASSIGNED_VIEWS: deduped}, options.get(CONF_SKIPPED_VIEWS, [])
     )
     return with_view_overrides(updated, options.get(CONF_VIEW_OVERRIDES))
 

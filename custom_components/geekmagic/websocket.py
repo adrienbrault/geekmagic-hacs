@@ -25,19 +25,14 @@ from .const import (
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
-    LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
-    MAX_IMAGE_SIZE,
     THEME_OPTIONS,
     THEME_WATCHOS,
 )
-from .engine_probe import async_engine_ready
-from .frame import FrameInputs, resolve_display_context
-from .layouts.custom import validate_custom_slots
-from .problems import Problem, merge, render_checked, view_problems
-from .renderer import Renderer
+from .problems import Problem, merge, view_problems
+from .render_pipeline import async_render_view
 from .runtime import PREVIEW_IMAGE_TIMEOUT, get_coordinator, notify_coordinators_of_view_change
 from .services import (
     normalize_view_overrides,
@@ -45,14 +40,8 @@ from .services import (
     set_views_cycling,
     with_assigned_views,
 )
-from .view import (
-    LAYOUT_CLASSES,
-    apply_view_overrides,
-    build_layout,
-    layout_widgets,
-    render_animated,
-    render_still,
-)
+from .store import validate_view_fields
+from .view import LAYOUT_CLASSES, apply_view_overrides
 from .widgets import WIDGET_TYPE_SCHEMAS
 
 if TYPE_CHECKING:
@@ -170,17 +159,6 @@ def _require_store(
     return store
 
 
-def _clean_custom_slots(layout: Any, raw: Any, errors: list[str]) -> list[list[float]] | None:
-    """The rects to store for ``layout``: validated and cleaned, else None.
-
-    Rects belong to the custom layout alone, so any other layout stores
-    none. Invalid ones go to ``errors`` for the caller to send back.
-    """
-    if layout != LAYOUT_CUSTOM or raw is None:
-        return None
-    return validate_custom_slots(raw, "", errors)
-
-
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): "geekmagic/views/list"})
 @callback
@@ -238,8 +216,11 @@ async def ws_views_create(
     """Create a new view."""
     if (store := _require_store(hass, connection, msg)) is None:
         return
-    errors: list[str] = []
-    custom_slots = _clean_custom_slots(msg["layout"], msg.get("custom_slots"), errors)
+    custom_slots, errors = validate_view_fields(
+        layout=msg["layout"],
+        theme=msg["theme"],
+        custom_slots=msg.get("custom_slots"),
+    )
     if errors:
         connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
         return
@@ -291,15 +272,20 @@ async def ws_views_update(
     updates: dict[str, Any] = {
         key: msg[key] for key in ("name", "layout", "theme", "widgets") if key in msg
     }
+    # The layout the view ends up with decides: this update's, else the
+    # stored one's. Rects only mean something to the custom layout.
+    effective_layout = updates.get("layout") or existing.get("layout", LAYOUT_GRID_2X2)
+    cleaned_slots, errors = validate_view_fields(
+        layout=updates.get("layout"),
+        theme=updates.get("theme"),
+        custom_slots=msg.get("custom_slots") if "custom_slots" in msg else None,
+        effective_layout=effective_layout,
+    )
+    if errors:
+        connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
+        return
     if "custom_slots" in msg:
-        errors: list[str] = []
-        # The layout the view ends up with decides: this update's, else the
-        # stored one's. Rects only mean something to the custom layout.
-        layout = updates.get("layout") or existing.get("layout", LAYOUT_GRID_2X2)
-        updates["custom_slots"] = _clean_custom_slots(layout, msg["custom_slots"], errors)
-        if errors:
-            connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
-            return
+        updates["custom_slots"] = cleaned_slots
 
     await store.async_update_view(view_id, **updates)
 
@@ -558,8 +544,20 @@ async def ws_devices_assign_views(
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Device not found")
         return
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
 
-    new_options = with_assigned_views(entry.options, msg["view_ids"])
+    view_ids = list(dict.fromkeys(msg["view_ids"]))
+    missing = [view_id for view_id in view_ids if store.get_view(view_id) is None]
+    if missing:
+        connection.send_error(
+            msg["id"],
+            "not_found",
+            f"Unknown view ID(s): {', '.join(missing)}",
+        )
+        return
+
+    new_options = with_assigned_views(entry.options, view_ids)
 
     hass.config_entries.async_update_entry(entry, options=new_options)
 
@@ -675,60 +673,35 @@ async def ws_preview_render(
     the preview.
     """
     try:
-        await async_engine_ready(hass)
         effective_view = apply_view_overrides(msg["view_config"], msg.get("overrides"))
         display_entry = _entry(hass, msg["entry_id"]) if msg.get("entry_id") else None
-        display_ctx = resolve_display_context(hass, display_entry)
-        layout = build_layout(effective_view)
-        animatable = layout.has_animated_widgets()
-        inputs = FrameInputs(
+        rendered = await async_render_view(
             hass,
-            fetch_timeout=PREVIEW_IMAGE_TIMEOUT,
-            quiet=True,
-            display=display_ctx,
+            effective_view,
+            animate=msg["animate"],
+            problems=msg["problems"],
+            display_entry=display_entry,
+            image_timeout=PREVIEW_IMAGE_TIMEOUT,
         )
-        # Templates render last, in the event loop, with no await before
-        # the executor job below.
-        await inputs.async_gather(layout_widgets(layout))
-        check = msg["problems"]
-        known = _known_problems(hass, effective_view, len(layout.slots)) if check else {}
-
-        def _render() -> tuple[bytes, bool, int | None, dict[int, list[Problem]] | None]:
-            """(image, whether it is the GIF, its size if one was made, what a check found)."""
-            renderer = Renderer()
-            widget_states = inputs.widget_states(layout)
-            if msg["animate"] and animatable:
-                animation = render_animated(renderer, layout, widget_states)
-                if animation is not None:
-                    if animation.fits_upload:
-                        return animation.gif, True, len(animation.gif), None
-                    first = renderer.to_png(animation.first_frame)
-                    return first, False, len(animation.gif), None
-            if check:
-                image, found = render_checked(renderer, layout, widget_states)
-                return renderer.to_png(image), False, None, found
-            image = render_still(renderer, layout, widget_states)
-            return renderer.to_png(image), False, None, None
-
-        data, animated, gif_bytes, found = await hass.async_add_executor_job(_render)
         result: dict[str, Any] = {
-            "image": base64.b64encode(data).decode("utf-8"),
-            "content_type": "image/gif" if animated else "image/png",
-            "width": 240,
-            "height": 240,
+            "image": base64.b64encode(rendered.image_bytes).decode("utf-8"),
+            "content_type": rendered.content_type,
+            "width": rendered.width,
+            "height": rendered.height,
             # Pixel rects [x1, y1, x2, y2] of each slot, for the panel's
             # click-to-select overlay (theme-dependent padding and gap).
-            "slots": [list(slot.rect) for slot in layout.slots],
-            "animatable": animatable,
-            "animated": animated,
-            "too_large": gif_bytes is not None and not animated,
-            "gif_bytes": gif_bytes,
-            "max_bytes": MAX_IMAGE_SIZE,
+            "slots": rendered.slots,
+            "animatable": rendered.animatable,
+            "animated": rendered.animated,
+            "too_large": rendered.too_large,
+            "gif_bytes": rendered.gif_bytes,
+            "max_bytes": rendered.max_bytes,
         }
-        if found is not None:
+        if rendered.problems is not None:
+            known = _known_problems(hass, effective_view, len(rendered.slots))
             result["problems"] = [
                 problem.as_dict(slot)
-                for slot, problems in merge(known, found).items()
+                for slot, problems in merge(known, rendered.problems).items()
                 for problem in problems
             ]
         connection.send_result(msg["id"], result)

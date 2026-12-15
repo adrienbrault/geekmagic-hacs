@@ -450,3 +450,157 @@ async def test_a_view_command_answers_when_the_integration_is_not_loaded(
     assert not msg["success"]
     assert msg["error"]["code"] == "integration_not_loaded"
     assert DOMAIN not in hass.data or "store" not in hass.data[DOMAIN]
+
+
+# ---------------------------------------------------------------------------
+# websocket: layout/theme validation and assign_views deduplication/check
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_reject_invalid_layout_and_theme(panel: _Panel) -> None:
+    """Unknown layout or theme ids fail with ``invalid_format`` on create and update."""
+    bad_layout = await panel.error(
+        type="geekmagic/views/create",
+        name="Bad Layout",
+        layout="not_a_layout",
+        theme=THEME_WATCHOS,
+        widgets=[],
+    )
+    assert bad_layout["code"] == "invalid_format"
+    assert "layout:" in bad_layout["message"]
+
+    bad_theme = await panel.error(
+        type="geekmagic/views/create",
+        name="Bad Theme",
+        layout=LAYOUT_GRID_2X2,
+        theme="not_a_theme",
+        widgets=[],
+    )
+    assert bad_theme["code"] == "invalid_format"
+    assert "theme:" in bad_theme["message"]
+
+    view_id = (
+        await panel.call(
+            type="geekmagic/views/create",
+            name="Valid",
+            layout=LAYOUT_GRID_2X2,
+            theme=THEME_WATCHOS,
+            widgets=[],
+        )
+    )["view_id"]
+
+    upd_layout = await panel.error(
+        type="geekmagic/views/update", view_id=view_id, layout="not_a_layout"
+    )
+    assert upd_layout["code"] == "invalid_format"
+    assert "layout:" in upd_layout["message"]
+
+    upd_theme = await panel.error(
+        type="geekmagic/views/update", view_id=view_id, theme="not_a_theme"
+    )
+    assert upd_theme["code"] == "invalid_format"
+    assert "theme:" in upd_theme["message"]
+
+
+@pytest.mark.asyncio
+async def test_assign_views_deduplicates_and_rejects_unknown_ids(
+    hass: HomeAssistant, aioclient_mock, hass_ws_client
+) -> None:
+    """``assign_views`` preserves order while deduplicating and refuses unknown view ids."""
+    entry = await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
+    panel = _Panel(await hass_ws_client(hass))
+    one = (await panel.call(type="geekmagic/views/create", name="One", widgets=[]))["view_id"]
+    two = (await panel.call(type="geekmagic/views/create", name="Two", widgets=[]))["view_id"]
+
+    await panel.call(
+        type="geekmagic/devices/assign_views",
+        entry_id=entry.entry_id,
+        view_ids=[two, one, two, one],
+    )
+    assert entry.options["assigned_views"] == [two, one]
+
+    err = await panel.error(
+        type="geekmagic/devices/assign_views",
+        entry_id=entry.entry_id,
+        view_ids=[one, "view_does_not_exist"],
+    )
+    assert err["code"] == "not_found"
+    assert "view_does_not_exist" in err["message"]
+    # Failed assignment leaves the display's views unchanged.
+    assert entry.options["assigned_views"] == [two, one]
+
+
+# ---------------------------------------------------------------------------
+# AI AssignViewsTool: deterministic show without asyncio.sleep(0)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_assign_views_tool_shows_new_view_deterministically(
+    hass: HomeAssistant, aioclient_mock
+) -> None:
+    """Assigning a view and immediately showing it works without racing an options listener."""
+    from unittest.mock import AsyncMock
+
+    from custom_components.geekmagic.ai.tools.displays import AssignViewsTool
+    from custom_components.geekmagic.runtime import get_coordinator
+
+    entry = await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
+    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    first = await store.async_create_view(name="First")
+    second = await store.async_create_view(name="Second")
+    coordinator = get_coordinator(hass, entry.entry_id)
+    assert coordinator is not None
+    # Avoid actual network refresh during show_view; we care about deterministic state transition.
+    coordinator.async_refresh_display = AsyncMock()  # type: ignore[method-assign]
+
+    result = await AssignViewsTool()._async_run(
+        hass, {"display": entry.entry_id, "views": [first, second], "show": second}
+    )
+
+    assert result["current_view_id"] == second
+    assert coordinator.current_view_id == second
+    assert entry.options["assigned_views"] == [first, second]
+
+
+# ---------------------------------------------------------------------------
+# render_pipeline.async_render_view: shared by WS preview and AI render
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_render_pipeline_shared_by_ws_preview_and_ai_render(
+    hass: HomeAssistant, aioclient_mock, hass_ws_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both WS preview and AI render delegate to ``render_pipeline.async_render_view``."""
+    import base64
+
+    from custom_components.geekmagic import render_pipeline
+    from custom_components.geekmagic.ai import render as ai_render
+    from custom_components.geekmagic.websocket import ws_preview_render
+
+    await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
+    calls: list[dict[str, Any]] = []
+    real_render = render_pipeline.async_render_view
+
+    async def spy_render_view(*args: Any, **kwargs: Any) -> render_pipeline.RenderedView:
+        calls.append(kwargs)
+        return await real_render(*args, **kwargs)
+
+    monkeypatch.setattr("custom_components.geekmagic.websocket.async_render_view", spy_render_view)
+    monkeypatch.setattr("custom_components.geekmagic.ai.render.async_render_view", spy_render_view)
+
+    view = {
+        "layout": LAYOUT_GRID_2X2,
+        "theme": THEME_WATCHOS,
+        "widgets": [{"type": "text", "slot": 0, "options": {"text": "Hello"}}],
+    }
+
+    assert ws_preview_render is not None
+    panel = _Panel(await hass_ws_client(hass))
+    ws_result = await panel.call(type="geekmagic/preview/render", view_config=view)
+    ai_result = await ai_render.async_render(hass, view)
+
+    assert len(calls) == 2
+    assert base64.b64decode(ws_result["image"]) == ai_result.png

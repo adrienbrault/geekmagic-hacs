@@ -22,10 +22,10 @@ from ..const import (
     LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     LAYOUT_SLOT_COUNTS,
-    THEME_OPTIONS,
 )
-from ..layouts.custom import normalize_custom_slots, validate_custom_slots
+from ..layouts.custom import normalize_custom_slots
 from ..problems import is_number
+from ..store import validate_view_fields
 from ..widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, entity_in_options, stored_slot
 from ..widgets.html import template_syntax_error
 
@@ -270,14 +270,13 @@ def view_slot_count(view: dict[str, Any]) -> int:
 def layout_theme_errors(
     layout: Any, theme: Any, where: str = "", *, custom_slots: Any = None
 ) -> list[str]:
-    errors: list[str] = []
-    valid_layouts = (*LAYOUT_SLOT_COUNTS, LAYOUT_CUSTOM)
-    if layout is not None and layout not in valid_layouts:
-        errors.append(f"{where}layout: one of {', '.join(valid_layouts)}")
-    if theme is not None and theme not in THEME_OPTIONS:
-        errors.append(f"{where}theme: one of {', '.join(THEME_OPTIONS)}")
-    if custom_slots is not None:
-        validate_custom_slots(custom_slots, where, errors)
+    _, errors = validate_view_fields(
+        layout=layout,
+        theme=theme,
+        custom_slots=custom_slots,
+        effective_layout=LAYOUT_CUSTOM if custom_slots is not None else layout,
+        where=where,
+    )
     return errors
 
 

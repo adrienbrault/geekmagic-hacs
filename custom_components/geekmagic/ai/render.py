@@ -21,27 +21,19 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers.http import KEY_HASS
-from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 from PIL import Image as PILImage
 
-from ..animation import frame_timing
 from ..const import DOMAIN
-from ..engine_probe import async_engine_ready
-from ..frame import FrameInputs
-from ..problems import Problem, render_checked
-from ..renderer import Renderer
-from ..runtime import PREVIEW_IMAGE_TIMEOUT
-from ..view import (
-    assemble_widget_states,
-    build_layout,
-    layout_widgets,
-    render_animated,
-)
+from ..render_pipeline import async_render_view
 from .drafts import Draft, apply_histories
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from ..frame import FrameInputs
+    from ..problems import Problem
+    from ..widgets.base import Widget
 
 
 # Rendered images (stills, an animation's frames, its GIF), by unguessable
@@ -91,52 +83,45 @@ async def async_render(
     widgets also gets the GIF a display with Animations on is sent, and
     a sheet of its frames.
     """
-    await async_engine_ready(hass)
-    layout = build_layout(view)
-    widgets = layout_widgets(layout)
-    inputs = FrameInputs(hass, fetch_timeout=PREVIEW_IMAGE_TIMEOUT, quiet=True)
-    # Templates render last, in the event loop, with no await before
-    # the executor job below.
-    await inputs.async_gather(widgets)
-    if draft is not None and draft.forecasts:
-        inputs.weather_forecasts.update(draft.forecasts)
-    if draft is not None and draft.histories:
-        apply_histories(inputs, widgets, draft.histories)
-    if draft is not None:
+
+    def _prepare_inputs(inputs: FrameInputs, widgets: list[Widget]) -> None:
+        if draft is None:
+            return
+        if draft.forecasts:
+            inputs.weather_forecasts.update(draft.forecasts)
+        if draft.histories:
+            apply_histories(inputs, widgets, draft.histories)
         _drop_unavailable_pictures(inputs, draft.get_state)
-    get_state = draft.get_state if draft is not None else None
-    now = dt_util.now()
 
-    def _render() -> Rendered:
-        renderer = Renderer()
-        if get_state is None:
-            states = inputs.widget_states(layout)
-        else:
-            states = assemble_widget_states(layout, get_state, inputs, now)
-        # With what the image shows but nothing raised: text the cell cuts
-        image, problems = render_checked(renderer, layout, states)
-        rendered = Rendered(renderer.to_png(image), problems)
-        if layout.has_animated_widgets():
-            loops = [
-                seconds
-                for slot in layout.slots
-                if slot.widget is not None
-                and slot.widget.is_animated()
-                and (seconds := slot.widget.animation_seconds())
-            ]
-            timing = frame_timing(max(loops, default=None))
-            rendered.animated = True
-            rendered.loop_seconds = timing.loop_seconds
-            rendered.fps = timing.fps
-            rendered.frame_count = timing.frame_count
-            if (animation := render_animated(renderer, layout, states)) is not None:
-                rendered.gif = animation.gif
-                frames = gif_frames(animation.gif, timing.fps)
-                rendered.sheet_frames = min(sheet_frames, len(frames))
-                rendered.sheet = _frame_sheet(frames, rendered.sheet_frames)
-        return rendered
+    rendered_view = await async_render_view(
+        hass,
+        view,
+        animate=True,
+        problems=True,
+        include_still=True,
+        get_state=draft.get_state if draft is not None else None,
+        prepare_inputs=_prepare_inputs if draft is not None else None,
+    )
+    rendered = Rendered(
+        png=rendered_view.still_image or rendered_view.image_bytes,
+        problems=rendered_view.problems or {},
+        animated=rendered_view.animatable,
+        loop_seconds=rendered_view.loop_seconds,
+        fps=rendered_view.fps,
+        frame_count=rendered_view.frame_count,
+        gif=rendered_view.gif,
+    )
+    if rendered_view.gif is not None and rendered_view.fps > 0:
+        gif_bytes = rendered_view.gif
+        fps = rendered_view.fps
 
-    return await hass.async_add_executor_job(_render)
+        def _build_sheet() -> tuple[int, bytes]:
+            frames = gif_frames(gif_bytes, fps)
+            count = min(sheet_frames, len(frames))
+            return count, _frame_sheet(frames, count)
+
+        rendered.sheet_frames, rendered.sheet = await hass.async_add_executor_job(_build_sheet)
+    return rendered
 
 
 def _drop_unavailable_pictures(

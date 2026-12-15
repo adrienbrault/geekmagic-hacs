@@ -22,13 +22,43 @@ from .const import (
     DOMAIN,
     LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
+    LAYOUT_SLOT_COUNTS,
+    THEME_OPTIONS,
     THEME_WATCHOS,
 )
+from .layouts.custom import validate_custom_slots
 
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_KEY = f"{DOMAIN}.views"
 STORAGE_VERSION = 1
+VALID_LAYOUTS: tuple[str, ...] = (*LAYOUT_SLOT_COUNTS, LAYOUT_CUSTOM)
+
+
+def validate_view_fields(
+    *,
+    layout: Any = None,
+    theme: Any = None,
+    custom_slots: Any = None,
+    effective_layout: Any = None,
+    where: str = "",
+) -> tuple[list[list[float]] | None, list[str]]:
+    """Validate layout, theme, and custom_slots for a view write.
+
+    Returns ``(cleaned_custom_slots, errors)``. ``custom_slots`` is only
+    validated and retained when ``effective_layout`` (defaulting to
+    ``layout``) is ``LAYOUT_CUSTOM``; preset layouts discard custom rects.
+    """
+    errors: list[str] = []
+    if layout is not None and layout not in VALID_LAYOUTS:
+        errors.append(f"{where}layout: one of {', '.join(VALID_LAYOUTS)}")
+    if theme is not None and theme not in THEME_OPTIONS:
+        errors.append(f"{where}theme: one of {', '.join(THEME_OPTIONS)}")
+    target_layout = effective_layout if effective_layout is not None else layout
+    cleaned_slots: list[list[float]] | None = None
+    if custom_slots is not None and target_layout == LAYOUT_CUSTOM:
+        cleaned_slots = validate_custom_slots(custom_slots, where, errors)
+    return cleaned_slots, errors
 
 
 class GeekMagicStore:
