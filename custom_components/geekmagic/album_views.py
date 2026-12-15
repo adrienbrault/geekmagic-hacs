@@ -102,12 +102,23 @@ class AlbumViews:
             return 0
         return self._slideshow_interval()
 
+    def is_holding(self) -> bool:
+        """Whether a picked view or timed hold is currently pausing the slideshow."""
+        c = self._coordinator
+        return (
+            self._seen_selection != c.view_selection_serial
+            or time.monotonic() < self._hold_until
+            or bool(c.held_view_id)
+        )
+
     def options_changed(self, changed: set[str], enabled: bool) -> None:
         """Note option changes that the album has to follow."""
         if CONF_SKIPPED_VIEWS in changed:
             self._synced = None
         if CONF_SEND_ALL_VIEWS in changed:
             self._cleanup_pending = not enabled
+            self._overview_of = None
+            self.cancel()
 
     def dashboard_pushed(self, filename: str) -> None:
         """The dashboard was overwritten: the Picture app needs to load it again."""
@@ -200,13 +211,13 @@ class AlbumViews:
             self._selected_at = time.monotonic()
             self._repaint_due = False
             self._seen_selection = c.view_selection_serial
-            if picked and interval:
+            if picked and interval and not c.held_view_id:
                 self.cancel()
                 self._hold_until = time.monotonic() + interval
                 self._resume = async_call_later(self._hass, interval + SLACK, self._async_resume)
 
-    async def _async_resume(self, _now: datetime) -> None:
-        """The picked view had its interval: cycle on."""
+    async def async_resume_slideshow(self) -> None:
+        """Resume the device slideshow after a hold or picked-view interval ends."""
         self._resume = None
         if not self.enabled:
             return
@@ -215,6 +226,10 @@ class AlbumViews:
         except Exception as err:
             _LOGGER.debug("Could not resume the album's slideshow: %s", err)
         self._coordinator.async_update_listeners()
+
+    async def _async_resume(self, _now: datetime) -> None:
+        """The picked view had its interval: cycle on."""
+        await self.async_resume_slideshow()
 
     async def _async_upload(self) -> None:
         """Render the views not on screen and upload the ones that changed."""

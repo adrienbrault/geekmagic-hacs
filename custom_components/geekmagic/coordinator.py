@@ -729,6 +729,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             # Nothing to go back to: View Cycling takes over from here, with
             # a full interval on the view that was held.
             self._last_screen_change = time.time()
+            if self._album.enabled:
+                await self._album.async_resume_slideshow()
 
     async def async_next_screen(self) -> None:
         """Switch to the next view View Cycling would show (skipped ones are stepped over)."""
@@ -1106,6 +1108,17 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 # cycling, it hands back to the one that does.
                 target = self._current_screen
             if self._album.enabled and self._display_mode == "custom":
+                # The device cycles through its album; only advance off the
+                # current screen if it was skipped while cycling (not held or
+                # picked), so a skipped view never stays stuck in dashboard.jpg.
+                if (
+                    cycle_interval > 0
+                    and target is not None
+                    and not self._cycles(self._current_screen)
+                    and not self._album.is_holding()
+                ):
+                    self._current_screen = target
+                    self._last_screen_change = time.time()
                 target = None  # The device cycles, through its album
             if cycle_interval > 0 and target is not None:
                 now = time.time()
@@ -1373,7 +1386,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 return False
 
             epoch = self._push_dedup.begin_push()
-            self._album.dashboard_pushed(filename)
             await self.device.display_rendered_dashboard(
                 RenderedDashboardRequest(
                     image_data=payload,
@@ -1383,6 +1395,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     keep_prefix=VIEW_PREFIX if self._album.enabled else None,
                 )
             )
+            self._album.dashboard_pushed(filename)
             self._push_dedup.record_push(key, time.monotonic(), epoch)
             return True
 

@@ -37,6 +37,7 @@ The stock firmware doesn't report taps, but its Picture app shows the next album
 - After a view was brought up from Home Assistant, the first tap may not land on the next view.
 - The device's own web page can show old thumbnails: the firmware lets browsers cache pictures for a year and the names stay the same.
 - **Manage Pro Picture Album** spares these files. Turning Send All Views off removes them, never your own pictures.
+- Animated views (GIFs) are larger than still JPEGs; keeping several animated views in the album at once can fill the SmallTV Pro's ~1 MB flash storage.
 
 ## Alternative firmware
 
