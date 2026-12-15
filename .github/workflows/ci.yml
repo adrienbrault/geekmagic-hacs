@@ -126,7 +126,6 @@ jobs:
 
       - name: Run type checker
         run: uv run ty check
-        continue-on-error: true  # ty is experimental, don't fail CI
 
   frontend:
     name: Frontend

@@ -92,12 +92,14 @@ def test_html_widgets_get_the_list_as_a_variable() -> None:
     assert f"--script-fonts: {SCRIPT_FAMILIES};" in htmldoc.theme_css_variables(THEMES["watchos"])
 
 
+_SKIP_NO_ENGINE = pytest.mark.skipif(get_engine() is None, reason="blitz-py is not installed")
+
+
 @pytest.fixture
 def engine():
-    engine = get_engine()
-    if engine is None:
-        pytest.skip(reason="blitz-py is not installed")  # ty: ignore[unknown-argument]
-    return engine
+    eng = get_engine()
+    assert eng is not None
+    return eng
 
 
 def _render(theme, text: str, style: str):
@@ -114,6 +116,7 @@ def _reference_stack(theme) -> str:
     return f"{first}, {SCRIPT_FAMILIES}".replace('"', "'")
 
 
+@_SKIP_NO_ENGINE
 @pytest.mark.parametrize("theme", ["watchos", "retro"])
 @pytest.mark.parametrize("text", SAMPLES.values(), ids=list(SAMPLES))
 def test_theme_stack_draws_the_script_in_the_embedded_faces(engine, theme, text) -> None:
@@ -123,6 +126,7 @@ def test_theme_stack_draws_the_script_in_the_embedded_faces(engine, theme, text)
     assert ImageChops.difference(_render(t, text, ""), reference).getbbox() is None
 
 
+@_SKIP_NO_ENGINE
 def test_weight_axis_survives_the_subset(engine) -> None:
     t = THEMES["watchos"]
     regular = _render(t, SAMPLES["korean"], "font-weight: 400")
@@ -130,6 +134,7 @@ def test_weight_axis_survives_the_subset(engine) -> None:
     assert ImageChops.difference(regular, bold).getbbox() is not None
 
 
+@_SKIP_NO_ENGINE
 @pytest.mark.parametrize("theme", ["watchos", "retro"])
 @pytest.mark.parametrize("text", SAMPLES.values(), ids=list(SAMPLES))
 def test_measurement_uses_the_embedded_faces(engine, theme, text) -> None:
@@ -142,6 +147,7 @@ def test_measurement_uses_the_embedded_faces(engine, theme, text) -> None:
     assert width == pytest.approx(expected, abs=0.5)
 
 
+@_SKIP_NO_ENGINE
 @pytest.mark.parametrize("text", [SAMPLES[k] for k in ("japanese", "simplified", "traditional")])
 def test_han_and_kana_measure_one_em_per_glyph(engine, text) -> None:
     """Not the missing-glyph box's half em. (Noto's Hangul is 0.92 em.)"""
