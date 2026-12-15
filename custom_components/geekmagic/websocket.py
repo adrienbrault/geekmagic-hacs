@@ -547,8 +547,13 @@ async def ws_devices_assign_views(
     if (store := _require_store(hass, connection, msg)) is None:
         return
 
+    existing_assigned = set(entry.options.get("assigned_views", []))
     view_ids = list(dict.fromkeys(msg["view_ids"]))
-    missing = [view_id for view_id in view_ids if store.get_view(view_id) is None]
+    missing = [
+        view_id
+        for view_id in view_ids
+        if store.get_view(view_id) is None and view_id not in existing_assigned
+    ]
     if missing:
         connection.send_error(
             msg["id"],
@@ -556,6 +561,8 @@ async def ws_devices_assign_views(
             f"Unknown view ID(s): {', '.join(missing)}",
         )
         return
+    # Silently prune any previously stored dangling IDs so the panel isn't locked out.
+    view_ids = [view_id for view_id in view_ids if store.get_view(view_id) is not None]
 
     new_options = with_assigned_views(entry.options, view_ids)
 
