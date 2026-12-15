@@ -261,9 +261,10 @@ class TestBlitzRender:
             img = render_document(doc, 240, cell_height)
             assert img is not None
             rgb = img.convert("RGB")
+            colors = rgb.getcolors(maxcolors=1_000_000)
             return sum(
                 count
-                for count, (r, g, b) in rgb.getcolors(maxcolors=1_000_000)
+                for count, (r, g, b) in colors  # ty: ignore[not-iterable]
                 if r > 180 and g < 80 and b < 80
             )
 
@@ -280,9 +281,10 @@ class TestBlitzRender:
             img = render_document(doc, size, size)
             assert img is not None
             rgb = img.convert("RGB")
+            colors = rgb.getcolors(maxcolors=1_000_000)
             return sum(
                 count
-                for count, (r, g, b) in rgb.getcolors(maxcolors=1_000_000)
+                for count, (r, g, b) in colors  # ty: ignore[not-iterable]
                 if r > 100 or g > 100 or b > 100
             )
 
@@ -376,12 +378,10 @@ class TestAnimatedWidgets:
         )
         assert widget.is_animated() is True
 
-    @pytest.mark.skipif(get_engine() is None, reason="blitz-py not installed")
+    @pytest.mark.skipif(not engine_available(), reason="blitz-py engine required")
     def test_render_document_frames_animates(self):
         from custom_components.geekmagic.htmldoc import render_document_frames
 
-        if not engine_available():
-            pytest.skip("blitz-py engine below the pipeline floor")
         doc = build_cell_document(
             "<style>@keyframes r { from { transform: rotate(0deg); } "
             "to { transform: rotate(360deg); } }"

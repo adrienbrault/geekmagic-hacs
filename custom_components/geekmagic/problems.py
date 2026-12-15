@@ -284,12 +284,16 @@ def render_checked(
     placeholder instead. Checking never changes the frame.
     """
     raised: dict[int, list[str]] = {}
-    image = render_still(renderer, layout, widget_states, raised)
+    # One set of cell documents for the frame and the text check: building
+    # them twice doubles the cost of a checked render, and measuring a
+    # second set could disagree with the one the device got.
+    cells = layout.cell_documents(widget_states, raised)
+    image = render_still(renderer, layout, widget_states, raised, cells)
     found = {
         slot: [Problem("render", message) for message in messages]
         for slot, messages in raised.items()
     }
-    for warning in cell_warnings(layout, widget_states):
+    for warning in cell_warnings(layout, widget_states, cells):
         if warning.slot in raised:
             # The cell draws its error placeholder, not the widget: that
             # placeholder's own text is not the author's to fit

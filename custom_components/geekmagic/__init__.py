@@ -327,7 +327,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Remove coordinator
     if unload_ok and entry.entry_id in hass.data.get(DOMAIN, {}):
-        hass.data[DOMAIN][entry.entry_id].cancel_hold()
+        await hass.data[DOMAIN][entry.entry_id].async_shutdown()
         del hass.data[DOMAIN][entry.entry_id]
         _LOGGER.debug("GeekMagic integration unloaded for %s", host)
 
@@ -349,13 +349,3 @@ async def async_options_update_listener(hass: HomeAssistant, entry: ConfigEntry)
     coordinator.async_notify_options_changed()
     # Trigger immediate refresh so device displays updated config
     await coordinator.async_request_refresh()
-
-
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Handle removal of an entry.
-
-    Args:
-        hass: Home Assistant instance
-        entry: Config entry being removed
-    """
-    # Clean up any resources if needed

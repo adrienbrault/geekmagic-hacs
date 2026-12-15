@@ -848,3 +848,77 @@ async def test_detection_falls_back_to_unknown_when_no_fingerprint_matches() -> 
     profile = await detect_firmware_profile(transport)
 
     assert profile.capabilities.profile_id == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_sdpro_prepare_exclusive_photo_keeps_the_others_when_the_photo_is_absent() -> None:
+    """A stale listing must not blank the screen: "exclusive" with the target
+    missing from it would disable every photo the device has."""
+    transport = FakeTransport(
+        {
+            "/photo/list": {
+                "total": 10,
+                "used": 2,
+                "interval": 1,
+                "files": [
+                    {"name": "alpha.jpg", "size": 100, "enabled": True},
+                    {"name": "beta.jpg", "size": 100, "enabled": True},
+                ],
+            },
+            "/theme/list": {
+                "interval": 30,
+                "themes": [
+                    {"id": 1, "name": "Weather", "enabled": True},
+                    {"id": 2, "name": "Photo", "enabled": False},
+                ],
+            },
+        }
+    )
+    profile = SdProProfile(transport)
+
+    await profile.prepare_exclusive_photo("dashboard.jpg")
+
+    paths = [path for path, _action in transport.checked]
+    assert not [path for path in paths if path.startswith("/photo/toggle")], paths
+    # The theme side still runs: its target is on the device.
+    assert paths == [
+        "/theme/toggle?id=2&state=1",
+        "/theme/toggle?id=1&state=0",
+        "/photo/interval?val=1",
+        "/api/set?key=theme&value=2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sdpro_prepare_exclusive_photo_keeps_the_themes_when_the_theme_is_absent() -> None:
+    """Same, for the theme: disabling every theme is what the firmware's 403
+    on the last enabled theme exists to prevent."""
+    transport = FakeTransport(
+        {
+            "/photo/list": {
+                "total": 10,
+                "used": 1,
+                "interval": 5,
+                "files": [
+                    {"name": "alpha.jpg", "size": 100, "enabled": True},
+                    {"name": "dashboard.jpg", "size": 200, "enabled": False},
+                ],
+            },
+            "/theme/list": {
+                "interval": 30,
+                "themes": [{"id": 0, "name": "Classic", "enabled": True}],
+            },
+        }
+    )
+    profile = SdProProfile(transport)
+
+    await profile.prepare_exclusive_photo("dashboard.jpg")
+
+    paths = [path for path, _action in transport.checked]
+    assert not [path for path in paths if path.startswith("/theme/toggle")], paths
+    assert paths == [
+        "/photo/toggle?name=dashboard.jpg&state=1",
+        "/photo/toggle?name=alpha.jpg&state=0",
+        "/photo/interval?val=1",
+        "/api/set?key=theme&value=2",
+    ]

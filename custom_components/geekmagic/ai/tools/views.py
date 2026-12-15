@@ -17,7 +17,8 @@ from ...const import (
     LAYOUT_GRID_2X2,
     THEME_WATCHOS,
 )
-from ...websocket import _get_coordinator
+from ...layouts.custom import validate_custom_slots
+from ...runtime import get_coordinator
 from ...widgets import stored_slot
 from ..lookup import async_save_view, display_name, find_view, get_store
 from ..report import async_report, display_settings
@@ -86,7 +87,7 @@ class GetViewsTool(ReadOnlyTool):
         ]
         displays = []
         for entry in entries:
-            coordinator = _get_coordinator(hass, entry.entry_id)
+            coordinator = get_coordinator(hass, entry.entry_id)
             options = coordinator.options if coordinator else entry.options
             displays.append(
                 {
@@ -141,7 +142,13 @@ class CreateViewTool(GeekMagicTool):
         layout = args.get("layout", LAYOUT_GRID_2X2)
         theme = args.get("theme", THEME_WATCHOS)
         custom_slots = args.get(CONF_CUSTOM_SLOTS)
-        errors = layout_theme_errors(layout, theme, custom_slots=custom_slots)
+        errors = layout_theme_errors(layout, theme)
+        # Save what the rects validate to, not what was asked for: a rect
+        # past the edge is clamped, and the view renders what it stored.
+        if custom_slots is not None and (
+            cleaned := validate_custom_slots(custom_slots, "", errors)
+        ):
+            custom_slots = cleaned
         raise_errors(errors, "View not created")
         view_shape: dict[str, Any] = {"layout": layout}
         if custom_slots is not None:
@@ -223,14 +230,13 @@ class UpdateViewTool(GeekMagicTool):
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
         view = find_view(hass, args["view"])
-        raise_errors(
-            layout_theme_errors(
-                args.get("layout"),
-                args.get("theme"),
-                custom_slots=args.get(CONF_CUSTOM_SLOTS),
-            )
-        )
+        errors = layout_theme_errors(args.get("layout"), args.get("theme"))
         updates = {k: args[k] for k in ("name", "layout", "theme", CONF_CUSTOM_SLOTS) if k in args}
+        if (raw_slots := updates.get(CONF_CUSTOM_SLOTS)) is not None and (
+            cleaned := validate_custom_slots(raw_slots, "", errors)
+        ):
+            updates[CONF_CUSTOM_SLOTS] = cleaned
+        raise_errors(errors)
         await async_save_view(hass, view["id"], **updates)
         return await async_report(hass, view, render=bool(set(updates) - {"name"}))
 

@@ -8,15 +8,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from ..const import PLACEHOLDER_VALUE
 from ..htmldoc import css_rgb, svg_arc, svg_ring
-from ._cardfit import fit_caption_sized as measured_caption
+from ._cardfit import CAPTION_MIN_KEEP, fit_caption_sized
 from ._gauge import (
-    CAPTION_MIN_KEEP,
     CAPTION_MIN_PX,
     STROKE_UNITS,
     bar_html,
     caption_band,
     cell_box,
-    fit_caption_sized,
     hero_font_css,
     hero_font_resolved_px,
     hero_metrics,
@@ -26,7 +24,7 @@ from ._gauge import (
     value_unit_html,
 )
 from .base import Widget, WidgetConfig
-from .helpers import calculate_percent, resolve_threshold_color
+from .helpers import calculate_percent, parse_precision, resolve_threshold_color
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -57,10 +55,14 @@ _ROW_RATIO = 1.5
 # ...and past its transpose the gauge is width-bound, so the value comes
 # out of the hole and stands under the circle instead.
 _COLUMN_RATIO = 1.6
-# Smallest value type a row/column readout is worth keeping.
-_VALUE_MIN = 18.0
-# Share of a tall cell's height the standalone value may spend.
-_COLUMN_VALUE_SHARE = 0.30
+# The bar orientations the widget implements. Views saved with a choice
+# that never did anything ("compact", "stacked") read as auto.
+_ORIENTATIONS = ("auto", "vertical")
+
+
+def _orientation(value: object) -> str:
+    """A bar orientation the widget implements, else ``auto``."""
+    return value if isinstance(value, str) and value in _ORIENTATIONS else "auto"
 
 
 class GaugeWidget(Widget):
@@ -88,7 +90,7 @@ class GaugeWidget(Widget):
                 "key": "orientation",
                 "type": "select",
                 "label": "Bar Orientation",
-                "options": ["auto", "compact", "stacked", "vertical"],
+                "options": list(_ORIENTATIONS),
                 "default": "auto",
                 "visible_when": {"style": ["bar"]},
             },
@@ -115,8 +117,8 @@ class GaugeWidget(Widget):
         """Initialize the gauge widget."""
         super().__init__(config)
         self.style = config.options.get("style", "bar")  # bar, ring, arc
-        # auto / compact / stacked / vertical — only meaningful for bar style.
-        self.orientation = config.options.get("orientation", "auto")
+        # Only meaningful for bar style.
+        self.orientation = _orientation(config.options.get("orientation"))
         self.min_value = config.options.get("min", 0)
         self.max_value = config.options.get("max", 100)
         # Normalise icon: ``ha-icon-picker`` writes ``""`` when cleared.
@@ -126,7 +128,7 @@ class GaugeWidget(Widget):
         self.show_unit = config.options.get("show_unit", True)
         self.unit = config.options.get("unit", "")
         # Decimal places for the value; unset keeps whole numbers.
-        self.precision = config.options.get("precision")
+        self.precision = parse_precision(config.options.get("precision"), default=0)
         # Attribute to read value from
         self.attribute = config.options.get("attribute")
         # Color thresholds
@@ -136,28 +138,13 @@ class GaugeWidget(Widget):
         """Get color based on value and thresholds."""
         return resolve_threshold_color(value, self.color_thresholds)
 
-    def _decimals(self) -> int:
-        """Decimal places to show, clamped to the schema's 0..5.
-
-        The panel stores whatever ``parseFloat`` made of the field, so a
-        cleared (None/""), fractional (1.5) or out-of-range value must
-        degrade to a valid format spec rather than break the render.
-        """
-        if self.precision is None:
-            return 0
-        try:
-            places = int(self.precision)
-        except (TypeError, ValueError, OverflowError):
-            return 0
-        return max(0, min(5, places))
-
     def _display_value(self, entity: EntityState | None) -> str:
         """The hero string — shared by the render and its ``hero_hint``."""
         value = reading_of(entity, self.attribute)
         if value is None:
             # No reading is not a zero reading (see reading_of).
             return PLACEHOLDER_VALUE
-        text = f"{value:.{self._decimals()}f}"
+        text = f"{value:.{self.precision}f}"
         # -0.04 at 1 place rounds to "-0.0": a signed zero reads as an error.
         if text.startswith("-") and float(text) == 0.0:
             text = text[1:]
@@ -299,16 +286,15 @@ class GaugeWidget(Widget):
             cap_px = (
                 min(label_px(ctx) * 1.4, value_px * 0.38) if value_px else min(hole * 0.20, 26.0)
             )
-            if no_value:
-                text, caption_px = fit_caption_sized(
-                    ctx, name, width_px=hole * 0.86, max_px=max(CAPTION_MIN_PX, cap_px), min_keep=0
-                )
-            else:
-                # The measured fitter drops trailing words before it cuts
-                # letters: "LIVING ROOM" beats "LIVING ROOM HUMID…".
-                text, caption_px = measured_caption(
-                    name, ctx, hole * 0.86, max_px=max(CAPTION_MIN_PX, cap_px)
-                )
+            # The measured fitter drops trailing words before it cuts
+            # letters: "LIVING ROOM" beats "LIVING ROOM HUMID…".
+            text, caption_px = fit_caption_sized(
+                name,
+                ctx,
+                hole * 0.86,
+                max_px=max(CAPTION_MIN_PX, cap_px),
+                min_keep=0 if no_value else CAPTION_MIN_KEEP,
+            )
             if text:
                 gap = f"margin-top: {value_px * 0.16:.1f}px" if value_px else ""
                 label_html += (
@@ -438,9 +424,9 @@ class GaugeWidget(Widget):
             return "", 0.0
         cap_px = label_px(ctx) if no_value else min(label_px(ctx), room)
         text, px = fit_caption_sized(
-            ctx,
             name,
-            width_px=width_px,
+            ctx,
+            width_px,
             max_px=max(CAPTION_MIN_PX, cap_px),
             min_keep=0 if no_value else CAPTION_MIN_KEEP,
         )

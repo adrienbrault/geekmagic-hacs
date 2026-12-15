@@ -22,7 +22,7 @@ from ._gauge import (
     value_unit_html,
 )
 from .base import Widget, WidgetConfig
-from .helpers import calculate_percent, format_number, truncate_text
+from .helpers import calculate_percent, format_number, stored_rgb, truncate_text
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -336,9 +336,7 @@ class MultiProgressWidget(Widget):
         target = item.get("target", 100)
         percent = _percent(value, target)
 
-        rgb = item.get("color")
-        if isinstance(rgb, list):
-            rgb = tuple(rgb)
+        rgb = stored_rgb(item.get("color"))
         if rgb is None and ctx.theme is not None:
             # Cycled per row so a stack of bars reads as a set: through the
             # level accents, which leave out error look-alikes, so that

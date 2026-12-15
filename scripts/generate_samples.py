@@ -125,6 +125,7 @@ SAMPLE_TIME = datetime(2025, 1, 15, 10, 30, 0, tzinfo=UTC)
 def build_widget_states(
     layout: Layout,
     hass: MockHass,
+    *,
     chart_history: dict[int, list[float]] | None = None,
     images: dict[int, Image.Image] | None = None,
     now: datetime | None = None,
@@ -1437,8 +1438,6 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
 
     for widget_name, make_widget in widget_types:
         for layout_suffix, layout_class, num_slots, padding, gap in layouts:
-            img, draw = renderer.create_canvas()
-
             if layout_suffix == "1x1":
                 # Single widget using hero layout with minimal footer
                 layout = HeroLayout(footer_slots=1, hero_ratio=1.0, padding=padding, gap=gap)
@@ -1483,13 +1482,12 @@ def generate_widget_sizes(renderer: Renderer, output_dir: Path) -> None:
                 for i in range(num_slots):
                     slot_images[i] = media_album_art
 
-            layout.render(
+            img = layout.render_image(
                 renderer,
-                draw,
                 build_widget_states(
                     layout,
                     hass,
-                    slot_chart_history,
+                    chart_history=slot_chart_history,
                     images=slot_images,
                     candlestick_data=slot_candlestick,
                     radar=fake_radar if widget_name == "radar" else None,
@@ -1513,7 +1511,6 @@ def generate_system_monitor(renderer: Renderer, output_dir: Path) -> None:
     create_system_monitor_states(hass)
 
     layout = Grid2x2(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # CPU gauge (slot 0 - top left)
     cpu_widget = GaugeWidget(
@@ -1567,7 +1564,7 @@ def generate_system_monitor(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, net_widget)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "01_system_monitor", output_dir)
 
 
@@ -1577,7 +1574,6 @@ def generate_smart_home(renderer: Renderer, output_dir: Path) -> None:
     create_smart_home_states(hass)
 
     layout = Grid2x3(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Row 1: Device status widgets
     # Living Room Light (slot 0)
@@ -1657,7 +1653,7 @@ def generate_smart_home(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(5, lock)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "02_smart_home", output_dir)
 
 
@@ -1670,7 +1666,6 @@ def generate_weather(renderer: Renderer, output_dir: Path) -> None:
     # spreads caption / hero / forecast strip across the whole panel —
     # empty footer slots would just waste the bottom quarter.
     layout = FullscreenLayout(padding=8)
-    img, draw = renderer.create_canvas()
 
     weather = WeatherWidget(
         WidgetConfig(
@@ -1682,7 +1677,7 @@ def generate_weather(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(0, weather)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "03_weather", output_dir)
 
 
@@ -1711,7 +1706,6 @@ def generate_candlestick_example(renderer: Renderer, output_dir: Path) -> None:
         price = close
 
     layout = FullscreenLayout(padding=8)
-    img, draw = renderer.create_canvas()
     layout.set_widget(
         0,
         CandlestickWidget(
@@ -1723,7 +1717,9 @@ def generate_candlestick_example(renderer: Renderer, output_dir: Path) -> None:
             )
         ),
     )
-    layout.render(renderer, draw, build_widget_states(layout, hass, candlestick_data={0: candles}))
+    img = layout.render_image(
+        renderer, build_widget_states(layout, hass, candlestick_data={0: candles})
+    )
     save_image(renderer, img, "candlestick_example", output_dir)
 
 
@@ -1734,7 +1730,6 @@ def generate_server_stats(renderer: Renderer, output_dir: Path) -> None:
 
     # Use 2x3 grid for better spacing (6 widgets instead of 9)
     layout = Grid2x3(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Row 1: CPU, Memory, Disk
     cpu = GaugeWidget(
@@ -1810,7 +1805,7 @@ def generate_server_stats(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(5, download)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "04_server_stats", output_dir)
 
 
@@ -1820,7 +1815,6 @@ def generate_media_player(renderer: Renderer, output_dir: Path) -> None:
     create_media_player_states(hass)
 
     layout = FullscreenLayout(padding=0)
-    img, draw = renderer.create_canvas()
 
     # Media widget takes full screen with album art
     media = MediaWidget(
@@ -1838,7 +1832,7 @@ def generate_media_player(renderer: Renderer, output_dir: Path) -> None:
     album_art = create_fake_album_art(300)
     images = {0: album_art}
 
-    layout.render(renderer, draw, build_widget_states(layout, hass, images=images))
+    img = layout.render_image(renderer, build_widget_states(layout, hass, images=images))
     save_image(renderer, img, "05_media_player", output_dir)
 
 
@@ -1848,7 +1842,6 @@ def generate_media_player_paused(renderer: Renderer, output_dir: Path) -> None:
     create_media_player_paused_states(hass)
 
     layout = FullscreenLayout(padding=0)
-    img, draw = renderer.create_canvas()
 
     # Media widget in paused state
     media = MediaWidget(
@@ -1862,7 +1855,7 @@ def generate_media_player_paused(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(0, media)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "05b_media_player_paused", output_dir)
 
 
@@ -1885,7 +1878,6 @@ def generate_media_art_options(renderer: Renderer, output_dir: Path) -> None:
     }
     for name, options in variants.items():
         layout = FullscreenLayout(padding=0)
-        img, draw = renderer.create_canvas()
         layout.set_widget(
             0,
             MediaWidget(
@@ -1898,7 +1890,9 @@ def generate_media_art_options(renderer: Renderer, output_dir: Path) -> None:
                 )
             ),
         )
-        layout.render(renderer, draw, build_widget_states(layout, hass, images={0: album_art}))
+        img = layout.render_image(
+            renderer, build_widget_states(layout, hass, images={0: album_art})
+        )
         save_image(renderer, img, name, output_dir / "widgets")
 
 
@@ -1908,7 +1902,6 @@ def generate_energy_monitor(renderer: Renderer, output_dir: Path) -> None:
     create_energy_states(hass)
 
     layout = Grid2x2(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Consumption (slot 0)
     consumption = EntityWidget(
@@ -1962,7 +1955,7 @@ def generate_energy_monitor(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, today)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "06_energy_monitor", output_dir)
 
 
@@ -1972,7 +1965,6 @@ def generate_fitness(renderer: Renderer, output_dir: Path) -> None:
     create_fitness_states(hass)
 
     layout = HeroLayout(footer_slots=3, hero_ratio=0.7, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Hero: Multi-progress for activity rings replacement
     progress = MultiProgressWidget(
@@ -2048,7 +2040,7 @@ def generate_fitness(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, heart)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "07_fitness", output_dir)
 
 
@@ -2058,7 +2050,6 @@ def generate_clock_dashboard(renderer: Renderer, output_dir: Path) -> None:
     create_clock_states(hass)
 
     layout = HeroLayout(footer_slots=2, hero_ratio=0.7, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Hero: Clock widget
     clock = ClockWidget(
@@ -2094,7 +2085,7 @@ def generate_clock_dashboard(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(2, calendar)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "08_clock_dashboard", output_dir)
 
 
@@ -2104,7 +2095,6 @@ def generate_network_monitor(renderer: Renderer, output_dir: Path) -> None:
     create_network_states(hass)
 
     layout = HeroLayout(footer_slots=3, hero_ratio=0.7, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Hero: Device status list
     devices = StatusListWidget(
@@ -2162,7 +2152,7 @@ def generate_network_monitor(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, total)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "09_network_monitor", output_dir)
 
 
@@ -2172,7 +2162,6 @@ def generate_thermostat(renderer: Renderer, output_dir: Path) -> None:
     create_thermostat_states(hass)
 
     layout = HeroLayout(footer_slots=3, hero_ratio=0.7, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Hero: Climate widget showing current temp, target, and hvac status
     thermostat = ClimateWidget(
@@ -2225,7 +2214,7 @@ def generate_thermostat(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, bathroom)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "10_thermostat", output_dir)
 
 
@@ -2235,7 +2224,6 @@ def generate_batteries(renderer: Renderer, output_dir: Path) -> None:
     create_battery_states(hass)
 
     layout = Grid2x2(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Phone battery
     phone = GaugeWidget(
@@ -2289,17 +2277,16 @@ def generate_batteries(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, airpods)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "11_batteries", output_dir)
 
 
 def generate_security(renderer: Renderer, output_dir: Path) -> None:
-    """Generate security dashboard using SplitLayout."""
+    """Generate security dashboard using SplitHorizontal."""
     hass = MockHass()
     create_security_states(hass)
 
     layout = SplitVertical(ratio=0.5, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Top: Door status list
     doors = StatusListWidget(
@@ -2347,7 +2334,7 @@ def generate_security(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(1, motion)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "12_security", output_dir)
 
 
@@ -2365,7 +2352,6 @@ def generate_overview(renderer: Renderer, output_dir: Path) -> None:
     hass.states.set("lock.front_door", "locked", {"friendly_name": "Front Door"})
 
     layout = HeroCornerTL()
-    img, draw = renderer.create_canvas()
 
     widgets = [
         ClockWidget(WidgetConfig(widget_type="clock", slot=0, options={"show_date": True})),
@@ -2423,7 +2409,7 @@ def generate_overview(renderer: Renderer, output_dir: Path) -> None:
         chart_history={3: power},
         images={4: create_fake_camera_snapshot()},
     )
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     save_image(renderer, img, "21_overview", output_dir)
 
 
@@ -2470,7 +2456,6 @@ def generate_binary_sensor_states(renderer: Renderer, output_dir: Path) -> None:
 
     # Create first grid (2x3)
     layout1 = Grid2x3(padding=8, gap=6)
-    img1, draw1 = renderer.create_canvas()
 
     for slot, (entity_id, _, label, _, color) in enumerate(sensors_grid1):
         widget = EntityWidget(
@@ -2485,12 +2470,11 @@ def generate_binary_sensor_states(renderer: Renderer, output_dir: Path) -> None:
         )
         layout1.set_widget(slot, widget)
 
-    layout1.render(renderer, draw1, build_widget_states(layout1, hass))
+    img1 = layout1.render_image(renderer, build_widget_states(layout1, hass))
     save_image(renderer, img1, "16_binary_sensors", output_dir)
 
     # Create second grid (2x3) with additional device classes
     layout2 = Grid2x3(padding=8, gap=6)
-    img2, draw2 = renderer.create_canvas()
 
     for slot, (entity_id, _, label, _, color) in enumerate(sensors_grid2):
         widget = EntityWidget(
@@ -2505,7 +2489,7 @@ def generate_binary_sensor_states(renderer: Renderer, output_dir: Path) -> None:
         )
         layout2.set_widget(slot, widget)
 
-    layout2.render(renderer, draw2, build_widget_states(layout2, hass))
+    img2 = layout2.render_image(renderer, build_widget_states(layout2, hass))
     save_image(renderer, img2, "17_binary_sensors_more", output_dir)
 
 
@@ -2540,7 +2524,6 @@ def generate_domain_icons(renderer: Renderer, output_dir: Path) -> None:
         )
 
     layout = Grid2x3(padding=8, gap=6)
-    img, draw = renderer.create_canvas()
 
     for slot, (entity_id, _, label, color) in enumerate(domain_entities):
         widget = EntityWidget(
@@ -2555,7 +2538,7 @@ def generate_domain_icons(renderer: Renderer, output_dir: Path) -> None:
         )
         layout.set_widget(slot, widget)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "18_domain_icons", output_dir)
 
 
@@ -2571,7 +2554,6 @@ def generate_welcome_screen(renderer: Renderer, output_dir: Path) -> None:
     hass = MockHass()
 
     layout = HeroLayout(footer_slots=3, hero_ratio=0.65, padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Hero: Clock — no explicit color → theme.text_primary at render time.
     clock = ClockWidget(
@@ -2602,7 +2584,7 @@ def generate_welcome_screen(renderer: Renderer, output_dir: Path) -> None:
             ),
         )
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "00_welcome_screen", output_dir)
 
 
@@ -2623,7 +2605,6 @@ def generate_charts_dashboard(renderer: Renderer, output_dir: Path) -> None:
     hass.states.set("binary_sensor.door", "off", {"friendly_name": "Door", "device_class": "door"})
 
     layout = Grid2x2(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     # Chart history data for each slot
     chart_history: dict[int, list[float]] = {
@@ -2685,7 +2666,9 @@ def generate_charts_dashboard(renderer: Renderer, output_dir: Path) -> None:
     )
     layout.set_widget(3, door_chart)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+    img = layout.render_image(
+        renderer, build_widget_states(layout, hass, chart_history=chart_history)
+    )
     save_image(renderer, img, "15_charts_dashboard", output_dir)
 
 
@@ -2698,7 +2681,6 @@ def generate_gauge_sizes_2x2(renderer: Renderer, output_dir: Path) -> None:
     hass.states.set("sensor.net", "82", {"unit_of_measurement": "%", "friendly_name": "Network"})
 
     layout = Grid2x2(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     widgets = [
         ("sensor.cpu", "CPU", "cpu", COLOR_LIME),
@@ -2720,7 +2702,7 @@ def generate_gauge_sizes_2x2(renderer: Renderer, output_dir: Path) -> None:
         )
         layout.set_widget(i, gauge)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "13_gauges_large", output_dir)
 
 
@@ -2735,7 +2717,6 @@ def generate_gauge_sizes_2x3(renderer: Renderer, output_dir: Path) -> None:
     hass.states.set("sensor.swap", "30", {"unit_of_measurement": "%", "friendly_name": "Swap"})
 
     layout = Grid2x3(padding=8, gap=8)
-    img, draw = renderer.create_canvas()
 
     widgets = [
         ("sensor.cpu", "CPU", "cpu", COLOR_LIME),
@@ -2759,7 +2740,7 @@ def generate_gauge_sizes_2x3(renderer: Renderer, output_dir: Path) -> None:
         )
         layout.set_widget(i, gauge)
 
-    layout.render(renderer, draw, build_widget_states(layout, hass))
+    img = layout.render_image(renderer, build_widget_states(layout, hass))
     save_image(renderer, img, "14_gauges_small", output_dir)
 
 
@@ -2988,7 +2969,6 @@ def generate_layout_samples(renderer: Renderer, output_dir: Path) -> None:
     ]
 
     for layout_idx, (layout_name, layout) in enumerate(layouts_to_generate):
-        img, draw = renderer.create_canvas()
         slot_count = layout.get_slot_count()
         chart_history: dict[int, list[float]] = {}
 
@@ -2999,7 +2979,9 @@ def generate_layout_samples(renderer: Renderer, output_dir: Path) -> None:
             if needs_history:
                 chart_history[i] = chart_temp_history
 
-        layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+        img = layout.render_image(
+            renderer, build_widget_states(layout, hass, chart_history=chart_history)
+        )
         save_image(renderer, img, f"layout_{layout_name}", layouts_dir)
 
     print(f"Generated layout samples in {layouts_dir}")
@@ -3207,8 +3189,9 @@ def generate_theme_samples(renderer: Renderer, output_dir: Path) -> None:
 
             layout.set_widget(i, widget)
 
-        img, draw = renderer.create_canvas(background=theme.background)
-        layout.render(renderer, draw, build_widget_states(layout, hass, chart_history))
+        img = layout.render_image(
+            renderer, build_widget_states(layout, hass, chart_history=chart_history)
+        )
         save_image(renderer, img, f"layout_theme_{theme_name}", layouts_dir)
 
     print(f"Generated {len(THEMES)} theme samples in {layouts_dir}")
@@ -3345,8 +3328,7 @@ def generate_theme_dashboards(renderer: Renderer, output_dir: Path) -> None:
         for name, build in entries:
             layout = build()
             layout.theme = THEMES[theme_name]
-            img, draw = renderer.create_canvas()
-            layout.render(renderer, draw, build_widget_states(layout, hass))
+            img = layout.render_image(renderer, build_widget_states(layout, hass))
             save_image(renderer, img, name, output_dir)
 
 

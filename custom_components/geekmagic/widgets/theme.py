@@ -33,14 +33,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
 
 from ..const import SCRIPT_FAMILIES
 
 # Type aliases
 Color = tuple[int, int, int]
-BorderStyle = Literal["none", "solid", "outline", "double"]
-FontWeight = Literal["light", "regular"]
 
 
 # =============================================================================
@@ -122,7 +119,7 @@ class Theme:
 
     Surface Colors:
         background: Screen/canvas background
-        surface: Widget/panel background — only painted when surface_chrome=True
+        surface: Widget/panel background
         surface_variant: Alternate surface (cards, elevated elements)
         border: Border/divider color
 
@@ -130,7 +127,6 @@ class Theme:
         text_primary: Hero values and key content (~95% white over bg)
         text_secondary: Supporting info, labels (~62% white over bg)
         text_tertiary: Captions, hints (~40% white over bg)
-        text_on_primary: Text rendered on top of a primary-colored fill
 
     Light themes derive the same three steps from ink instead of white,
     so ``--chip-bg`` / ``--hairline`` / ``--track`` (built from
@@ -159,7 +155,6 @@ class Theme:
     text_primary: Color = (240, 240, 242)
     text_secondary: Color = (158, 158, 161)
     text_tertiary: Color = (102, 102, 105)
-    text_on_primary: Color = (0, 0, 0)
 
     # Accent color palette for widgets (cycles through for variety).
     # Default = the watchOS Activity rotation: cyan, pink, green, orange.
@@ -172,32 +167,20 @@ class Theme:
 
     # Shape styling
     corner_radius: int = 10
-    border_width: int = 0
-    border_style: BorderStyle = "none"
 
     # Spacing. The panel is 27mm wide and read from arm's length or
     # further, so the outer margin is a hair — the screen is used edge to
     # edge — and the gap between widgets does the visual separation.
     layout_padding: int = 3
-    widget_padding: int = 5  # Percentage of width
     gap: int = 8
 
     # Typography
-    value_bold: bool = True
-    label_weight: FontWeight = "regular"
     # Whether the theme prefers the rounded font family (Nunito).
     # When False, the renderer falls back to DejaVu Sans.
     rounded_font: bool = True
 
     # Visual effects
     glow_effect: bool = False
-    scanlines: bool = False
-    invert_bars: bool = False
-
-    # Whether widgets render with a card/panel chrome behind them.
-    # watchOS-style themes set this to False so widgets float on the
-    # background (deference principle).
-    surface_chrome: bool = False
 
     # ------------------------------------------------------------------
     # CSS-first styling (Blitz pipeline). Themes are full stylesheets,
@@ -221,14 +204,10 @@ class Theme:
     # everything (scanlines, vignettes). Empty = no overlay pass.
     overlay_css: str = ""
 
-    # Track styling for bars/rings/arcs.
-    # When `tint_track`, the track is the accent color blended toward black
-    # at `tint_track_opacity`. When False, `bar_background` is used.
+    # Track styling for bars/rings/arcs: the track is the accent color
+    # blended toward black at `tint_track_opacity`.
     tint_track: bool = True
     tint_track_opacity: float = 0.18  # 18% — soft tinted track
-
-    # Fallback bar/ring track color when tint_track is False
-    bar_background: Color = (38, 38, 38)
 
     # Monochrome themes own every colour on screen: per-widget colour
     # options (a green battery ring, a cyan chart) are dropped by the
@@ -343,7 +322,6 @@ THEME_STANDBY = Theme(
     corner_radius=18,
     layout_padding=4,
     gap=6,
-    surface_chrome=True,
     tint_track_opacity=0.22,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 4px;
@@ -376,7 +354,6 @@ THEME_NIGHT = Theme(
     text_primary=(255, 110, 80),
     text_secondary=(200, 78, 56),
     text_tertiary=(140, 52, 38),
-    text_on_primary=(0, 0, 0),
     accent_colors=(_NIGHT_EMBER, (255, 150, 80), (255, 90, 110), (255, 170, 60)),
     monochrome=True,
     corner_radius=12,
@@ -409,7 +386,6 @@ THEME_BEDSIDE = Theme(
     text_primary=(176, 14, 14),
     text_secondary=(116, 10, 10),
     text_tertiary=(72, 8, 8),
-    text_on_primary=(0, 0, 0),
     accent_colors=(_BEDSIDE_RED, (144, 10, 10), (160, 12, 12), (128, 10, 10)),
     monochrome=True,
     corner_radius=12,
@@ -452,7 +428,6 @@ THEME_CLASSIC = Theme(
     corner_radius=10,
     layout_padding=7,
     gap=7,
-    surface_chrome=True,
     tint_track_opacity=0.20,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
@@ -490,16 +465,10 @@ THEME_MINIMAL = Theme(
     text_tertiary=(100, 100, 101),
     accent_colors=((138, 198, 255),),
     corner_radius=0,
-    border_width=1,
-    border_style="solid",
     layout_padding=6,
-    widget_padding=4,
     gap=6,
-    value_bold=False,
-    label_weight="light",
     rounded_font=False,
     tint_track=False,
-    bar_background=(28, 28, 28),
     font_stack=f'"DejaVu Sans", {SCRIPT_FAMILIES}, sans-serif',
     chrome_css="""
 .root { border-top: 1px solid rgba(255,255,255,0.26); padding: 5px 3px 3px; }
@@ -538,11 +507,7 @@ THEME_NEON = Theme(
     text_tertiary=(112, 120, 150),
     accent_colors=(_NEON_CYAN, _NEON_MAGENTA),
     corner_radius=6,
-    border_width=2,
-    border_style="solid",
-    widget_padding=3,
     glow_effect=True,
-    surface_chrome=True,
     tint_track_opacity=0.22,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
@@ -594,16 +559,10 @@ THEME_RETRO = Theme(
     text_tertiary=(26, 124, 68),
     accent_colors=(_CRT_BRIGHT, (60, 230, 120), (178, 255, 110)),
     corner_radius=0,
-    border_width=1,
-    border_style="outline",
     layout_padding=8,
-    widget_padding=8,
     gap=8,
     rounded_font=False,
-    scanlines=True,
-    invert_bars=True,
     tint_track_opacity=0.16,
-    bar_background=(8, 42, 20),
     font_stack=f'"DejaVu Sans", {SCRIPT_FAMILIES}, monospace',
     chrome_css="""
 .root { border: 1px solid rgba(126,255,150,0.28); padding: 5px;
@@ -647,7 +606,6 @@ THEME_SOFT = Theme(
     text_primary=(238, 236, 246),
     text_secondary=(168, 163, 186),
     text_tertiary=(117, 112, 134),
-    text_on_primary=(20, 19, 28),
     accent_colors=(
         (126, 176, 222),
         (172, 152, 226),
@@ -657,10 +615,7 @@ THEME_SOFT = Theme(
     ),
     corner_radius=18,
     layout_padding=8,
-    widget_padding=8,
     gap=8,
-    value_bold=False,
-    surface_chrome=True,
     tint_track_opacity=0.24,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 6px;
@@ -699,7 +654,6 @@ THEME_LIGHT = Theme(
     text_primary=(24, 26, 32),
     text_secondary=(112, 114, 120),
     text_tertiary=(163, 165, 172),
-    text_on_primary=(255, 255, 255),
     accent_colors=(
         (10, 110, 235),
         (231, 60, 95),
@@ -709,11 +663,8 @@ THEME_LIGHT = Theme(
     ),
     corner_radius=14,
     layout_padding=7,
-    widget_padding=6,
     gap=7,
-    surface_chrome=True,
     tint_track_opacity=0.16,
-    bar_background=(232, 235, 241),
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px; background: #ffffff;
   border: 1px solid rgba(16,24,40,0.05);
@@ -748,7 +699,6 @@ THEME_OCEAN = Theme(
     text_primary=(232, 244, 252),
     text_secondary=(150, 182, 205),
     text_tertiary=(96, 132, 160),
-    text_on_primary=(3, 22, 38),
     accent_colors=(
         (56, 203, 240),
         (0, 214, 190),
@@ -758,7 +708,6 @@ THEME_OCEAN = Theme(
     corner_radius=12,
     layout_padding=7,
     gap=7,
-    surface_chrome=True,
     tint_track_opacity=0.22,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
@@ -796,7 +745,6 @@ THEME_SUNSET = Theme(
     text_primary=(255, 242, 236),
     text_secondary=(198, 166, 164),
     text_tertiary=(142, 108, 110),
-    text_on_primary=(42, 20, 26),
     accent_colors=(
         (255, 122, 102),
         (255, 168, 84),
@@ -806,7 +754,6 @@ THEME_SUNSET = Theme(
     corner_radius=16,
     layout_padding=7,
     gap=7,
-    surface_chrome=True,
     tint_track_opacity=0.22,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
@@ -843,7 +790,6 @@ THEME_FOREST = Theme(
     text_primary=(236, 244, 234),
     text_secondary=(158, 182, 160),
     text_tertiary=(104, 128, 108),
-    text_on_primary=(17, 32, 22),
     accent_colors=(
         (124, 207, 138),
         (166, 214, 110),
@@ -853,7 +799,6 @@ THEME_FOREST = Theme(
     corner_radius=14,
     layout_padding=7,
     gap=7,
-    surface_chrome=True,
     tint_track_opacity=0.20,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
@@ -891,7 +836,6 @@ THEME_CANDY = Theme(
     text_primary=(74, 58, 84),
     text_secondary=(143, 130, 150),
     text_tertiary=(183, 166, 190),
-    text_on_primary=(255, 255, 255),
     accent_colors=(
         (255, 111, 175),
         (96, 186, 255),
@@ -901,11 +845,8 @@ THEME_CANDY = Theme(
     ),
     corner_radius=20,
     layout_padding=8,
-    widget_padding=8,
     gap=8,
-    surface_chrome=True,
     tint_track_opacity=0.22,
-    bar_background=(255, 222, 236),
     chrome_css="""
 .root { border-radius: var(--radius); padding: 5px;
   background: rgba(255,255,255,0.92);
@@ -945,7 +886,6 @@ THEME_BLUEPRINT = Theme(
     text_primary=(235, 244, 255),
     text_secondary=(170, 195, 225),
     text_tertiary=(120, 150, 185),
-    text_on_primary=(11, 42, 80),
     accent_colors=(
         (140, 200, 255),
         (255, 190, 90),
@@ -955,10 +895,8 @@ THEME_BLUEPRINT = Theme(
     ),
     corner_radius=2,
     layout_padding=8,
-    widget_padding=5,
     gap=8,
     rounded_font=False,
-    surface_chrome=True,
     tint_track=False,
     font_stack=f'"DejaVu Sans", {SCRIPT_FAMILIES}, sans-serif',
     chrome_css="""
@@ -1025,7 +963,6 @@ THEME_INK = Theme(
     text_primary=(30, 28, 25),
     text_secondary=(92, 87, 79),
     text_tertiary=(142, 135, 123),
-    text_on_primary=(246, 241, 231),
     accent_colors=(
         (196, 62, 42),
         (30, 28, 25),
@@ -1035,12 +972,9 @@ THEME_INK = Theme(
     ),
     corner_radius=0,
     layout_padding=9,
-    widget_padding=5,
     gap=9,
     rounded_font=False,
-    surface_chrome=True,
     tint_track=False,
-    bar_background=(222, 214, 199),
     font_stack=f'"DejaVu Sans", {SCRIPT_FAMILIES}, sans-serif',
     chrome_css="""
 .root { border-radius: 0; padding: 5px 3px 3px;
@@ -1081,7 +1015,6 @@ THEME_AURORA = Theme(
     text_primary=(240, 240, 250),
     text_secondary=(172, 172, 198),
     text_tertiary=(118, 118, 146),
-    text_on_primary=(10, 10, 24),
     accent_colors=(
         (110, 255, 210),
         (170, 130, 255),
@@ -1091,9 +1024,7 @@ THEME_AURORA = Theme(
     ),
     corner_radius=20,
     layout_padding=8,
-    widget_padding=7,
     gap=8,
-    surface_chrome=True,
     tint_track_opacity=0.22,
     chrome_css="""
 .root { border-radius: var(--radius); padding: 6px;
@@ -1134,7 +1065,6 @@ THEME_BRUTAL = Theme(
     text_primary=(20, 20, 20),
     text_secondary=(85, 82, 75),
     text_tertiary=(138, 133, 122),
-    text_on_primary=(255, 252, 245),
     accent_colors=(
         (40, 90, 255),
         (255, 70, 60),
@@ -1144,11 +1074,8 @@ THEME_BRUTAL = Theme(
     ),
     corner_radius=6,
     layout_padding=8,
-    widget_padding=6,
     gap=9,
-    surface_chrome=True,
     tint_track_opacity=0.18,
-    bar_background=(226, 220, 205),
     chrome_css="""
 .root { width: calc(100% - 3px); height: calc(100% - 3px);
   border-radius: var(--radius); padding: 2px;
@@ -1228,9 +1155,7 @@ __all__ = [
     "THEME_STANDBY",
     "THEME_SUNSET",
     "THEME_WATCHOS",
-    "BorderStyle",
     "Color",
-    "FontWeight",
     "Theme",
     "get_theme",
 ]

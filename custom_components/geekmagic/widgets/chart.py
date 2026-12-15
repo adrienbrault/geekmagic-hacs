@@ -9,14 +9,17 @@ lays it out.
 from __future__ import annotations
 
 import contextlib
+import math
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from ..history import Series, series_range
 from ..htmldoc import css_rgb, svg_sparkline
 from ._cardfit import fit_caption_sized
+from ._cellkit import label_px
 from ._textfit import TextMetrics, metrics_for
 from .base import Widget, WidgetConfig
+from .helpers import parse_precision
 
 if TYPE_CHECKING:
     from ..htmldoc import CellContext
@@ -101,7 +104,7 @@ def plot_metrics(ctx: CellContext) -> PlotMetrics:
         pad_y=pad_y,
         inner_w=max(24.0, w - 2.0 * pad_x),
         inner_h=max(24.0, h - 2.0 * pad_y),
-        label_px=fit_px(12.0, min(0.12 * min(w, h), 0.09 * w), 18.0),
+        label_px=label_px(ctx),
         value_px=value_px,
         unit_px=value_px * 0.64,
         detail_px=fit_px(10.0, min(0.115 * min(w, h), 0.085 * w), 17.0),
@@ -287,12 +290,6 @@ class ChartWidget(Widget):
                 "default": True,
             },
             {"key": "fill", "type": "boolean", "label": "Fill Area", "default": True},
-            {
-                "key": "color_gradient",
-                "type": "boolean",
-                "label": "Value Gradient",
-                "default": False,
-            },
         ],
     }
 
@@ -321,22 +318,11 @@ class ChartWidget(Widget):
         self.show_value = config.options.get("show_value", True)
         self.show_range = config.options.get("show_range", True)
         self.fill = config.options.get("fill", True)  # Default to filled area
-        self.color_gradient = config.options.get("color_gradient", False)
         # Fixed Y-axis bounds (issue #139) — either may be set alone.
         self.y_min = _float_or_none(config.options.get("y_min"))
         self.y_max = _float_or_none(config.options.get("y_max"))
         # Optional decimal places for displayed value and min/max bounds (issue #219).
-        self.precision = config.options.get("precision")
-
-    def _decimals(self) -> int | None:
-        """Configured decimal places clamped to 0..5, or None when unset/malformed."""
-        if self.precision is None or isinstance(self.precision, bool):
-            return None
-        try:
-            places = int(self.precision)
-        except (TypeError, ValueError, OverflowError):
-            return None
-        return max(0, min(5, places))
+        self.precision = parse_precision(config.options.get("precision"))
 
     @staticmethod
     def _format_fixed(value: float, decimals: int) -> str:
@@ -348,14 +334,12 @@ class ChartWidget(Widget):
 
     def _format_value(self, value: float) -> str:
         """Format the current-value reading."""
-        decimals = self._decimals()
-        return self._format_fixed(value, 1 if decimals is None else decimals)
+        return self._format_fixed(value, 1 if self.precision is None else self.precision)
 
     def _format_bound(self, value: float) -> str:
         """Format a min/max range bound."""
-        decimals = self._decimals()
-        if decimals is not None:
-            return self._format_fixed(value, decimals)
+        if self.precision is not None:
+            return self._format_fixed(value, self.precision)
         return _range_text(value)
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
@@ -368,7 +352,11 @@ class ChartWidget(Widget):
         unit = ""
         if entity is not None:
             with contextlib.suppress(ValueError, TypeError):
-                current_value = float(entity.state)
+                reading = float(entity.state)
+                # As _gauge.reading_of: inf/nan is no reading, and the
+                # header would print "inf" over a dead sensor.
+                if math.isfinite(reading):
+                    current_value = reading
             unit = entity.unit or ""
 
         color = css_rgb(self.config.color) if self.config.color else ctx.accent()

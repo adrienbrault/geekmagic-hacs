@@ -48,28 +48,14 @@ async def async_register_panel(hass: HomeAssistant) -> bool:
         )
         return False
 
-    # Issue: does not register automatically in the side-nav
-
-    # Check if panel_custom is loaded
-    # if "panel_custom" not in hass.config.components:
-    #     _LOGGER.debug(
-    #         "panel_custom component not loaded. "
-    #         "Panel will be registered when frontend is available."
-    #     )
-    #     # Don't fail - panel_custom might not be needed in test environments
-    #     return True
-
-    # Check if frontend files exist
+    # Check if frontend files exist (disk I/O, so off the event loop)
     panel_js = FRONTEND_DIR / "geekmagic-panel.js"
-    if not panel_js.exists():
+    if await hass.async_add_executor_job(_ensure_placeholder_panel, panel_js):
         _LOGGER.warning(
             "Frontend panel not found at %s. Panel UI will not be available. "
             "Run 'npm run build' in the frontend directory to build the panel.",
             panel_js,
         )
-        # Create a placeholder so the integration doesn't fail
-        FRONTEND_DIR.mkdir(parents=True, exist_ok=True)
-        panel_js.write_text(_get_placeholder_panel())
         _LOGGER.info("Created placeholder panel at %s", panel_js)
 
     # Generate content hash for cache busting
@@ -137,20 +123,17 @@ async def async_register_panel(hass: HomeAssistant) -> bool:
         return True
 
 
-async def async_unregister_panel(hass: HomeAssistant) -> None:
-    """Unregister the GeekMagic panel.
+def _ensure_placeholder_panel(panel_js: Path) -> bool:
+    """Write the build-instructions panel when it is missing (blocking).
 
-    Args:
-        hass: Home Assistant instance
+    Returns whether a placeholder was created, so the integration doesn't
+    fail on an unbuilt frontend.
     """
-    try:
-        from homeassistant.components import frontend
-
-        if "frontend" in hass.config.components:
-            frontend.async_remove_panel(hass, PANEL_URL_PATH)
-            _LOGGER.debug("Unregistered GeekMagic panel")
-    except Exception as err:
-        _LOGGER.warning("Failed to unregister panel: %s", err)
+    if panel_js.exists():
+        return False
+    panel_js.parent.mkdir(parents=True, exist_ok=True)
+    panel_js.write_text(_get_placeholder_panel())
+    return True
 
 
 def _get_file_hash(path: Path) -> str:

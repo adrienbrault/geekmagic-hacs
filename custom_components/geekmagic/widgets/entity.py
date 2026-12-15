@@ -34,6 +34,7 @@ from ._textfit import metrics_for
 from .base import Widget, WidgetConfig
 from .helpers import (
     format_timestamp,
+    parse_precision,
     resolve_entity_icon,
     resolve_threshold_color,
     translate_binary_state,
@@ -204,7 +205,7 @@ class EntityWidget(Widget):
         self.icon = config.options.get("icon")  # Explicit icon override
         self.on_icon = config.options.get("on_icon")
         self.off_icon = config.options.get("off_icon")
-        self.precision = config.options.get("precision")  # Decimal places for numeric values
+        self.precision = parse_precision(config.options.get("precision"))  # Decimal places
         # Attribute to read value from (instead of state)
         self.attribute = config.options.get("attribute")
         # Color thresholds (issues #325, #219)

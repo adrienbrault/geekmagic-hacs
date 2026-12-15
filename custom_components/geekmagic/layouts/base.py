@@ -16,6 +16,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from PIL import Image, ImageDraw
+
 from ..const import DISPLAY_HEIGHT, DISPLAY_WIDTH
 from ..engine import ENGINE_FLOOR, blocked_reason, engine_available
 from ..htmldoc import (
@@ -29,8 +31,6 @@ from ..widgets.state import WidgetState
 from ..widgets.theme import DEFAULT_THEME, Theme
 
 if TYPE_CHECKING:
-    from PIL import Image, ImageDraw
-
     from ..renderer import Renderer
     from ..view import AnimationMemo
     from ..widgets.base import Widget, WidgetConfig
@@ -171,37 +171,6 @@ class Layout(ABC):
             self.width - 2 * self.padding,
             self.height - 2 * self.padding,
         )
-
-    def _grid_cell_size(self, rows: int, cols: int) -> tuple[int, int]:
-        """Calculate cell size for a grid layout.
-
-        Args:
-            rows: Number of rows
-            cols: Number of columns
-
-        Returns:
-            Tuple of (cell_width, cell_height)
-        """
-        aw, ah = self._available_space()
-        return (
-            (aw - (cols - 1) * self.gap) // cols,
-            (ah - (rows - 1) * self.gap) // rows,
-        )
-
-    def _split_dimension(self, total: int, ratio: float) -> tuple[int, int]:
-        """Split a dimension by ratio, accounting for gap.
-
-        Args:
-            total: Total available dimension (excluding gap)
-            ratio: Ratio for first section (0.0-1.0)
-
-        Returns:
-            Tuple of (first_size, second_size)
-        """
-        content = total - self.gap
-        first = int(content * ratio)
-        second = content - first
-        return first, second
 
     def get_slot_count(self) -> int:
         """Return the number of widget slots."""
@@ -357,38 +326,40 @@ class Layout(ABC):
             )
         return layers
 
-    def render(
+    def render_image(
         self,
         renderer: Renderer,
-        draw: ImageDraw.ImageDraw,
         widget_states: dict[int, WidgetState] | None = None,
         problems: dict[int, list[str]] | None = None,
-    ) -> None:
-        """Render the screen through the Blitz pipeline.
+        cells: list[tuple[Slot, str, bool]] | None = None,
+    ) -> Image.Image:
+        """The screen as one supersampled RGB image (blocking: executor).
 
         The whole screen — theme backdrop, widget cells at their slot
         rects, optional overlay — is composited engine-side in one
-        ``render_layers`` call. A missing or too-old engine paints the
-        install-hint screen instead (manifest.json pins the version, so
-        this only happens on broken installs).
+        ``render_layers`` call, which returns the frame itself: there is
+        no Pillow canvas in between. A missing or too-old engine paints
+        the install-hint screen instead (manifest.json pins the version,
+        so this only happens on broken installs).
 
         Args:
             renderer: Renderer instance (canvas scale + encoding)
-            draw: ImageDraw whose underlying image is the target canvas
             widget_states: Dict mapping slot index to WidgetState
             problems: Collects, by slot, what widgets could not draw
+            cells: Documents already built by ``cell_documents`` (which
+                fills ``problems``); a caller checking the text of the
+                same cells passes them here so they are built once.
         """
-        canvas = draw._image  # noqa: SLF001
         scale = renderer.scale
         theme = self.theme
 
         if not engine_available():
-            self._render_missing_blitz(canvas, draw)
-            return
+            return self._missing_blitz_image(renderer)
 
         if widget_states is None:
             widget_states = {}
-        cells = self.cell_documents(widget_states, problems)
+        if cells is None:
+            cells = self.cell_documents(widget_states, problems)
 
         layers = [
             {k: v for k, v in spec.items() if not k.startswith("_")}
@@ -401,11 +372,10 @@ class Layout(ABC):
             background=_css_hex(theme.background),
         )
         if surface is not None:
-            canvas.paste(surface, (0, 0))
-        else:
-            # Engine failure is logged by render_layers_image; keep the
-            # canvas on the theme background rather than uploading noise.
-            draw.rectangle((0, 0, canvas.width, canvas.height), fill=theme.background)
+            return surface
+        # Engine failure is logged by render_layers_image; keep the frame
+        # on the theme background rather than uploading noise.
+        return Image.new("RGB", (self.width * scale, self.height * scale), theme.background)
 
     def has_animated_widgets(self) -> bool:
         """True when any placed widget opted into animation."""
@@ -481,13 +451,16 @@ class Layout(ABC):
             canvases.append(surface)
         return canvases
 
-    def _render_missing_blitz(self, canvas: Image.Image, draw: ImageDraw.ImageDraw) -> None:
+    def _missing_blitz_image(self, renderer: Renderer) -> Image.Image:
         """Paint an instructive error screen when the engine is unusable.
 
         Missing/too old: how to install it. Blocked by the self-test
         (``engine_probe``): where Home Assistant explains what happened.
         """
-        draw.rectangle((0, 0, canvas.width, canvas.height), fill=(0, 0, 0))
+        canvas = Image.new(
+            "RGB", (self.width * renderer.scale, self.height * renderer.scale), (0, 0, 0)
+        )
+        draw = ImageDraw.Draw(canvas)
         if blocked_reason() is not None:
             message = "Rendering engine disabled\nsee Settings > Repairs"
         else:
@@ -500,6 +473,7 @@ class Layout(ABC):
             anchor="mm",
             align="center",
         )
+        return canvas
 
     def get_all_entities(self) -> list[str]:
         """Get all entity IDs from all widgets."""

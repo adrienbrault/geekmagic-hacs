@@ -29,9 +29,7 @@ from .profiles import (
     WEATHER_CLOCK_LEGACY_BUILTIN_MODES,
     FirmwareProfile,
     detect_firmware_profile,
-    optional_int,
     profile_for_model,
-    state_from_stock_data,
 )
 from .transport import TIMEOUT, DeviceTransport
 
@@ -71,15 +69,6 @@ class GeekMagicDevice:
     def base_url(self) -> str:
         """Return base URL."""
         return self.transport.base_url
-
-    @property
-    def _session(self) -> aiohttp.ClientSession | None:
-        """Compatibility access to the transport session."""
-        return self.transport.session
-
-    @_session.setter
-    def _session(self, value: aiohttp.ClientSession | None) -> None:
-        self.transport.session = value
 
     @property
     def _owns_session(self) -> bool:
@@ -168,40 +157,6 @@ class GeekMagicDevice:
     def is_builtin_theme(self, theme: int | None) -> bool:
         """Return whether a device theme is handled by device firmware."""
         return theme is not None and not self.is_custom_theme(theme)
-
-    async def _get_session(self) -> aiohttp.ClientSession:
-        """Compatibility helper for tests and older callers."""
-        return await self.transport.get_session()
-
-    async def _check_device_response(
-        self,
-        response: aiohttp.ClientResponse,
-        action: str,
-    ) -> None:
-        """Compatibility helper for tests and older callers."""
-        await self.transport.check_device_response(response, action)
-
-    async def _get_json(self, path: str) -> dict[str, object]:
-        """Compatibility helper for tests and older callers."""
-        return await self.transport.get_json(path)
-
-    async def _get_text(self, path: str) -> str:
-        """Compatibility helper for tests and older callers."""
-        return await self.transport.get_text(path)
-
-    async def _get_bytes(self, path: str) -> bytes:
-        """Compatibility helper for tests and older callers."""
-        return await self.transport.get_bytes(path)
-
-    @staticmethod
-    def _optional_int(value: object) -> int | None:
-        """Parse an optional integer value returned by device JSON."""
-        return optional_int(value)
-
-    @staticmethod
-    def _state_from_data(data: dict[str, object]) -> DeviceState:
-        """Build DeviceState from a stock firmware state payload."""
-        return state_from_stock_data(data)
 
     async def close(self) -> None:
         """Close the session if this device owns it."""
@@ -346,10 +301,6 @@ class GeekMagicDevice:
                 try_menu_navigation=enter_picture,
             )
         )
-
-    async def _select_image_path(self, image_path: str) -> None:
-        """Select an uploaded image path on firmware that supports it."""
-        await self.select_image_path(image_path)
 
     async def select_image_path(self, image_path: str) -> None:
         """Select an uploaded image path on firmware that supports it."""

@@ -392,12 +392,12 @@ def image_data_uri(image: Image.Image) -> str:
 def mdi_span(icon_name: str, classes: str = "icon i-md", style: str = "") -> str:
     """Render an MDI icon as an HTML span using the embedded MDI font.
 
-    Accepts "mdi:thermometer", "thermometer", or legacy aliases.
-    Returns an empty string for unknown icons.
+    Accepts "mdi:thermometer", "thermometer", or legacy aliases. An
+    unknown name draws ``icons.FALLBACK_ICON`` (help-circle) rather than
+    nothing, so a cell always carries a glyph; callers that would rather
+    fall back to something meaningful check ``is_valid_icon`` first.
     """
     char = get_mdi_char(icon_name)
-    if not char:
-        return ""
     style_attr = f' style="{style}"' if style else ""
     return f'<span class="{classes}"{style_attr}>&#x{ord(char):X};</span>'
 

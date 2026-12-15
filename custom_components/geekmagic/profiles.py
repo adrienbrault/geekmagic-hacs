@@ -717,19 +717,24 @@ class SdProProfile(FirmwareProfile):
         target_theme = self.custom_image_theme if self.custom_image_theme is not None else 2
 
         photos = await self.get_sdpro_photo_settings()
-        # Enable the target photo before disabling others, and skip no-op toggles.
-        for photo in sorted(photos.files, key=lambda p: p.name != filename):
-            want = photo.name == filename
-            if photo.enabled != want:
-                await self.set_sdpro_photo_enabled(photo.name, want)
+        # "Exclusive" only means anything when the target is on the card:
+        # with it missing from the listing, every photo would be disabled
+        # and the screen left blank. Same for the theme below.
+        if any(photo.name == filename for photo in photos.files):
+            # Enable the target photo before disabling others, and skip no-op toggles.
+            for photo in sorted(photos.files, key=lambda p: p.name != filename):
+                want = photo.name == filename
+                if photo.enabled != want:
+                    await self.set_sdpro_photo_enabled(photo.name, want)
 
         themes = await self.get_sdpro_theme_settings()
-        # SD_PRO firmware rejects disabling the last enabled theme with HTTP 403,
-        # so enable the target theme before disabling any others.
-        for theme in sorted(themes.themes, key=lambda t: t.id != target_theme):
-            want = theme.id == target_theme
-            if theme.enabled != want:
-                await self.set_sdpro_theme_enabled(theme.id, want)
+        if any(theme.id == target_theme for theme in themes.themes):
+            # SD_PRO firmware rejects disabling the last enabled theme with HTTP 403,
+            # so enable the target theme before disabling any others.
+            for theme in sorted(themes.themes, key=lambda t: t.id != target_theme):
+                want = theme.id == target_theme
+                if theme.enabled != want:
+                    await self.set_sdpro_theme_enabled(theme.id, want)
 
         await self.set_sdpro_photo_interval(1)
         await self.set_theme(target_theme)

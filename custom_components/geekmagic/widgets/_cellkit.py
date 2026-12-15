@@ -48,28 +48,54 @@ _FALLBACK_INK: tuple[int, int, int] = (235, 235, 235)
 # the first rule rather than guessing from the surface_chrome flag, which
 # minimal and retro leave False while still padding .root.
 _ROOT_RULE = re.compile(r"\.root\s*\{(.*?)\}", re.DOTALL)
-_PADDING_PX = re.compile(r"padding:\s*([\d.]+)px")
+_PADDING = re.compile(r"padding:\s*([^;}]+)")
+_PX = re.compile(r"([\d.]+)px")
 _BORDER_PX = re.compile(r"border:\s*([\d.]+)px")
 
 
-def chrome_inset(theme: Theme | None) -> float:
-    """Pixels the theme's ``.root`` chrome eats on each side of a cell."""
+def _padding_sides(value: str) -> tuple[float, float, float, float]:
+    """A CSS ``padding`` shorthand as (top, right, bottom, left), in px.
+
+    One value pads every side, two the vertical then the horizontal, three
+    the top then the horizontal then the bottom, four each side clockwise.
+    """
+    numbers = [float(n) for n in _PX.findall(value)]
+    if not numbers:
+        return 0.0, 0.0, 0.0, 0.0
+    top = numbers[0]
+    right = numbers[1] if len(numbers) > 1 else top
+    bottom = numbers[2] if len(numbers) > 2 else top
+    left = numbers[3] if len(numbers) > 3 else right
+    return top, right, bottom, left
+
+
+def chrome_inset(theme: Theme | None) -> tuple[float, float]:
+    """Pixels the theme's ``.root`` chrome eats, as (horizontal, vertical).
+
+    Each is the per-side share, so a shorthand whose sides disagree is
+    averaged: ``.root`` insets a cell symmetrically. Reading only the
+    first value of ``padding: 5px 3px 3px`` (minimal, ink) would put 5px
+    on the left and right instead of 3px, and 5px top and bottom instead
+    of 4px.
+    """
     css = getattr(theme, "chrome_css", "") or ""
     rule = _ROOT_RULE.search(css)
     if rule is None:
-        return 0.0
+        return 0.0, 0.0
     body = rule.group(1)
-    padding = _PADDING_PX.search(body)
     border = _BORDER_PX.search(body)
-    return (float(padding.group(1)) if padding else 0.0) + (
-        float(border.group(1)) if border else 0.0
-    )
+    edge = float(border.group(1)) if border else 0.0
+    padding = _PADDING.search(body)
+    if padding is None:
+        return edge, edge
+    top, right, bottom, left = _padding_sides(padding.group(1))
+    return (right + left) / 2.0 + edge, (top + bottom) / 2.0 + edge
 
 
 def cell_inner(ctx: CellContext) -> tuple[float, float]:
     """The cell minus the theme's ``.root`` chrome."""
-    inset = chrome_inset(ctx.theme)
-    return max(1.0, ctx.width - 2 * inset), max(1.0, ctx.height - 2 * inset)
+    inset_x, inset_y = chrome_inset(ctx.theme)
+    return max(1.0, ctx.width - 2 * inset_x), max(1.0, ctx.height - 2 * inset_y)
 
 
 def cell_box(ctx: CellContext, pad_x: float = 0.03, pad_y: float = 0.03) -> tuple[float, float]:

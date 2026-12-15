@@ -14,7 +14,6 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
@@ -26,17 +25,20 @@ from .const import (
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
+    LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     LAYOUT_NAMES,
     LAYOUT_SLOT_COUNTS,
     MAX_IMAGE_SIZE,
-    THEME_CLASSIC,
     THEME_OPTIONS,
+    THEME_WATCHOS,
 )
 from .engine_probe import async_engine_ready
 from .frame import FrameInputs, resolve_display_context
+from .layouts.custom import validate_custom_slots
 from .problems import Problem, merge, render_checked, view_problems
 from .renderer import Renderer
+from .runtime import PREVIEW_IMAGE_TIMEOUT, get_coordinator, notify_coordinators_of_view_change
 from .services import (
     normalize_view_overrides,
     set_view_overrides,
@@ -61,12 +63,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Upper bound, in seconds, for each camera snapshot and album-art fetch of a
-# preview render. Shorter than the device's: the user is waiting on the
-# editor, and a slow picture should cost them the picture (placeholder or
-# text fallback), not the preview.
-PREVIEW_IMAGE_TIMEOUT = 5
-
 
 def async_register_websocket_commands(hass: HomeAssistant) -> None:
     """Register all WebSocket commands.
@@ -87,7 +83,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
     # Devices
     websocket_api.async_register_command(hass, ws_devices_list)
     websocket_api.async_register_command(hass, ws_devices_assign_views)
-    websocket_api.async_register_command(hass, ws_devices_settings)
     websocket_api.async_register_command(hass, ws_devices_show_view)
     websocket_api.async_register_command(hass, ws_devices_set_view_cycling)
     websocket_api.async_register_command(hass, ws_devices_set_view_overrides)
@@ -97,9 +92,6 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
 
     # Config
     websocket_api.async_register_command(hass, ws_get_config)
-
-    # Entities
-    websocket_api.async_register_command(hass, ws_entities_list)
 
     _LOGGER.debug("Registered GeekMagic WebSocket commands")
 
@@ -159,6 +151,36 @@ def _layout_rects(layout_type: str) -> list[list[float]]:
 # =============================================================================
 
 
+def _require_store(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> GeekMagicStore | None:
+    """The view store, or None with the reason already sent to the caller.
+
+    The integration is what puts it in ``hass.data``, so a command arriving
+    before setup or after an unload must answer the connection rather than
+    raise a KeyError into it.
+    """
+    if (store := hass.data.get(DOMAIN, {}).get("store")) is None:
+        connection.send_error(
+            msg["id"], "integration_not_loaded", "GeekMagic integration is not loaded"
+        )
+        return None
+    return store
+
+
+def _clean_custom_slots(layout: Any, raw: Any, errors: list[str]) -> list[list[float]] | None:
+    """The rects to store for ``layout``: validated and cleaned, else None.
+
+    Rects belong to the custom layout alone, so any other layout stores
+    none. Invalid ones go to ``errors`` for the caller to send back.
+    """
+    if layout != LAYOUT_CUSTOM or raw is None:
+        return None
+    return validate_custom_slots(raw, "", errors)
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command({vol.Required("type"): "geekmagic/views/list"})
 @callback
@@ -168,7 +190,8 @@ def ws_views_list(
     msg: dict[str, Any],
 ) -> None:
     """Get all global views."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     connection.send_result(msg["id"], {"views": store.get_views_list()})
 
 
@@ -186,7 +209,8 @@ def ws_views_get(
     msg: dict[str, Any],
 ) -> None:
     """Get a specific view configuration."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view = store.get_view(msg["view_id"])
     if view:
         connection.send_result(msg["id"], {"view": view})
@@ -200,7 +224,7 @@ def ws_views_get(
         vol.Required("type"): "geekmagic/views/create",
         vol.Required("name"): str,
         vol.Optional("layout", default=LAYOUT_GRID_2X2): str,
-        vol.Optional("theme", default=THEME_CLASSIC): str,
+        vol.Optional("theme", default=THEME_WATCHOS): str,
         vol.Optional("widgets", default=[]): list,
         vol.Optional("custom_slots"): vol.Any(list, None),
     }
@@ -212,13 +236,19 @@ async def ws_views_create(
     msg: dict[str, Any],
 ) -> None:
     """Create a new view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
+    errors: list[str] = []
+    custom_slots = _clean_custom_slots(msg["layout"], msg.get("custom_slots"), errors)
+    if errors:
+        connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
+        return
     view_id = await store.async_create_view(
         name=msg["name"],
         layout=msg["layout"],
         theme=msg["theme"],
         widgets=msg["widgets"],
-        custom_slots=msg.get("custom_slots"),
+        custom_slots=custom_slots,
     )
     connection.send_result(
         msg["id"],
@@ -248,23 +278,33 @@ async def ws_views_update(
     msg: dict[str, Any],
 ) -> None:
     """Update a view configuration."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view_id = msg["view_id"]
 
-    if not store.get_view(view_id):
+    existing = store.get_view(view_id)
+    if not existing:
         connection.send_error(msg["id"], "not_found", "View not found")
         return
 
     # Build update dict from optional fields
-    updates = {}
-    for key in ("name", "layout", "theme", "widgets", "custom_slots"):
-        if key in msg:
-            updates[key] = msg[key]
+    updates: dict[str, Any] = {
+        key: msg[key] for key in ("name", "layout", "theme", "widgets") if key in msg
+    }
+    if "custom_slots" in msg:
+        errors: list[str] = []
+        # The layout the view ends up with decides: this update's, else the
+        # stored one's. Rects only mean something to the custom layout.
+        layout = updates.get("layout") or existing.get("layout", LAYOUT_GRID_2X2)
+        updates["custom_slots"] = _clean_custom_slots(layout, msg["custom_slots"], errors)
+        if errors:
+            connection.send_error(msg["id"], "invalid_format", "; ".join(errors))
+            return
 
     await store.async_update_view(view_id, **updates)
 
     # Notify all coordinators that use this view to refresh
-    await _notify_coordinators_of_view_change(hass, view_id)
+    await notify_coordinators_of_view_change(hass, view_id)
 
     connection.send_result(msg["id"], {"view": store.get_view(view_id)})
 
@@ -283,7 +323,8 @@ async def ws_views_delete(
     msg: dict[str, Any],
 ) -> None:
     """Delete a view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     view_id = msg["view_id"]
 
     if not store.get_view(view_id):
@@ -318,7 +359,8 @@ async def ws_views_duplicate(
     msg: dict[str, Any],
 ) -> None:
     """Duplicate a view."""
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
     new_id = await store.async_duplicate_view(msg["view_id"], msg.get("name"))
 
     if new_id:
@@ -356,7 +398,7 @@ def ws_devices_list(
     """
     devices = []
     for entry in hass.config_entries.async_entries(DOMAIN):
-        coordinator = _get_coordinator(hass, entry.entry_id)
+        coordinator = get_coordinator(hass, entry.entry_id)
         devices.append(
             _loaded_device(hass, entry, coordinator)
             if coordinator
@@ -582,53 +624,6 @@ def ws_devices_set_view_overrides(
     connection.send_result(msg["id"], {"view_overrides": overrides})
 
 
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "geekmagic/devices/settings",
-        vol.Required("entry_id"): str,
-        vol.Optional("brightness"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
-        vol.Optional("refresh_interval"): vol.All(vol.Coerce(int), vol.Range(min=1, max=300)),
-        vol.Optional("cycle_interval"): vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
-    }
-)
-@websocket_api.async_response
-async def ws_devices_settings(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Update device settings.
-
-    The intervals are entry options and apply to a display that isn't
-    loaded once it is. Brightness is sent to the device, so it needs a
-    loaded display: for one that isn't, the whole request is refused
-    (``not_loaded``) before anything is saved.
-    """
-    entry = _entry(hass, msg["entry_id"])
-    if entry is None:
-        connection.send_error(msg["id"], "not_found", "Device not found")
-        return
-
-    new_options = dict(entry.options)
-
-    if "brightness" in msg:
-        coordinator = _live_coordinator_or_error(hass, connection, msg)
-        if not coordinator:
-            return
-        await coordinator.async_set_brightness(msg["brightness"])
-
-    if "refresh_interval" in msg:
-        new_options[CONF_REFRESH_INTERVAL] = msg["refresh_interval"]
-
-    if "cycle_interval" in msg:
-        new_options[CONF_SCREEN_CYCLE_INTERVAL] = msg["cycle_interval"]
-
-    hass.config_entries.async_update_entry(entry, options=new_options)
-
-    connection.send_result(msg["id"], {"success": True})
-
-
 # =============================================================================
 # Preview Command
 # =============================================================================
@@ -754,142 +749,8 @@ def _known_problems(
 
 
 # =============================================================================
-# Entity List Command
-# =============================================================================
-
-
-@websocket_api.require_admin
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "geekmagic/entities/list",
-        vol.Optional("domain"): vol.Any(str, [str]),
-        vol.Optional("device_class"): vol.Any(str, [str]),
-        vol.Optional("search"): str,
-        vol.Optional("widget_type"): str,
-        vol.Optional("limit", default=100): vol.All(vol.Coerce(int), vol.Range(min=1, max=500)),
-    }
-)
-@callback
-def ws_entities_list(
-    hass: HomeAssistant,
-    connection: websocket_api.ActiveConnection,
-    msg: dict[str, Any],
-) -> None:
-    """Get filtered entity list for widget configuration."""
-    # Determine domain filter
-    domains: list[str] | None = None
-    if "widget_type" in msg:
-        schema = WIDGET_TYPE_SCHEMAS.get(msg["widget_type"], {})
-        domains = schema.get("entity_domains")
-    elif "domain" in msg:
-        domain_val = msg["domain"]
-        domains = [domain_val] if isinstance(domain_val, str) else domain_val
-
-    device_classes: list[str] | None = None
-    if "device_class" in msg:
-        dc_val = msg["device_class"]
-        device_classes = [dc_val] if isinstance(dc_val, str) else dc_val
-
-    search = msg.get("search", "").lower()
-    limit = msg.get("limit", 100)
-
-    # Get registries. Use the public helpers rather than reaching into
-    # ``hass.data`` by string key: the keys are ``HassKey`` objects that only
-    # happen to subclass ``str``, and a raw lookup returns ``None`` (dropping
-    # the device and area names) whenever the registry singleton has not been
-    # created yet.
-    entity_reg = er.async_get(hass)
-    area_registry = ar.async_get(hass)
-    device_registry = dr.async_get(hass)
-
-    results = []
-    for state in hass.states.async_all():
-        entity_id = state.entity_id
-        domain = entity_id.split(".")[0]
-
-        # Domain filter
-        if domains and domain not in domains:
-            continue
-
-        # Device class filter
-        if device_classes:
-            dc = state.attributes.get("device_class")
-            if dc not in device_classes:
-                continue
-
-        # Search filter
-        if search:
-            friendly_name = state.attributes.get("friendly_name", "").lower()
-            if search not in entity_id.lower() and search not in friendly_name:
-                continue
-
-        # Get additional info
-        area_name = None
-        device_name = None
-
-        entity_entry = entity_reg.async_get(entity_id)
-        if entity_entry:
-            if entity_entry.area_id:
-                area_entry = area_registry.async_get_area(entity_entry.area_id)
-                if area_entry:
-                    area_name = area_entry.name
-
-            if entity_entry.device_id:
-                device_entry = device_registry.async_get(entity_entry.device_id)
-                if device_entry:
-                    device_name = device_entry.name
-                    if not area_name and device_entry.area_id:
-                        area_entry = area_registry.async_get_area(device_entry.area_id)
-                        if area_entry:
-                            area_name = area_entry.name
-
-        results.append(
-            {
-                "entity_id": entity_id,
-                "name": state.attributes.get("friendly_name", entity_id),
-                "state": state.state,
-                "unit": state.attributes.get("unit_of_measurement"),
-                "device_class": state.attributes.get("device_class"),
-                "area": area_name,
-                "device": device_name,
-                "domain": domain,
-                "icon": state.attributes.get("icon"),
-            }
-        )
-
-    # Sort every match, then take the page. Stopping the walk at ``limit``
-    # picked the page by entity_id (``hass.states.async_all()`` order) and
-    # sorted it afterwards, so the entities a picker shows were the ones
-    # whose entity_id sorts first rather than whose name does — and the
-    # ones past the limit were unreachable without a search.
-    results.sort(key=lambda x: x["name"].lower())
-    total = len(results)
-
-    connection.send_result(
-        msg["id"],
-        {
-            "entities": results[:limit],
-            # How many entities matched, not how many fit on this page:
-            # a picker reading ``total`` to say "100 of 400" was reading
-            # the page size back as the total (and exactly ``limit``
-            # matches claimed ``has_more``).
-            "total": total,
-            "has_more": total > limit,
-        },
-    )
-
-
-# =============================================================================
 # Helper Functions
 # =============================================================================
-
-
-def _get_coordinator(hass: HomeAssistant, entry_id: str) -> GeekMagicCoordinator | None:
-    """Get coordinator by entry ID."""
-    data = hass.data.get(DOMAIN, {}).get(entry_id)
-    if data and hasattr(data, "device"):
-        return data
-    return None
 
 
 def _entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry | None:
@@ -908,7 +769,7 @@ def _live_coordinator_or_error(
     ``not_loaded`` for a configured display Home Assistant hasn't set up
     (unreachable, disabled, failed), ``not_found`` for an unknown entry.
     """
-    coordinator = _get_coordinator(hass, msg["entry_id"])
+    coordinator = get_coordinator(hass, msg["entry_id"])
     if coordinator:
         return coordinator
     entry = _entry(hass, msg["entry_id"])
@@ -923,15 +784,3 @@ def _live_coordinator_or_error(
         "Home Assistant sets it up again once it can reach the display.",
     )
     return None
-
-
-async def _notify_coordinators_of_view_change(hass: HomeAssistant, view_id: str) -> None:
-    """Notify all coordinators using a view that it changed."""
-    for key, data in hass.data.get(DOMAIN, {}).items():
-        if key == "store" or not hasattr(data, "device"):
-            continue
-        coordinator: GeekMagicCoordinator = data
-        assigned = coordinator.options.get("assigned_views", [])
-        if view_id in assigned:
-            # Reload views from store and refresh display
-            await coordinator.async_reload_views()

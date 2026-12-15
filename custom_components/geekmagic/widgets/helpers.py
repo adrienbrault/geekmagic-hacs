@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import math
@@ -463,34 +462,41 @@ def _get_domain_icon(domain: str) -> str | None:
     return fallback_icons.get(domain)
 
 
-def parse_color(
-    value: object,
-    default: tuple[int, int, int],
-) -> tuple[int, int, int]:
-    """Parse color value from config, converting lists to tuples.
+def parse_precision(raw: object, *, default: int | None = None, max_digits: int = 5) -> int | None:
+    """Decimal places from a stored ``precision`` option, else ``default``.
 
-    Handles colors from JSON (which come as lists) and ensures they are
-    valid RGB tuples that PIL can use.
-
-    Args:
-        value: Color value (tuple, list, or None). Can be any type -
-               invalid types will return the default.
-        default: Default color to use if value is invalid
-
-    Returns:
-        Valid RGB color tuple
+    The panel stores whatever ``parseFloat`` made of the number field, so
+    a cleared (``None``/``""``), fractional, boolean or out-of-range value
+    has to degrade to ``default`` rather than reach an f-string format
+    spec, where it either raises or prints more digits than a 240px cell
+    can show.
     """
-    if value is None:
+    # A bool is an int in Python, so it is rejected before the conversion.
+    if not isinstance(raw, int | float | str) or isinstance(raw, bool):
         return default
-    if isinstance(value, tuple) and len(value) == 3:
-        return value  # type: ignore[return-value]
-    if isinstance(value, list) and len(value) == 3:
-        try:
-            # Type checker doesn't know list contains int-convertible values
-            return (int(value[0]), int(value[1]), int(value[2]))  # type: ignore[arg-type]
-        except (ValueError, TypeError):
-            return default
-    return default
+    try:
+        places = int(raw)
+    except (ValueError, OverflowError):
+        return default
+    return max(0, min(max_digits, places))
+
+
+def stored_rgb(value: object) -> tuple[int, int, int] | None:
+    """A stored colour as an RGB tuple, or None when it isn't one.
+
+    The panel saves ``[r, g, b]``, but a view can be hand-edited, imported
+    or migrated, so the value may be anything: a two-channel list, a
+    string, ``null`` channels. An unreadable colour is dropped — the
+    caller falls back to its theme accent — instead of raising, and the
+    channels are clamped so a stored ``300`` cannot emit invalid CSS.
+    """
+    if not isinstance(value, list | tuple) or len(value) != 3:
+        return None
+    try:
+        red, green, blue = (int(channel) for channel in value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return (max(0, min(255, red)), max(0, min(255, green)), max(0, min(255, blue)))
 
 
 def resolve_threshold_color(
@@ -511,7 +517,13 @@ def resolve_threshold_color(
             continue
         raw_val = entry.get("value", 0)
         raw_color = entry.get("color")
-        if not isinstance(raw_color, list | tuple) or len(raw_color) != 3:
+        # A bool is an int in Python, and ``float(True)`` would silently
+        # read a stored ``true`` as a threshold of 1.
+        if (
+            isinstance(raw_val, bool)
+            or not isinstance(raw_color, list | tuple)
+            or len(raw_color) != 3
+        ):
             continue
         try:
             threshold_val = float(raw_val)
@@ -520,7 +532,8 @@ def resolve_threshold_color(
                 max(0, min(255, int(raw_color[1]))),
                 max(0, min(255, int(raw_color[2]))),
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
+            # OverflowError: an infinite or huge channel (``int(1e400)``).
             continue
         if math.isfinite(threshold_val):
             valid.append((threshold_val, rgb))
@@ -530,56 +543,6 @@ def resolve_threshold_color(
         if value >= threshold_val:
             matching = rgb
     return matching
-
-
-def estimate_max_chars(
-    available_width: int,
-    char_width: int = 8,
-    padding: int = 10,
-) -> int:
-    """Estimate maximum characters that fit in available width.
-
-    Args:
-        available_width: Available width in pixels
-        char_width: Estimated average character width
-        padding: Horizontal padding to account for
-
-    Returns:
-        Maximum number of characters
-    """
-    usable_width = available_width - 2 * padding
-    return max(1, usable_width // char_width)
-
-
-def format_value_with_unit(
-    value: str | float,
-    unit: str,
-    separator: str = "",
-    abbreviate: bool = False,
-    threshold: float = 1000,
-) -> str:
-    """Format value with optional unit.
-
-    Args:
-        value: Value string or number
-        unit: Unit string (can be empty)
-        separator: Separator between value and unit
-        abbreviate: Whether to abbreviate large numbers (1k, 1M, etc.)
-        threshold: Minimum value to start abbreviating (default: 1000)
-
-    Returns:
-        Formatted string like "23.5°C" or "1.5k views"
-    """
-    # Abbreviate if requested
-    if abbreviate and isinstance(value, (int, float)):
-        value = format_number(value, threshold=threshold)
-    elif abbreviate and isinstance(value, str):
-        with contextlib.suppress(ValueError, TypeError):
-            value = format_number(float(value), threshold=threshold)
-
-    if unit:
-        return f"{value}{separator}{unit}"
-    return str(value)
 
 
 # Timestamp formatting (issue #167) --------------------------------------

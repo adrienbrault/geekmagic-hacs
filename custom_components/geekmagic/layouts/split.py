@@ -130,10 +130,6 @@ class SplitVertical(Layout):
         )
 
 
-# Keep for backwards compatibility
-SplitLayout = SplitHorizontal
-
-
 class ThreeColumnLayout(Layout):
     """Three column layout.
 

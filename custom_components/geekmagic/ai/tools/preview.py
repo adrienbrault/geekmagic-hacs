@@ -14,8 +14,8 @@ from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
 from ...problems import widget_problems
+from ...runtime import PREVIEW_IMAGE_TIMEOUT
 from ...view import assemble_widget_states, build_layout
-from ...websocket import PREVIEW_IMAGE_TIMEOUT
 from ...widgets.html import HtmlWidget, template_error, template_syntax_error
 from ...widgets.state import WidgetState
 from ..drafts import (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Any
 from unittest.mock import MagicMock
 
 from homeassistant.helpers import area_registry as ar
@@ -192,7 +193,7 @@ class TestDisplayContext:
         assert _render_template(source, WidgetState()) == "<div> - </div>"
 
     def test_html_widget_entity_override_replaces_options_entity_id(self):
-        view = {
+        view: dict[str, Any] = {
             CONF_LAYOUT: LAYOUT_GRID_2X2,
             CONF_WIDGETS: [
                 {

@@ -24,6 +24,7 @@ from dataclasses import dataclass, replace
 from html import escape
 from typing import TYPE_CHECKING
 
+from ._cellkit import label_px
 from ._textfit import metrics_for
 
 if TYPE_CHECKING:
@@ -98,14 +99,6 @@ def cell_box(ctx: CellContext) -> tuple[float, float]:
     return max(8.0, inner_w - pad), max(8.0, inner_h - pad)
 
 
-def label_px(ctx: CellContext) -> float:
-    """Size the kit resolves for ``.t-label`` in this cell.
-
-    Mirrors ``clamp(12px, min(12vmin, 9vw), 18px)``.
-    """
-    return max(12.0, min(0.12 * min(ctx.width, ctx.height), 0.09 * ctx.width, 18.0))
-
-
 def chip_px(ctx: CellContext) -> float:
     """Size the kit resolves for ``.chip`` — ``clamp(10px, 11vmin, 18px)``."""
     return max(10.0, min(0.11 * min(ctx.width, ctx.height), 18.0))
@@ -129,6 +122,11 @@ def small_visible(ctx: CellContext) -> bool:
 # A caption may shrink this far below the kit size before truncating —
 # a whole word at 10px beats "LIVI…" at 12px on a panel this small.
 CAPTION_MIN_PX = 10.0
+
+# Weight a truncated caption must still carry to be worth drawing
+# ("NET…" is noise, "NETW…" is not). A caption the cell has nothing else
+# to say with passes 0 and keeps whatever fits.
+CAPTION_MIN_KEEP = 4
 
 # A trailing word this short (ON / OFF / AC / TV) is what tells two
 # captions apart, so truncation keeps it; a longer one (DOOR) is dropped
@@ -170,6 +168,7 @@ def fit_caption_sized(
     *,
     reserve_em: float = 0.0,
     max_px: float | None = None,
+    min_keep: int = CAPTION_MIN_KEEP,
 ) -> tuple[str, float]:
     """Fit a caps caption: shrink to the full word before truncating.
 
@@ -183,7 +182,9 @@ def fit_caption_sized(
     "TEMPERA…" still identifies a temperature, and even "GARAG…" says
     which room, while "GAR…" says nothing. A caption survives when at
     least 4 characters make it through; below that the cell spends the
-    room on the value instead.
+    room on the value instead. ``min_keep`` lowers that bar (0 keeps a
+    truncated stub whatever it says: a ring whose only reading is its
+    caption still names the cell).
     """
     metrics = metrics_for(ctx.theme)
     upper = text.upper()
@@ -212,14 +213,18 @@ def fit_caption_sized(
     # label size where "TEMPERATURE" had to give up letters.
     short = " ".join(_SHORT_WORDS.get(word, word) for word in upper.split())
     if short != upper and fits(short):
-        return fit_caption_sized(short, ctx, avail_w, reserve_em=reserve_em, max_px=max_px)
+        return fit_caption_sized(
+            short, ctx, avail_w, reserve_em=reserve_em, max_px=max_px, min_keep=min_keep
+        )
     words = upper.split()
     tail_discriminates = len(words) >= 2 and len(words[-1]) <= _DISCRIMINATOR_LEN
     if not tail_discriminates:
         for keep in range(len(words) - 1, 0, -1):
             head = " ".join(words[:keep])
-            if _kept_weight(head) >= 4 and fits(head):
-                return fit_caption_sized(head, ctx, avail_w, reserve_em=reserve_em, max_px=max_px)
+            if _kept_weight(head) >= CAPTION_MIN_KEEP and fits(head):
+                return fit_caption_sized(
+                    head, ctx, avail_w, reserve_em=reserve_em, max_px=max_px, min_keep=min_keep
+                )
     fitted = metrics.truncate(
         upper,
         CAPTION_MIN_PX,
@@ -248,7 +253,7 @@ def fit_caption_sized(
             )
             if _kept_weight(head) >= 3:
                 return f"{head} {tail}", CAPTION_MIN_PX
-        if _kept_weight(fitted) < 4:
+        if _kept_weight(fitted) < min_keep:
             return "", CAPTION_MIN_PX
     return fitted, CAPTION_MIN_PX
 

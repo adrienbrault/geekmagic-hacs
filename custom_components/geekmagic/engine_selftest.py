@@ -5,7 +5,7 @@ may load into Home Assistant (issue #262: a native crash in blitz-py
 killed Core on every boot). It goes through the integration's real
 pipeline — the engine accessor, process-wide font registration, the
 ``_textfit`` measurer (``measure_text`` + ``ellipsize``),
-``Layout.render`` (one ``render_layers`` call), and ``cellcheck``'s
+``Layout.render_image`` (one ``render_layers`` call), and ``cellcheck``'s
 layout of the frame's cells (``Template`` + ``set_html`` + ``boxes()``,
 what the AI tools' render reports run in Home Assistant) — so the
 self-test exercises the code a display runs, not a copy of it. The frame is
@@ -134,8 +134,7 @@ def render_frame() -> bytes:
         4: WidgetState(entity=status, now=now),
     }
     renderer = Renderer()
-    canvas, draw = renderer.create_canvas(background=theme.background)
-    layout.render(renderer, draw, states)
+    canvas = layout.render_image(renderer, states)
     colors = canvas.getcolors(maxcolors=_DISTINCT_COLORS_MIN)
     if colors is not None:  # None: more colours than the cap — a real frame
         raise RuntimeError(f"the engine rendered a near-empty frame ({len(colors)} colours)")

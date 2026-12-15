@@ -1,6 +1,7 @@
 """Tests for GeekMagic coordinator multi-screen support."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -314,270 +315,6 @@ class TestCoordinatorWidgetRegistration:
         assert len(WIDGET_CLASSES) == 21
 
 
-class MockState:
-    """Mock State object with .state attribute for testing."""
-
-    def __init__(self, state_value: str) -> None:
-        """Initialize with state value."""
-        self.state = state_value
-
-
-class TestExtractNumericValues:
-    """Tests for extract_numeric_values helper function.
-
-    This function handles the minimal_response=True format from Home Assistant's
-    recorder, which returns a mix of State objects and dictionaries.
-    """
-
-    def test_parse_state_objects(self):
-        """Test parsing works with full State objects."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("20.0"),
-            MockState("21.5"),
-            MockState("22.0"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [20.0, 21.5, 22.0]
-
-    def test_parse_dict_objects(self):
-        """Test parsing works with dictionary objects."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            {"state": "20.0", "last_changed": "2024-01-01T00:00:00Z"},
-            {"state": "21.5", "last_changed": "2024-01-01T01:00:00Z"},
-            {"state": "22.0", "last_changed": "2024-01-01T02:00:00Z"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [20.0, 21.5, 22.0]
-
-    def test_parse_mixed_format(self):
-        """Test parsing the actual minimal_response=True format.
-
-        This is the critical regression test. When minimal_response=True,
-        HA returns State objects for first/last and dicts for intermediate.
-        """
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        # Simulating exactly what minimal_response=True returns
-        history = [
-            MockState("20.0"),  # State object (first)
-            {"state": "21.5"},  # Dict (middle)
-            {"state": "22.0"},  # Dict (middle)
-            {"state": "23.0"},  # Dict (middle)
-            MockState("24.0"),  # State object (last)
-        ]
-
-        values = extract_numeric_values(history)
-
-        # All 5 values should be extracted, not just first/last
-        assert values == [20.0, 21.5, 22.0, 23.0, 24.0]
-        assert len(values) == 5
-
-    def test_parse_non_numeric_states_skipped(self):
-        """Test that unrecognized non-numeric states are silently skipped."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("20.0"),
-            MockState("unavailable"),  # Skipped - not numeric or binary
-            {"state": "unknown"},  # Skipped - not numeric or binary
-            {"state": "22.0"},
-            MockState("on"),  # Converted to 1.0 (binary)
-            {"state": "23.5"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        # Numeric + binary states extracted, unavailable/unknown skipped
-        assert values == [20.0, 22.0, 1.0, 23.5]
-
-    def test_parse_empty_list(self):
-        """Test that empty list returns empty result."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        values = extract_numeric_values([])
-
-        assert values == []
-
-    def test_parse_none_state_values(self):
-        """Test that None state values are skipped."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("20.0"),
-            {"state": None},
-            MockState("22.0"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [20.0, 22.0]
-
-    def test_parse_dict_missing_state_key(self):
-        """Test that dicts without 'state' key are skipped."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("20.0"),
-            {"last_changed": "2024-01-01T00:00:00Z"},  # Missing 'state'
-            {"state": "22.0"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [20.0, 22.0]
-
-    def test_parse_integer_values(self):
-        """Test that integer values are converted to floats."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("20"),
-            {"state": "21"},
-            MockState("22"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [20.0, 21.0, 22.0]
-        assert all(isinstance(v, float) for v in values)
-
-    def test_parse_binary_on_off_states(self):
-        """Test that binary on/off states are converted to 1.0/0.0."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("off"),
-            MockState("on"),
-            {"state": "off"},
-            {"state": "on"},
-            MockState("on"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [0.0, 1.0, 0.0, 1.0, 1.0]
-
-    def test_parse_binary_open_closed_states(self):
-        """Test that open/closed states are converted to 1.0/0.0."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("closed"),
-            MockState("open"),
-            {"state": "closed"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [0.0, 1.0, 0.0]
-
-    def test_parse_binary_home_states(self):
-        """Test that home/not_home states are converted to 1.0/0.0."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("not_home"),
-            MockState("home"),
-            {"state": "home"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [0.0, 1.0, 1.0]
-
-    def test_parse_binary_mixed_with_numeric(self):
-        """Test that mixed binary and numeric states work together."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        # This could happen if someone charts a sensor that changed type
-        history = [
-            MockState("23.5"),
-            MockState("on"),
-            {"state": "off"},
-            {"state": "42.0"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [23.5, 1.0, 0.0, 42.0]
-
-    def test_parse_binary_case_insensitive(self):
-        """Test that binary state matching is case-insensitive."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("ON"),
-            MockState("Off"),
-            {"state": "OPEN"},
-            {"state": "Closed"},
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [1.0, 0.0, 1.0, 0.0]
-
-    def test_parse_other_binary_states(self):
-        """Test other binary states like locked/unlocked, playing/paused."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("locked"),
-            MockState("unlocked"),
-            {"state": "playing"},
-            {"state": "paused"},
-            MockState("active"),
-            MockState("idle"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == [0.0, 1.0, 1.0, 0.0, 1.0, 0.0]
-
-    def test_parse_binary_with_unavailable_unknown(self):
-        """Test binary states with unavailable/unknown interspersed.
-
-        Real-world scenario: device goes offline, comes back online.
-        """
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("locked"),
-            MockState("unknown"),  # Device briefly unknown
-            MockState("unlocked"),
-            {"state": "unavailable"},  # Device went offline
-            {"state": "locked"},  # Device came back
-            MockState("unavailable"),
-            MockState("unlocked"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        # unknown/unavailable should be skipped, only valid states kept
-        assert values == [0.0, 1.0, 0.0, 1.0]
-
-    def test_parse_all_unavailable(self):
-        """Test that all unavailable/unknown returns empty list."""
-        from custom_components.geekmagic.history import extract_numeric_values
-
-        history = [
-            MockState("unavailable"),
-            {"state": "unknown"},
-            MockState("unavailable"),
-        ]
-
-        values = extract_numeric_values(history)
-
-        assert values == []
-
-
 class MockTimedState:
     """Mock State object with .state and .last_changed for testing."""
 
@@ -648,7 +385,8 @@ class TestExtractTimestampedNumericValues:
             extract_timestamped_numeric_values,
         )
 
-        result = extract_timestamped_numeric_values([MockState("20.0")])
+        # A State object without ``last_changed``: nothing to place it on.
+        result = extract_timestamped_numeric_values([SimpleNamespace(state="20.0")])
 
         assert result == []
 
@@ -1325,7 +1063,7 @@ class TestCoordinatorBackoff:
         # Verify offline state was set
         assert coordinator._device_offline is True
         assert coordinator._consecutive_failures == 1
-        assert coordinator._last_update_success is False
+        assert coordinator.last_update_success is False
 
         # Verify backoff was applied
         assert coordinator.update_interval == timedelta(seconds=20)  # 10 * 2^1

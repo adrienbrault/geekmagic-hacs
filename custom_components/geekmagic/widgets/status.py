@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -630,7 +630,11 @@ class StatusListWidget(Widget):
 
     def render_html(self, ctx: CellContext, state: WidgetState) -> str:
         """Render the status list widget."""
-        tm = metrics_for(ctx.theme)
+        # Names and states are plain spans, not the kit's .t-label: a
+        # theme that uppercases the kit (retro) must not be measured as
+        # caps here, or every row over-reserves width. The title rides
+        # .t-label and keeps ``fit_caption_sized``'s own measuring.
+        tm = replace(metrics_for(ctx.theme), uppercase=False)
         rows = self._resolve_rows(ctx, state)
         pad_x, pad_y = cell_padding(ctx)
         avail, usable_h = cell_box_px(ctx, pad_x, pad_y)

@@ -113,12 +113,14 @@ async def test_show_view_updates_the_display_select(
 ):
     panel, views, entry_id = await _setup(hass, aioclient_mock, hass_ws_client)
     select = (await panel.device())["entities"]["display"]
-    assert hass.states.get(select).state == "Clock"
+    assert (state := hass.states.get(select)) is not None
+    assert state.state == "Clock"
 
     await panel.call(type="geekmagic/devices/show_view", entry_id=entry_id, view_id=views[3])
     await hass.async_block_till_done()
 
-    assert hass.states.get(select).state == "Other"
+    assert (state := hass.states.get(select)) is not None
+    assert state.state == "Other"
 
 
 async def test_devices_list_brightness_is_the_one_on_the_device(

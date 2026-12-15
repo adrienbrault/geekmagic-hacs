@@ -340,7 +340,7 @@ boot, with no traceback, until the integration was deleted). Rules:
   and Core's `sys.path`) imports the package's submodules WITHOUT its
   `__init__`, so everything it reaches must stay HA-free: `htmldoc`,
   `engine`, `layouts/`, `widgets/`, `renderer`, `const`, `icons`,
-  `cellcheck`. It renders one neon 2x3 frame through `Layout.render`
+  `cellcheck`. It renders one neon 2x3 frame through `Layout.render_image`
   (its HTML cell runs `--text-shrink` down to the "…"), then lays its
   cells out as `cellcheck` does; a new engine capability adopted in
   production belongs in that frame too.
@@ -442,8 +442,8 @@ class Layout(ABC):
     def _calculate_slots(self) -> None:
         """Calculate slot rectangles (pure geometry)."""
 
-    def render(self, renderer, draw, widget_states) -> None:
-        """Composite backdrop + widget cells + overlay onto the canvas."""
+    def render_image(self, renderer, widget_states) -> Image.Image:
+        """Composite backdrop + widget cells + overlay engine-side."""
 ```
 
 ### AI agent tools (`ai/`, `llm.py`)
@@ -740,7 +740,7 @@ Tests are organized by component:
 - `tests/test_device.py` - HTTP client tests
 - `tests/test_renderer.py` - Canvas/encoding tests
 - `tests/test_config_flow.py` - Config flow and options flow tests
-- `tests/test_integration.py` - Integration setup/teardown tests
+- `tests/test_ha_integration.py` - Integration setup/teardown tests
 - `tests/widgets/test_widgets.py` - Widget tests
 - `tests/layouts/test_layouts.py` - Layout tests
 - `tests/test_panel_contract.py` - Panel ↔ widget contract (see below)
@@ -881,11 +881,10 @@ Use helper functions from `widgets/helpers.py` for common operations:
 ```python
 from ..widgets.helpers import (
     truncate_text,  # Truncate long text with ellipsis
-    estimate_max_chars,  # Estimate max chars that fit in pixel width
     format_number,  # Format with optional 1k/1M abbreviation
-    format_value_with_unit,  # Format "23°C" / "1.5k views"
     calculate_percent,  # Clamp value to 0..100 over a min/max range
-    parse_color,  # Coerce JSON list/tuple to RGB
+    parse_precision,  # Coerce a stored "decimal places" option to 0..5
+    stored_rgb,  # Coerce JSON list/tuple to RGB
     get_binary_sensor_icon,  # MDI icon by binary_sensor device_class
     get_domain_state_icon,  # MDI icon by domain + state
     translate_binary_state,  # Localized "Open"/"Closed" etc.

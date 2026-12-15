@@ -14,6 +14,7 @@ from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.util import dt as dt_util
 from PIL import Image
 
+from custom_components.geekmagic import frame as frame_module
 from custom_components.geekmagic.const import SUPERSAMPLE_SCALE
 from custom_components.geekmagic.frame import FrameInputs
 from custom_components.geekmagic.view import build_layout, layout_widgets
@@ -339,3 +340,73 @@ async def test_radar_map_comes_from_the_widget_s_map_style(hass, aioclient_mock,
         c[1].host for c in aioclient_mock.mock_calls if not RADAR_TILE_RE.match(str(c[1]))
     } - {"api.librewxr.net"}
     assert map_hosts == {host}
+
+
+async def test_gather_releases_the_buffers_no_widget_reads(hass):
+    """``FrameInputs`` outlives its view: a removed widget must not pin its
+    snapshot, album art, history or forecast until the integration reloads."""
+    inputs = FrameInputs(hass)
+    inputs.camera_images["camera.gone"] = b"snap"
+    inputs.media_images["media_player.gone"] = b"art"
+    inputs.chart_history[("sensor.gone", 24.0)] = [1.0]
+    inputs.candlestick_data[("sensor.gone", 900, 20)] = [(1.0, 2.0, 3.0, 4.0)]
+    inputs.weather_forecasts["weather.gone"] = FORECAST
+
+    await inputs.async_gather([])
+
+    assert inputs.camera_images == {}
+    assert inputs.media_images == {}
+    assert inputs.chart_history == {}
+    assert inputs.candlestick_data == {}
+    assert inputs.weather_forecasts == {}
+
+
+async def test_a_widget_it_still_reads_keeps_its_buffer(hass, aioclient_mock):
+    """The prune is by what the frame reads, not by whether a fetch succeeded."""
+    hass.states.async_set(WEATHER, "rainy")
+
+    async def get_forecasts(call: ServiceCall):
+        return {call.data["entity_id"]: {"forecast": FORECAST}}
+
+    hass.services.async_register(
+        "weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY
+    )
+    cache = frame_module.get_forecast_cache(hass)
+    await cache.async_get(WEATHER)
+
+    inputs = FrameInputs(hass)
+    inputs.weather_forecasts["weather.gone"] = FORECAST
+    await inputs.async_gather(
+        layout_widgets(
+            build_layout(
+                {
+                    "layout": "fullscreen",
+                    "widgets": [{"type": "weather", "slot": 0, "entity_id": WEATHER}],
+                }
+            )
+        )
+    )
+
+    assert inputs.weather_forecasts == {WEATHER: FORECAST}
+
+
+async def test_the_forecast_cache_is_bounded(hass, monkeypatch):
+    """It is HA-wide and outlives every view: an entity nobody shows any
+    more must not keep its forecast for the life of the process."""
+    monkeypatch.setattr(frame_module, "MAX_FORECAST_ENTRIES", 2)
+    cache = frame_module.ForecastCache(hass)
+
+    async def get_forecasts(call: ServiceCall):
+        return {call.data["entity_id"]: {"forecast": FORECAST}}
+
+    hass.services.async_register(
+        "weather", "get_forecasts", get_forecasts, supports_response=SupportsResponse.ONLY
+    )
+    for index in range(4):
+        entity = f"weather.w{index}"
+        hass.states.async_set(entity, "sunny")
+        assert await cache.async_get(entity) is not None
+
+    # Least recently read goes first, so what is on screen is what stays.
+    assert set(cache._forecasts) == {"weather.w2", "weather.w3"}
+    assert len(cache._used) <= 2

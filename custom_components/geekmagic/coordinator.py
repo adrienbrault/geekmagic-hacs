@@ -110,7 +110,7 @@ def _notification_seconds(value: object) -> float:
     if isinstance(value, bool) or value is None:
         return DEFAULT_NOTIFICATION_SECONDS
     try:
-        seconds = float(value)  # type: ignore[arg-type]
+        seconds = float(value)  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError, OverflowError):
         return DEFAULT_NOTIFICATION_SECONDS
     if not math.isfinite(seconds):
@@ -160,7 +160,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._current_screen: int = 0
         self._last_screen_change: float = time.time()
         self._last_image: bytes | None = None  # PNG bytes for camera preview
-        self._last_update_success: bool = False
         self._last_update_time: float | None = None
         self.config_entry = config_entry
         # Camera snapshots, album art, pictures, history, forecasts and
@@ -242,9 +241,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Initialize screens
         self._setup_screens()
         self._apply_update_interval()
-
-        # Create welcome layout for when no screens are configured
-        self._welcome_layout: Layout | None = None
 
     def _migrate_options(self, options: dict[str, Any]) -> dict[str, Any]:
         """Migrate old single-screen options to new multi-screen format.
@@ -410,8 +406,12 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """
         return self.hass.data.get(DOMAIN, {}).get("store")
 
-    def _create_welcome_layout(self) -> Layout:
+    def _create_welcome_layout(self, entity_count: int = 0) -> Layout:
         """Create a welcome layout showcasing widgets with HA info.
+
+        ``entity_count`` is snapshotted by the caller in the event loop:
+        the layouts render in an executor thread, where reading
+        ``hass.states`` is not safe.
 
         Returns:
             A HeroLayout with clock, HA version, and entity stats.
@@ -434,8 +434,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # text_primary values under text_secondary captions, in the
         # watchOS three-band style.
         for slot, label, text in (
-            (1, "HA", self._get_ha_version()),
-            (2, "Entities", str(self._get_entity_count())),
+            (1, "HA", ha_version),
+            (2, "Entities", str(entity_count)),
             (3, "Setup", "Ready"),
         ):
             layout.set_widget(
@@ -452,12 +452,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         return layout
 
-    def _get_ha_version(self) -> str:
-        """Get Home Assistant version string."""
-        return ha_version
-
     def _get_entity_count(self) -> int:
-        """Get total number of entities in Home Assistant."""
+        """Get total number of entities in Home Assistant (event loop only)."""
         try:
             return len(self.hass.states.async_all())
         except Exception:
@@ -519,6 +515,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             # it does for a view shown from the panel. View Cycling keeps
             # changing screens without this bump, so the recorder stays quiet.
             self.view_selection_serial += 1
+            # Out-of-cycle: nothing has rendered yet, so the preview the
+            # entities last saw is not this one (as in
+            # ``async_notify_options_changed``).
+            self._preview_just_updated = False
             self.async_update_listeners()
 
             await self.async_request_refresh()
@@ -570,7 +570,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self.set_display_mode("custom", index)
         self.view_selection_serial += 1
         # Entities (the display select) reflect the choice now, not after
-        # the debounced refresh renders it.
+        # the debounced refresh renders it. The preview has not changed
+        # yet either, so clear the last render's flag first.
+        self._preview_just_updated = False
         self.async_update_listeners()
         await self.async_refresh_display()
 
@@ -612,6 +614,20 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._hold.cancel()
             self._hold = None
 
+    async def async_shutdown(self) -> None:
+        """Stop the cycle and cancel what is scheduled for later.
+
+        ``DataUpdateCoordinator`` cancels its own refresh; the timed
+        ``show_view`` and the notification clear are ours, and one firing
+        after the entry unloaded would render against a coordinator HA no
+        longer has.
+        """
+        self.cancel_hold()
+        if self._notification_clear_handle is not None:
+            self._notification_clear_handle.cancel()
+            self._notification_clear_handle = None
+        await super().async_shutdown()
+
     @callback
     def _end_hold(self, _now: datetime) -> None:
         """The hold's time is up: go back to what was on screen before."""
@@ -633,6 +649,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 )
                 return
             self.view_selection_serial += 1
+            self._preview_just_updated = False
             self.async_update_listeners()
             await self.async_request_refresh()
         elif hold.return_view_id in self._view_ids and hold.return_view_id != hold.view_id:
@@ -785,12 +802,17 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 widgets.append(notify_widget)
         return widgets
 
-    def _render_display(self, screen: int | None = None) -> tuple[bytes, bytes, str]:
+    def _render_display(
+        self, screen: int | None = None, entity_count: int = 0
+    ) -> tuple[bytes, bytes, str]:
         """Render the display image (runs in executor thread).
 
         Args:
             screen: Screen index to render, pinned by the caller in the
                 event loop (defaults to the current screen).
+            entity_count: Entity total for the welcome layout, pinned by
+                the caller in the event loop too — ``hass.states`` is not
+                readable from this thread.
 
         Returns:
             Tuple of (payload_bytes, png_preview, filename). The payload
@@ -809,7 +831,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 layout = self._create_notification_layout(self._notification_data)
         else:
             _LOGGER.debug("No screens configured, rendering welcome screen")
-            layout = self._create_welcome_layout()
+            layout = self._create_welcome_layout(entity_count)
 
         _LOGGER.debug(
             "Rendering layout %s with %d widgets",
@@ -909,6 +931,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         if restore_theme is not None:
             try:
                 await self.async_set_builtin_mode(restore_theme)
+                self._preview_just_updated = False
                 self.async_update_listeners()
             except Exception as err:
                 _LOGGER.warning(
@@ -1179,7 +1202,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
         except UpdateFailed:
             # Re-raise UpdateFailed without additional logging (already logged)
-            self._last_update_success = False
+            self.last_update_success = False
             self._invalidate_push()
             raise
         except Exception as err:
@@ -1188,7 +1211,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 # after it came back but before it was ready: probe again.
                 self._device_offline = True
                 return self._rebooting_status(err)
-            self._last_update_success = False
+            self.last_update_success = False
             self._invalidate_push()
             self._consecutive_failures += 1
             self._device_offline = True
@@ -1215,6 +1238,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # exactly that screen.
         render_screen = self._current_screen
         render_epoch = self._push_epoch
+        # The welcome layout's entity count too: it is the one input the
+        # executor render reads from HA itself.
+        entity_count = self._get_entity_count()
         await self._async_gather_inputs(render_screen)
 
         if (inactive := self._inactive_cycle_result()) is not None:
@@ -1223,7 +1249,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Render image in executor to avoid blocking the event loop
         # (Pillow image operations are CPU-intensive)
         payload, png_data, filename = await self.hass.async_add_executor_job(
-            self._render_display, render_screen
+            self._render_display, render_screen, entity_count
         )
 
         _LOGGER.debug(
@@ -1263,7 +1289,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._preview_just_updated = True
 
         # Track success status
-        self._last_update_success = True
+        self.last_update_success = True
         self._last_update_time = time.time()
         if uploaded:
             # Only a push proves the dashboard is back on screen.
@@ -1568,16 +1594,6 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         return self.device.firmware_version
 
     @property
-    def last_update_success(self) -> bool:
-        """Check if last update was successful."""
-        return self._last_update_success
-
-    @last_update_success.setter
-    def last_update_success(self, value: bool) -> None:
-        """Set last update success status."""
-        self._last_update_success = value
-
-    @property
     def last_update_time(self) -> float | None:
         """Get timestamp of last successful update."""
         return self._last_update_time
@@ -1760,17 +1776,20 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         and ensures the device is in custom image mode.
         """
         async with self._device_mode_lock:
-            # If switching from builtin to custom, ensure device is in custom image mode
-            if self._display_mode == "builtin":
-                _LOGGER.debug("Switching from builtin to custom mode")
-                self._display_mode = "custom"
+            leaving_builtin = self._display_mode == "builtin"
             self._custom_display_requested = True
             # A manual refresh always re-pushes the frame, even if the theme
             # switch below fails
             self._invalidate_push()
 
-            # Ensure device is in custom image mode
+            # Ensure device is in custom image mode. Builtin mode is left
+            # only once the device took it: a theme switch that fails must
+            # not leave the coordinator rendering to a screen nobody sees
+            # (as in ``_async_leave_builtin_mode``).
             await self.device.set_theme_custom()
+            if leaving_builtin:
+                _LOGGER.debug("Switching from builtin to custom mode")
+                self._display_mode = "custom"
 
         # A manual refresh bypasses the forecast and picture caches
         get_forecast_cache(self.hass).invalidate()

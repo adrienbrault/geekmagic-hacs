@@ -92,8 +92,14 @@ class DeviceTransport:
     ) -> dict[str, object]:
         """Fetch a JSON object from the device."""
         session = await self.get_session()
-        kwargs = {"timeout": request_timeout} if request_timeout is not None else {}
-        async with session.get(f"{self.base_url}{path}", **kwargs) as response:
+        url = f"{self.base_url}{path}"
+        # timeout=None would disable the session's timeout, not inherit it.
+        request = (
+            session.get(url)
+            if request_timeout is None
+            else session.get(url, timeout=request_timeout)
+        )
+        async with request as response:
             response.raise_for_status()
             data = await response.json(content_type=None)
             if not isinstance(data, dict):
@@ -108,8 +114,13 @@ class DeviceTransport:
         """Fetch text from the device."""
         try:
             session = await self.get_session()
-            kwargs = {"timeout": request_timeout} if request_timeout is not None else {}
-            async with session.get(f"{self.base_url}{path}", **kwargs) as response:
+            url = f"{self.base_url}{path}"
+            request = (
+                session.get(url)
+                if request_timeout is None
+                else session.get(url, timeout=request_timeout)
+            )
+            async with request as response:
                 response.raise_for_status()
                 return await response.text()
         except aiohttp.ClientResponseError as err:
@@ -200,14 +211,20 @@ class DeviceTransport:
             raise RuntimeError("Raw fallback only supports HTTP devices")
 
         local_addr = (self.source_address, 0) if self.source_address else None
-        reader, writer = await asyncio.open_connection(host, port, local_addr=local_addr)
-        try:
+        # A device that accepts the socket and never answers would otherwise
+        # hang the refresh forever: this fallback has no aiohttp timeout.
+        async with asyncio.timeout(TIMEOUT.total):
+            reader, writer = await asyncio.open_connection(host, port, local_addr=local_addr)
             request = f"GET {path} HTTP/1.0\r\nHost: {self.host}\r\nConnection: close\r\n\r\n"
-            writer.write(request.encode("ascii"))
-            await writer.drain()
-            raw = await reader.read()
-        finally:
-            writer.close()
+            try:
+                writer.write(request.encode("ascii"))
+                await writer.drain()
+                raw = await reader.read()
+            finally:
+                # Close, but do not await the close under a pending
+                # cancellation: that would raise CancelledError over the
+                # TimeoutError the caller is waiting for.
+                writer.close()
             await writer.wait_closed()
 
         header, _, body = raw.partition(b"\r\n\r\n")

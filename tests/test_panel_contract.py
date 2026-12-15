@@ -25,7 +25,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from custom_components.geekmagic.frame import FrameInputs
 from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.layouts.grid import Grid2x2
-from custom_components.geekmagic.preview import MockHass
 from custom_components.geekmagic.renderer import Renderer
 from custom_components.geekmagic.view import build_layout
 from custom_components.geekmagic.widgets import WIDGET_CLASSES, WIDGET_TYPE_SCHEMAS, build_widget
@@ -38,6 +37,7 @@ from custom_components.geekmagic.widgets.base import (
 from custom_components.geekmagic.widgets.clock import ClockWidget
 from custom_components.geekmagic.widgets.state import WidgetState, build_entity_states
 from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+from tests.helpers import MockHass
 
 SHAPES: dict[str, Any] = json.loads(
     (Path(__file__).parent / "fixtures" / "panel_option_shapes.json").read_text()
@@ -283,8 +283,7 @@ def test_view_with_one_bad_colour_still_builds():
 
     states = _frame_states(make_hass(), {0: placed[0], 1: placed[1], 2: placed[2]})
     renderer = Renderer()
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     assert renderer.to_png(img)
 
 
@@ -339,7 +338,7 @@ def test_screen_still_renders_around_a_broken_widget(monkeypatch: pytest.MonkeyP
     """The device path: build every slot, resolve states, composite the frame."""
     monkeypatch.setitem(WIDGET_CLASSES, "unbuildable", _UnbuildableWidget)
     layout = Grid2x2()
-    widgets = {}
+    widgets: dict[int, Widget] = {}
     for config in (
         {"slot": 0, "type": "clock"},
         {"slot": 1, "type": "unbuildable"},
@@ -347,11 +346,12 @@ def test_screen_still_renders_around_a_broken_widget(monkeypatch: pytest.MonkeyP
     ):
         widget = build_widget(config)
         assert widget is not None
-        layout.set_widget(config["slot"], widget)
-        widgets[config["slot"]] = widget
+        slot = config["slot"]
+        assert isinstance(slot, int)
+        layout.set_widget(slot, widget)
+        widgets[slot] = widget
 
     states = _frame_states(make_hass(), widgets)
     renderer = Renderer()
-    img, draw = renderer.create_canvas()
-    layout.render(renderer, draw, states)
+    img = layout.render_image(renderer, states)
     assert renderer.to_png(img)
