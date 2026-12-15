@@ -2444,9 +2444,8 @@ class es {
     return this._undoStack = this._undoStack.slice(0, -1), this._typingField = null, this._draft = e.view, this._overrides = e.overrides, e;
   }
   setSlotOverride(e, i, s) {
-    var p, d;
     const r = String(i), n = this._overrides[e] ?? {}, a = { ...n[r] ?? {}, ...s }, o = {};
-    (p = a.entity_id) != null && p.trim() && (o.entity_id = a.entity_id.trim()), (d = a.label) != null && d.trim() && (o.label = a.label.trim());
+    a.entity_id && (o.entity_id = a.entity_id), a.label && (o.label = a.label);
     const l = { ...n };
     Object.keys(o).length ? l[r] = o : delete l[r];
     const h = { ...this._overrides };

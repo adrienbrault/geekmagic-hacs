@@ -169,8 +169,9 @@ export class EditorState {
     const prevDevice = this._overrides[entryId] ?? {};
     const merged: SlotOverride = { ...(prevDevice[key] ?? {}), ...patch };
     const next: SlotOverride = {};
-    if (merged.entity_id?.trim()) next.entity_id = merged.entity_id.trim();
-    if (merged.label?.trim()) next.label = merged.label.trim();
+    // Preserve raw input (including trailing spaces while typing); cleanedOverrides() trims on save/render.
+    if (merged.entity_id) next.entity_id = merged.entity_id;
+    if (merged.label) next.label = merged.label;
     const nextDevice = { ...prevDevice };
     if (Object.keys(next).length) nextDevice[key] = next;
     else delete nextDevice[key];

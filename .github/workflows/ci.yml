@@ -147,7 +147,7 @@ jobs:
 
       - name: Run TypeScript typecheck
         working-directory: custom_components/geekmagic/frontend
-        run: npm run typecheck
+        run: npm run typecheck && npm run typecheck:e2e
 
       - name: Run frontend tests
         working-directory: custom_components/geekmagic/frontend

@@ -338,33 +338,36 @@ describe("EditorState", () => {
   });
 
   describe("setSlotOverride", () => {
-    it("trims whitespace and drops empty overrides cleanly", () => {
+    it("preserves raw spaces while typing, trims in cleanedOverrides, and drops empty overrides", () => {
       const devices = [makeDevice("d1", "Desk", ["v1"])];
       const state = new EditorState(baseView(), devices);
 
-      // Whitespace-only values are dropped completely.
+      // Whitespace-only values are kept raw while typing but ignored by cleanedOverrides & dirty.
       state.setSlotOverride("d1", 1, { entity_id: "   ", label: "\t \n" });
-      expect(state.overrides).toEqual({});
       expect(state.cleanedOverrides("d1")).toEqual({});
       expect(state.dirty(devices)).toBe(false);
 
-      // Leading/trailing whitespace is trimmed.
+      // Trailing/leading spaces are preserved in raw overrides (so users can type multi-word labels),
+      // while cleanedOverrides() trims them.
       state.setSlotOverride("d1", 1, {
         entity_id: "  sensor.desk_temp  ",
-        label: "  Desk Temp  ",
+        label: "Living ",
       });
       expect(state.overrides).toEqual({
-        d1: { "1": { entity_id: "sensor.desk_temp", label: "Desk Temp" } },
+        d1: { "1": { entity_id: "  sensor.desk_temp  ", label: "Living " } },
       });
       expect(state.cleanedOverrides("d1")).toEqual({
-        "1": { entity_id: "sensor.desk_temp", label: "Desk Temp" },
+        "1": { entity_id: "sensor.desk_temp", label: "Living" },
       });
       expect(state.dirty(devices)).toBe(true);
 
       // Clearing one field keeps the other.
-      state.setSlotOverride("d1", 1, { label: "   " });
+      state.setSlotOverride("d1", 1, { label: "" });
       expect(state.overrides).toEqual({
-        d1: { "1": { entity_id: "sensor.desk_temp" } },
+        d1: { "1": { entity_id: "  sensor.desk_temp  " } },
+      });
+      expect(state.cleanedOverrides("d1")).toEqual({
+        "1": { entity_id: "sensor.desk_temp" },
       });
 
       // Clearing the remaining field removes both slot and device entry.
