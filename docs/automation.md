@@ -18,6 +18,7 @@ Entity IDs follow the device's name: a device named "Desk Display" gets `number.
 | `switch.<device>_view_cycling` | Switch | Automatically rotate through the assigned views, stepping over [skipped](#showing-and-skipping-views) ones (off by default; turning it on starts at 30 s) |
 | `number.<device>_view_cycle_interval` | Number | Seconds between views when cycling (0-300 in 1 s steps, 0 = manual only). An interval shorter than the refresh interval also sets how often the display renders while cycling. The interval counts from the end of one upload, so each view stays up for the interval plus the time the next frame takes to render and upload (a couple of seconds) |
 | `switch.<device>_animations` | Switch | Render [animated widgets](html-widget.md#animated-widgets-opt-in) as GIFs (off by default) |
+| `switch.<device>_send_all_views` | Switch | SmallTV-PRO only: send every assigned view to the device, so a tap [browses them](devices/README.md#browsing-views-with-the-touch-button) and View Cycling runs on the device (off by default) |
 | `number.<device>_refresh_interval` | Number | Seconds between renders (1-300) |
 | `number.<device>_image_quality` | Number | JPEG quality of uploaded frames (1-95) |
 | `select.<device>_display_rotation` | Select | Rotate the rendered image (0°, 90°, 180°, 270°) |
@@ -38,11 +39,13 @@ Entity IDs follow the device's name: a device named "Desk Display" gets `number.
 | `sensor.<device>_status` | Sensor | Connection status, with the host, refresh interval and number of assigned views as attributes |
 | `sensor.<device>_storage_used` | Sensor | Device storage usage percentage |
 | `sensor.<device>_storage_free` | Sensor | Free storage in kB |
-| `image.<device>_display_preview` | Image | The frame most recently sent to the display |
+| `image.<device>_display_preview` | Image | The frame most recently sent to the display. With Send All Views on: every view, side by side |
 
 ## Flash memory writes
 
 Every upload is a write to the device's flash memory. A frame identical to the one already on the screen is not uploaded again: a static dashboard is re-sent only every 5 minutes (in case the device rebooted or was switched to another mode), plus right after a manual refresh, a settings change, a notification, or the device coming back online. Content that changes on every refresh (a clock with seconds, a live camera) is still uploaded every time, and so is every view change while View Cycling is on, so a longer refresh or cycle interval and the Active switch below remain the main levers.
+
+With Send All Views on, each view that changed is uploaded, at most once a minute for the views not in `dashboard.jpg`: up to *views × updates* writes. View Cycling adds none, since the device moves between pictures it already has.
 
 ## Presence-based sleep/wake
 

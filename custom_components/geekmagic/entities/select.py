@@ -67,6 +67,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
         self._last_display_mode: str | None = None
         # Explicit view changes from elsewhere (the panel) are written too
         self._last_selection_serial: int | None = None
+        self._last_device_cycles: bool | None = None
         # Availability last written: the device going offline or coming
         # back must reach the state machine even when nothing else changed.
         self._last_available: bool | None = None
@@ -110,6 +111,10 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
                     return mode_name
             return "Clock"
 
+        # The device cycles by itself and doesn't say which view is up
+        if self.coordinator.device_cycle_interval:
+            return None
+
         # In custom mode - return current view name
         view_names = self._get_custom_view_names()
         if not view_names:
@@ -152,17 +157,20 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
         - User explicitly selects an option (in async_select_option)
         - Available options change (views added/removed)
         - The display switches between a built-in mode and custom views
+        - The device starts or stops cycling by itself (Send All Views)
         - The entity becomes available or unavailable (device offline/back)
         """
         current_options = self.options
         display_mode = self.coordinator.display_mode
         selection_serial = self.coordinator.view_selection_serial
         available = self.available
+        device_cycles = bool(self.coordinator.device_cycle_interval)
         if (
             self._last_options is None
             or current_options != self._last_options
             or display_mode != self._last_display_mode
             or selection_serial != self._last_selection_serial
+            or device_cycles != self._last_device_cycles
             or available != self._last_available
         ):
             # First update, options changed (views added/removed), the
@@ -173,6 +181,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
             self._last_available = available
             self._last_display_mode = display_mode
             self._last_selection_serial = selection_serial
+            self._last_device_cycles = device_cycles
             self.async_write_ha_state()
         # Otherwise: do NOT write state (cycling doesn't trigger recorder)
 

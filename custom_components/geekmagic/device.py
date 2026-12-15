@@ -251,6 +251,10 @@ class GeekMagicDevice:
         """Return whether the stock firmware image album contains filename."""
         return await self._stock_profile("image existence check").image_exists(filename)
 
+    async def select_album_image(self, filename: str) -> None:
+        """Show one picture of the album and stop its slideshow."""
+        await self._stock_profile("album picture selection").select_album_image(filename)
+
     async def keep_only_pro_image(self, filename: str) -> None:
         """Delete every Pro album file except filename."""
         await self._stock_profile("managed album cleanup").keep_only_image(filename)

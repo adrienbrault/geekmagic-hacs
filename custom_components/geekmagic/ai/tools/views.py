@@ -102,7 +102,7 @@ class GetViewsTool(ReadOnlyTool):
                         if (overrides := options.get(CONF_VIEW_OVERRIDES))
                         else {}
                     ),
-                    "current_view_id": coordinator.current_view_id if coordinator else None,
+                    "current_view_id": coordinator.view_on_screen if coordinator else None,
                     **display_settings(options),
                 }
             )

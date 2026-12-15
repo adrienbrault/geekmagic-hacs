@@ -219,8 +219,11 @@ export class GmDeviceCard extends LitElement {
                         : nothing}
                     </div>`
                   : html`<div class="now">
-                      <span class="now-label">Now showing</span>
-                      <strong class="ellipsis now-view">${current?.name ?? (this._rotation.length ? "—" : "Welcome screen")}</strong>
+                      ${device.device_cycle_interval
+                        ? html`<span class="now-label">Cycling on the display</span>
+                            <strong class="ellipsis now-view">every ${formatSeconds(device.device_cycle_interval)}</strong>`
+                        : html`<span class="now-label">Now showing</span>
+                            <strong class="ellipsis now-view">${current?.name ?? (this._rotation.length ? "—" : "Welcome screen")}</strong>`}
                       ${this._rotation.length > 1
                         ? html`<span class="stepper">
                             <ha-icon-button .path=${mdi.prev} label="Previous view" @click=${() =>
@@ -316,7 +319,9 @@ export class GmDeviceCard extends LitElement {
     const rotation = this._rotation.filter((id) => byId.has(id));
     const cycling = this._state("view_cycling")?.state === "on";
     const unassigned = this.views.filter((v) => !this._rotation.includes(v.id));
-    const onScreen = this.device.display_mode === "builtin" ? null : this.device.current_view_id;
+    // Unknown while the display cycles by itself
+    const onScreen =
+      this.device.display_mode === "builtin" || this.device.device_cycle_interval ? null : this.device.current_view_id;
     const skippedCount = rotation.filter((id) => this._skipped.includes(id)).length;
     return html`<div class="rotation">
       <div class="rotation-head">

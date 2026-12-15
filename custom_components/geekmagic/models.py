@@ -128,6 +128,7 @@ class FirmwareCapabilities:
     brightness_range: tuple[int, int] = (0, 100)
     user_warnings: tuple[str, ...] = ()
     requires_managed_album: bool = False
+    supports_send_all_views: bool = False
 
 
 def brightness_to_percent(raw: int, brightness_range: tuple[int, int]) -> int:
@@ -162,3 +163,5 @@ class RenderedDashboardRequest:
     filename: str
     allow_destructive_album_management: bool = False
     try_menu_navigation: bool = False
+    # Managed album cleanup also spares the files whose name starts with this
+    keep_prefix: str | None = None
