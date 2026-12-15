@@ -1,22 +1,4 @@
-"""A text widget's own Entity option wins over a leftover entity_id.
-
-``TextWidget.__init__`` documents the option as the stronger binding
-("from options, takes precedence over widget entity_id"), and the panel
-agrees: this widget type sets ``needs_entity: False``, so its schema's
-"Entity (dynamic text)" option is the only entity control the editor ever
-shows for it.
-
-A widget-level ``entity_id`` can still be there. The panel carries it over
-when a slot's type changes (``setWidgetType`` keeps ``entity_id``), so
-turning an Entity widget on ``sensor.a`` into a Text widget leaves
-``entity_id: sensor.a`` stored — and ``_get_text`` read that first. The
-entity picked in the option was then silently ignored: the cell kept
-showing the old sensor's value.
-
-The option is now read first, with the widget-level id kept as the
-fallback for a widget that has no option set (and for an option naming an
-entity Home Assistant no longer has, which resolves to nothing).
-"""
+"""Tests for TextWidget: entity option precedence over widget-level entity_id."""
 
 from __future__ import annotations
 
@@ -27,14 +9,14 @@ from typing import Any
 import pytest
 
 from custom_components.geekmagic.const import PLACEHOLDER_VALUE
-from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.text import TextWidget
-from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+
+from .conftest import ctx_for
 
 NOW = datetime(2026, 10, 15, 12, 0, tzinfo=UTC)
-CELL = CellContext(width=240, height=240, slot_index=0, theme=DEFAULT_THEME)
+CELL = ctx_for()
 
 # The hero block holds the widget's text in a fitted inner div.
 _HERO = re.compile(r'class="t-hero"[^>]*>.*?<div[^>]*>([^<]*)</div>')

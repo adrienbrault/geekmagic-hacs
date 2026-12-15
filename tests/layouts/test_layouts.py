@@ -1,13 +1,8 @@
 """Tests for layout classes."""
 
 import re
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import patch
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
-
 
 import pytest
 from PIL import Image

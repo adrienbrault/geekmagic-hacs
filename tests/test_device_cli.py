@@ -121,7 +121,6 @@ def test_parser_brightness_set() -> None:
     assert args.value == 80
 
 
-@pytest.mark.asyncio
 async def test_run_probe_uses_device_methods(capsys: pytest.CaptureFixture[str]) -> None:
     """Test probe calls detection, storage, and brightness methods."""
     device = _mock_device()
@@ -139,7 +138,6 @@ async def test_run_probe_uses_device_methods(capsys: pytest.CaptureFixture[str])
     assert "custom image theme: 4" in output
 
 
-@pytest.mark.asyncio
 async def test_run_render_test_uploads_rendered_dashboard() -> None:
     """Test render-test uploads through GeekMagicDevice."""
     device = _mock_device()
@@ -167,7 +165,6 @@ async def test_run_render_test_uploads_rendered_dashboard() -> None:
     device.close.assert_awaited_once()
 
 
-@pytest.mark.asyncio
 async def test_run_render_test_can_take_over_album() -> None:
     """Test render-test can explicitly clear the device album first."""
     device = _mock_device()
@@ -196,7 +193,6 @@ async def test_run_render_test_can_take_over_album() -> None:
     device.set_theme.assert_awaited_once_with(4)
 
 
-@pytest.mark.asyncio
 async def test_run_upload_file_uploads_path_bytes(tmp_path) -> None:
     """Test upload-file reads a path and uploads through GeekMagicDevice."""
     device = _mock_device()
@@ -224,7 +220,6 @@ async def test_run_upload_file_uploads_path_bytes(tmp_path) -> None:
     device.close.assert_awaited_once()
 
 
-@pytest.mark.asyncio
 async def test_run_upload_file_can_take_over_album(tmp_path) -> None:
     """Test upload-file takeover also exercises managed album upload."""
     device = _mock_device()
@@ -252,7 +247,6 @@ async def test_run_upload_file_can_take_over_album(tmp_path) -> None:
     device.set_album_display.assert_awaited_once_with(interval=5, gif_loop=1, autoplay=0)
 
 
-@pytest.mark.asyncio
 async def test_run_upload_file_can_try_enter_picture(tmp_path) -> None:
     """Test upload-file forwards the explicit Pro navigation flag."""
     device = _mock_device()
@@ -276,7 +270,6 @@ async def test_run_upload_file_can_try_enter_picture(tmp_path) -> None:
     assert request.try_menu_navigation is True
 
 
-@pytest.mark.asyncio
 async def test_run_render_test_stops_before_unsupported_mutation() -> None:
     """Test unsupported devices are not mutated by render-test."""
     device = _mock_device()
@@ -299,7 +292,6 @@ async def test_run_render_test_stops_before_unsupported_mutation() -> None:
     device.close.assert_awaited_once()
 
 
-@pytest.mark.asyncio
 async def test_run_upload_file_can_skip_restore(tmp_path) -> None:
     """Test upload-file can intentionally leave settings changed."""
     device = _mock_device()
@@ -317,7 +309,6 @@ async def test_run_upload_file_can_skip_restore(tmp_path) -> None:
     device.set_brightness.assert_not_awaited()
 
 
-@pytest.mark.asyncio
 async def test_run_brightness_set_uses_device_method() -> None:
     """Test brightness set calls GeekMagicDevice."""
     device = _mock_device()

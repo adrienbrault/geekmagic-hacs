@@ -9,10 +9,8 @@ drift apart again.
 
 import asyncio
 import base64
-import sys
 import time
 from io import BytesIO
-from pathlib import Path
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,8 +20,6 @@ from homeassistant.components.media_player import MediaPlayerEntity, MediaPlayer
 from homeassistant.setup import async_setup_component
 from PIL import Image
 from pytest_homeassistant_custom_component.common import setup_test_component_platform
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from custom_components.geekmagic.const import LAYOUT_FULLSCREEN, THEME_WATCHOS
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator

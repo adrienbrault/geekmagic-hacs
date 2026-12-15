@@ -66,7 +66,6 @@ def test_second_screen_is_the_second_live_view(coordinator):
     assert coordinator.current_view_id == "view_garden"
 
 
-@pytest.mark.asyncio
 async def test_show_view_reaches_the_view_it_names(coordinator):
     """Showing Garden now must render Garden, not land past the last screen."""
     await coordinator.async_show_view("view_garden")
@@ -76,7 +75,6 @@ async def test_show_view_reaches_the_view_it_names(coordinator):
     assert coordinator.current_view_id == "view_garden"
 
 
-@pytest.mark.asyncio
 async def test_show_view_refuses_a_view_the_store_lost(coordinator):
     """The deleted view has no screen to show, so it cannot be shown."""
     with pytest.raises(ValueError, match="has no screen"):

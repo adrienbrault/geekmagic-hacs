@@ -19,22 +19,19 @@ carries (inline pixel sizes), never on exact full strings.
 """
 
 import re
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
 
-from custom_components.geekmagic.htmldoc import CellContext, mdi_span
+from custom_components.geekmagic.htmldoc import mdi_span
 from custom_components.geekmagic.widgets._cardfit import cell_box, label_px
 from custom_components.geekmagic.widgets.base import WidgetConfig
 from custom_components.geekmagic.widgets.gauge import GaugeWidget
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
-from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
 from custom_components.geekmagic.widgets.weather import WeatherWidget
+
+from .conftest import ctx_for
 
 FIXED_NOW = datetime(2025, 12, 29, 13, 45, 30, tzinfo=UTC)
 
@@ -64,9 +61,7 @@ FORECAST = [
 SMALL_CELLS = [(69, 65), (72, 67), (72, 72), (74, 71), (111, 76), (111, 88), (111, 111)]
 
 
-def cell(width: int, height: int) -> CellContext:
-    """Cell context of a given size on the default theme."""
-    return CellContext(width=width, height=height, slot_index=0, theme=DEFAULT_THEME)
+cell = ctx_for
 
 
 def gauge(style: str, label: str = "CPU", **options: Any) -> GaugeWidget:

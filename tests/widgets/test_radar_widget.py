@@ -13,7 +13,6 @@ import pytest
 from custom_components.geekmagic.ai.render import gif_frames
 from custom_components.geekmagic.animation import frame_timing
 from custom_components.geekmagic.const import MAX_IMAGE_SIZE
-from custom_components.geekmagic.htmldoc import CellContext
 from custom_components.geekmagic.layouts.fullscreen import FullscreenLayout
 from custom_components.geekmagic.layouts.hero_simple import HeroSimpleLayout
 from custom_components.geekmagic.renderer import Renderer
@@ -23,6 +22,8 @@ from custom_components.geekmagic.widgets.radar import LOOP_SECONDS, credit_lines
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
 from custom_components.geekmagic.widgets.theme import get_theme
 from scripts.generate_samples import create_fake_radar
+
+from .conftest import ctx_for
 
 NEWEST = datetime(2026, 11, 16, 8, 20, tzinfo=UTC)
 NOW = NEWEST + timedelta(minutes=6)
@@ -43,14 +44,10 @@ def _widget(**options) -> RadarWidget:
     return RadarWidget(WidgetConfig(widget_type="radar", slot=0, options=options))
 
 
-def _ctx(width: int, height: int) -> CellContext:
-    return CellContext(width=width, height=height, slot_index=0, theme=THEME)
-
-
 def _render(widget, snapshot, width=240, height=240, *, now=NOW, entities=None) -> str:
     cell = _radar_cell(snapshot, (0, 0, width, height), widget) if snapshot is not None else None
     state = WidgetState(radar=cell, now=now, entities=entities or {})
-    return widget.render_html(_ctx(width, height), state)
+    return widget.render_html(ctx_for(width, height, theme=THEME), state)
 
 
 # --- options ----------------------------------------------------------------------
@@ -312,7 +309,7 @@ def test_the_full_openstreetmap_credit_wraps_into_the_cell(snapshot, theme, size
     width, height = size
     widget = _widget()
     cell = _radar_cell(snapshot, (0, 0, width, height), widget)
-    ctx = CellContext(width=width, height=height, slot_index=0, theme=get_theme(theme))
+    ctx = ctx_for(width, height, theme=theme)
     html = widget.render_html(ctx, WidgetState(radar=cell, now=NOW))
 
     lines = re.findall(r'<div style="white-space:nowrap">([^<]*)</div>', html)

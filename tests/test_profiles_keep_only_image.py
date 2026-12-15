@@ -30,7 +30,6 @@ def deleted(transport: FakeTransport) -> list[str]:
     return [path for path, _action in transport.checked if path.startswith("/delete?file=")]
 
 
-@pytest.mark.asyncio
 async def test_keeps_the_album_when_the_upload_is_missing() -> None:
     """A listing without our frame leaves every picture alone."""
     transport = album("holiday.jpg", "cat.jpg")
@@ -42,7 +41,6 @@ async def test_keeps_the_album_when_the_upload_is_missing() -> None:
     assert deleted(transport) == []
 
 
-@pytest.mark.asyncio
 async def test_deletes_the_other_pictures_when_the_upload_is_there() -> None:
     """The happy path still clears everything but our frame."""
     transport = album("holiday.jpg", "dashboard.jpg", "cat.jpg")
@@ -56,7 +54,6 @@ async def test_deletes_the_other_pictures_when_the_upload_is_there() -> None:
     ]
 
 
-@pytest.mark.asyncio
 async def test_an_empty_album_keeps_nothing_and_deletes_nothing() -> None:
     """Nothing to delete is not an error, but our frame is still missing."""
     transport = album()

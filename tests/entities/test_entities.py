@@ -166,7 +166,6 @@ class TestDisplaySelectCoordinatorUpdate:
         select._handle_coordinator_update()
         assert write_state.call_count == initial_call_count + 1
 
-    @pytest.mark.asyncio
     async def test_state_written_after_user_selection(self, mock_coordinator, mock_hass):
         """Test that state IS written after explicit user selection."""
         from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
@@ -183,7 +182,6 @@ class TestDisplaySelectCoordinatorUpdate:
         # State should be written after user selection
         write_state.assert_called()
 
-    @pytest.mark.asyncio
     async def test_state_written_after_custom_view_selection(self, mock_coordinator, mock_hass):
         """Test that state is written when user selects a custom view."""
         from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
@@ -229,7 +227,6 @@ class TestDisplaySelectCoordinatorUpdate:
         select._handle_coordinator_update()
         assert write_state.call_count == written + 1
 
-    @pytest.mark.asyncio
     async def test_next_screen_button_reaches_the_select(self, hass):
         """Next/Previous Screen is an explicit choice, not cycling.
 
@@ -310,7 +307,6 @@ class TestViewCyclingSwitchIsOn:
 class TestViewCyclingSwitchTurnOn:
     """Tests for ViewCyclingSwitch async_turn_on."""
 
-    @pytest.mark.asyncio
     async def test_turn_on_sets_default_interval_when_no_previous(
         self, mock_coordinator, mock_hass
     ):
@@ -334,7 +330,6 @@ class TestViewCyclingSwitchTurnOn:
         new_options = call_kwargs.kwargs.get("options") or call_kwargs[1].get("options")
         assert new_options[CONF_SCREEN_CYCLE_INTERVAL] == DEFAULT_CYCLE_ON_INTERVAL
 
-    @pytest.mark.asyncio
     async def test_turn_on_restores_previous_interval(self, mock_coordinator, mock_hass):
         """Test async_turn_on restores previous interval after turn_off/turn_on cycle."""
         from custom_components.geekmagic.entities.switch import GeekMagicViewCyclingSwitch
@@ -361,7 +356,6 @@ class TestViewCyclingSwitchTurnOn:
         new_options = call_kwargs.kwargs.get("options") or call_kwargs[1].get("options")
         assert new_options[CONF_SCREEN_CYCLE_INTERVAL] == 45
 
-    @pytest.mark.asyncio
     async def test_turn_on_is_noop_when_already_on(self, mock_coordinator, mock_hass):
         """Test async_turn_on is no-op when already on."""
         from custom_components.geekmagic.entities.switch import GeekMagicViewCyclingSwitch
@@ -381,7 +375,6 @@ class TestViewCyclingSwitchTurnOn:
 class TestViewCyclingSwitchTurnOff:
     """Tests for ViewCyclingSwitch async_turn_off."""
 
-    @pytest.mark.asyncio
     async def test_turn_off_sets_interval_to_zero(self, mock_coordinator, mock_hass):
         """Test async_turn_off sets interval to 0 and stores previous value."""
         from custom_components.geekmagic.entities.switch import GeekMagicViewCyclingSwitch
@@ -403,7 +396,6 @@ class TestViewCyclingSwitchTurnOff:
         # Should store previous interval
         assert switch._last_interval == 60
 
-    @pytest.mark.asyncio
     async def test_turn_off_is_noop_when_already_off(self, mock_coordinator, mock_hass):
         """Test async_turn_off is no-op when already off."""
         from custom_components.geekmagic.entities.switch import GeekMagicViewCyclingSwitch
@@ -442,7 +434,6 @@ class TestViewCyclingSwitchLastInterval:
         ):
             await switch.async_added_to_hass()
 
-    @pytest.mark.asyncio
     async def test_remembers_the_interval_when_the_number_entity_zeroes_it(
         self, mock_coordinator, mock_hass
     ):
@@ -484,7 +475,6 @@ class TestViewCyclingSwitchLastInterval:
 
         assert switch.extra_restore_state_data.as_dict() == {"interval": 900}
 
-    @pytest.mark.asyncio
     async def test_restores_the_interval_after_a_restart(self, mock_coordinator, mock_hass):
         """Test a restart between off and on keeps the user's interval."""
         from homeassistant.helpers.restore_state import RestoredExtraData
@@ -504,7 +494,6 @@ class TestViewCyclingSwitchLastInterval:
         new_options = call_kwargs.kwargs.get("options") or call_kwargs[1].get("options")
         assert new_options[CONF_SCREEN_CYCLE_INTERVAL] == 900
 
-    @pytest.mark.asyncio
     async def test_restart_falls_back_when_nothing_usable_is_stored(
         self, mock_coordinator, mock_hass
     ):
@@ -530,7 +519,6 @@ class TestViewCyclingSwitchLastInterval:
             new_options = call_kwargs.kwargs.get("options") or call_kwargs[1].get("options")
             assert new_options[CONF_SCREEN_CYCLE_INTERVAL] == DEFAULT_CYCLE_ON_INTERVAL
 
-    @pytest.mark.asyncio
     async def test_the_running_interval_wins_over_the_stored_one(self, mock_coordinator, mock_hass):
         """Test a stored interval cannot resurrect an older value.
 
@@ -612,7 +600,6 @@ class TestActiveSwitchIsOn:
 class TestActiveSwitchTurnOff:
     """Tests for ActiveSwitch async_turn_off."""
 
-    @pytest.mark.asyncio
     async def test_turn_off_calls_set_active_false(self, mock_coordinator):
         """Test async_turn_off calls coordinator.async_set_active(False)."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch
@@ -629,7 +616,6 @@ class TestActiveSwitchTurnOff:
 class TestActiveSwitchTurnOn:
     """Tests for ActiveSwitch async_turn_on."""
 
-    @pytest.mark.asyncio
     async def test_turn_on_calls_set_active_true(self, mock_coordinator):
         """Test async_turn_on calls coordinator.async_set_active(True)."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch
@@ -665,7 +651,6 @@ class TestActiveSwitchRestore:
         ):
             await switch.async_added_to_hass()
 
-    @pytest.mark.asyncio
     async def test_restores_paused_state_after_restart(self, mock_coordinator):
         """Test a previously-off switch re-pauses the coordinator on startup."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch
@@ -680,7 +665,6 @@ class TestActiveSwitchRestore:
 
         mock_coordinator.async_restore_paused.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_does_not_pause_when_last_state_on(self, mock_coordinator):
         """Test a previously-on switch leaves the coordinator active."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch
@@ -695,7 +679,6 @@ class TestActiveSwitchRestore:
 
         mock_coordinator.async_restore_paused.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_does_not_pause_without_last_state(self, mock_coordinator):
         """Test first-ever startup (no stored state) leaves the coordinator active."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch
@@ -708,7 +691,6 @@ class TestActiveSwitchRestore:
 
         mock_coordinator.async_restore_paused.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_does_not_pause_when_already_paused(self, mock_coordinator):
         """Test restore is a no-op when the coordinator is already paused."""
         from custom_components.geekmagic.entities.switch import GeekMagicActiveSwitch

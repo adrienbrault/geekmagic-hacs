@@ -1,10 +1,5 @@
 """Tests for GeekMagic device client."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import aiohttp
@@ -115,7 +110,6 @@ class TestGeekMagicDevice:
         device = GeekMagicDevice("192.168.1.100", source_address="10.76.9.165")
         assert device.transport.source_address == "10.76.9.165"
 
-    @pytest.mark.asyncio
     async def test_get_state(self, mock_session, mock_response):
         """Test getting device state."""
         mock_response.json = AsyncMock(
@@ -130,7 +124,6 @@ class TestGeekMagicDevice:
         assert state.current_image == "/image/dashboard.jpg"
         mock_session.get.assert_called_once_with("http://192.168.1.100/app.json")
 
-    @pytest.mark.asyncio
     async def test_get_space(self, mock_session, mock_response):
         """Test getting storage info."""
         mock_response.json = AsyncMock(return_value={"total": 1048576, "free": 524288})
@@ -141,7 +134,6 @@ class TestGeekMagicDevice:
         assert space.total == 1048576
         assert space.free == 524288
 
-    @pytest.mark.asyncio
     async def test_get_brightness(self, mock_session, mock_response):
         """Test getting brightness."""
         # API returns brightness as string
@@ -153,7 +145,6 @@ class TestGeekMagicDevice:
         assert brightness == 71
         mock_session.get.assert_called_once_with("http://192.168.1.100/brt.json")
 
-    @pytest.mark.asyncio
     async def test_get_brightness_pro_uses_sys_path(self, mock_session, mock_response):
         """Test Pro brightness is read from the firmware's /.sys path."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -166,7 +157,6 @@ class TestGeekMagicDevice:
         assert brightness == 85
         mock_session.get.assert_called_once_with("http://192.168.1.100/.sys/brt.json")
 
-    @pytest.mark.asyncio
     async def test_get_state_pro_uses_sys_app_json(self, mock_session, mock_response):
         """Test Pro state is read from the firmware's /.sys path when present."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -181,7 +171,6 @@ class TestGeekMagicDevice:
         assert state.current_image is None
         mock_session.get.assert_called_once_with("http://192.168.1.100/.sys/app.json")
 
-    @pytest.mark.asyncio
     async def test_set_brightness(self, mock_session, mock_response):
         """Test setting brightness."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -189,7 +178,6 @@ class TestGeekMagicDevice:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?brt=80")
 
-    @pytest.mark.asyncio
     async def test_set_brightness_clamps_values(self, mock_session, mock_response):
         """Test brightness values are clamped to 0-100."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -200,7 +188,6 @@ class TestGeekMagicDevice:
         await device.set_brightness(-10)
         mock_session.get.assert_called_with("http://192.168.1.100/set?brt=0")
 
-    @pytest.mark.asyncio
     async def test_set_theme(self, mock_session, mock_response):
         """Test setting theme."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -208,7 +195,6 @@ class TestGeekMagicDevice:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?theme=3")
 
-    @pytest.mark.asyncio
     async def test_set_image(self, mock_session, mock_response):
         """Test setting displayed image."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -220,7 +206,6 @@ class TestGeekMagicDevice:
         assert "theme=3" in str(calls[0])
         assert "img=/image/dashboard.jpg" in str(calls[1])
 
-    @pytest.mark.asyncio
     async def test_set_image_pro_uses_picture_theme(self, mock_session, mock_response):
         """Test Pro devices configure an unset album once and use the picture theme."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -245,7 +230,6 @@ class TestGeekMagicDevice:
         assert len(calls) == 1
         assert "theme=4" in str(calls[0])
 
-    @pytest.mark.asyncio
     async def test_set_image_pro_can_explicitly_enter_picture(self, mock_session, mock_response):
         """Test Pro button navigation is opt-in for live diagnostics."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -267,7 +251,6 @@ class TestGeekMagicDevice:
         assert "page=1" in str(calls[3])
         assert "enter=-1" in str(calls[4])
 
-    @pytest.mark.asyncio
     async def test_keep_only_pro_image_deletes_other_album_files(self):
         """Test managed Pro album deletes every file except the HA dashboard."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -295,7 +278,6 @@ class TestGeekMagicDevice:
             ]
         )
 
-    @pytest.mark.asyncio
     async def test_upload_and_display_pro_managed_album_keeps_single_file(self):
         """Test managed Pro upload keeps only the uploaded dashboard image."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -319,7 +301,6 @@ class TestGeekMagicDevice:
             try_menu_navigation=False,
         )
 
-    @pytest.mark.asyncio
     async def test_display_rendered_dashboard_request_pro_respects_menu_flag(self):
         """Test rendered dashboard requests keep Pro menu navigation explicit."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -349,7 +330,6 @@ class TestGeekMagicDevice:
             try_menu_navigation=True,
         )
 
-    @pytest.mark.asyncio
     async def test_get_album_settings_pro_uses_sys_path(self, mock_session, mock_response):
         """Test Pro album settings are read from the firmware's /.sys path."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -364,7 +344,6 @@ class TestGeekMagicDevice:
         assert album.autoplay == 1
         mock_session.get.assert_called_once_with("http://192.168.1.100/.sys/album.json")
 
-    @pytest.mark.asyncio
     async def test_restore_settings_ultra_restores_image_when_known(
         self, mock_session, mock_response
     ):
@@ -387,7 +366,6 @@ class TestGeekMagicDevice:
             "http://192.168.1.100/set?img=/image/old.jpg",
         ]
 
-    @pytest.mark.asyncio
     async def test_restore_settings_pro_restores_album_and_theme(self, mock_session, mock_response):
         """Test restore puts Pro brightness, album settings, and theme back."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -408,7 +386,6 @@ class TestGeekMagicDevice:
             "http://192.168.1.100/set?theme=6",
         ]
 
-    @pytest.mark.asyncio
     async def test_backup_and_clear_album_skips_profiles_without_bulk_clear(
         self, mock_session, mock_response
     ):
@@ -424,7 +401,6 @@ class TestGeekMagicDevice:
         assert await backup_and_clear_album(device, backup) is None
         mock_session.get.assert_not_called()
 
-    @pytest.mark.asyncio
     async def test_set_image_tolerates_image_selection_fail_body(
         self, mock_session, mock_response, caplog
     ):
@@ -456,7 +432,6 @@ class TestGeekMagicDevice:
         ]
         assert len(warnings) == 1
 
-    @pytest.mark.asyncio
     async def test_set_theme_raises_on_device_fail_body(self, mock_session, mock_response):
         """Test HTTP 200 with body FAIL is still a firmware rejection for themes."""
         mock_response.text = AsyncMock(return_value="FAIL")
@@ -466,7 +441,6 @@ class TestGeekMagicDevice:
         with pytest.raises(RuntimeError, match="Device rejected"):
             await device.set_theme(3)
 
-    @pytest.mark.asyncio
     async def test_upload(self, mock_session, mock_response):
         """Test uploading an image."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -478,7 +452,6 @@ class TestGeekMagicDevice:
         call_args = mock_session.post.call_args
         assert "doUpload" in call_args[0][0]
 
-    @pytest.mark.asyncio
     async def test_upload_png(self, mock_session, mock_response):
         """Test uploading a PNG image."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -488,7 +461,6 @@ class TestGeekMagicDevice:
 
         mock_session.post.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_upload_ignores_duplicate_content_length_error(self, mock_session):
         """Test upload ignores malformed HTTP with duplicate Content-Length."""
         import aiohttp
@@ -508,7 +480,6 @@ class TestGeekMagicDevice:
         # Should not raise - error is ignored
         await device.upload(image_data, "test.jpg")
 
-    @pytest.mark.asyncio
     async def test_upload_ignores_data_after_close_error(self, mock_session):
         """Test upload ignores malformed HTTP with data after Connection: close."""
         import aiohttp
@@ -528,7 +499,6 @@ class TestGeekMagicDevice:
         # Should not raise - error is ignored
         await device.upload(image_data, "test.jpg")
 
-    @pytest.mark.asyncio
     async def test_upload_tolerates_malformed_response_on_every_profile(self, mock_session):
         """The framing-error workaround lives in the transport, so no profile re-raises it."""
         from custom_components.geekmagic.const import (
@@ -550,7 +520,6 @@ class TestGeekMagicDevice:
             device = GeekMagicDevice("192.168.1.100", session=mock_session, model=model)
             await device.upload(b"\xff\xd8\xff\xe0", "test.jpg")
 
-    @pytest.mark.asyncio
     async def test_upload_still_raises_real_http_errors(self, mock_session):
         """Only the known framing violations are swallowed; a real 500 propagates."""
         error = aiohttp.ClientResponseError(
@@ -565,7 +534,6 @@ class TestGeekMagicDevice:
         with pytest.raises(aiohttp.ClientResponseError):
             await device.upload(b"\xff\xd8\xff\xe0", "test.jpg")
 
-    @pytest.mark.asyncio
     async def test_upload_and_display(self, mock_session, mock_response):
         """Test uploading and displaying an image."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -577,7 +545,6 @@ class TestGeekMagicDevice:
         assert mock_session.post.called
         assert mock_session.get.called
 
-    @pytest.mark.asyncio
     async def test_delete_file(self, mock_session, mock_response):
         """Test deleting a file."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -585,7 +552,6 @@ class TestGeekMagicDevice:
 
         mock_session.get.assert_called_with("http://192.168.1.100/delete?file=/image/old.jpg")
 
-    @pytest.mark.asyncio
     async def test_clear_images(self, mock_session, mock_response):
         """Test clearing all images."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -593,7 +559,6 @@ class TestGeekMagicDevice:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?clear=image")
 
-    @pytest.mark.asyncio
     async def test_test_connection_success(self, mock_session, mock_response):
         """Test connection test succeeds."""
         # Connection test uses /space.json endpoint (wider firmware support)
@@ -608,7 +573,6 @@ class TestGeekMagicDevice:
         assert result
         mock_session.get.assert_called_once_with("http://192.168.1.100/space.json")
 
-    @pytest.mark.asyncio
     async def test_test_connection_failure(self, mock_session, mock_response):
         """Test connection test fails gracefully with generic error."""
         mock_session.get.side_effect = aiohttp.ClientError("Connection refused")
@@ -622,7 +586,6 @@ class TestGeekMagicDevice:
         # ConnectionResult should be falsy when failed
         assert not result
 
-    @pytest.mark.asyncio
     async def test_test_connection_timeout(self, mock_session, mock_response):
         """Test connection test returns timeout error."""
         mock_session.get.side_effect = TimeoutError()
@@ -635,7 +598,6 @@ class TestGeekMagicDevice:
         assert result.message is not None
         assert "timed out" in result.message.lower()
 
-    @pytest.mark.asyncio
     async def test_test_connection_dns_error(self, mock_session, mock_response):
         """Test connection test returns DNS error."""
         # Create a DNS error with proper arguments
@@ -651,7 +613,6 @@ class TestGeekMagicDevice:
         assert result.message is not None
         assert "resolve" in result.message.lower()
 
-    @pytest.mark.asyncio
     async def test_test_connection_refused(self, mock_session, mock_response):
         """Test connection test returns connection refused error."""
         mock_session.get.side_effect = aiohttp.ClientConnectorError(
@@ -664,7 +625,6 @@ class TestGeekMagicDevice:
         assert result.success is False
         assert result.error == "connection_refused"
 
-    @pytest.mark.asyncio
     async def test_test_connection_http_error(self, mock_session, mock_response):
         """Test connection test returns HTTP error."""
         mock_session.get.side_effect = aiohttp.ClientResponseError(
@@ -679,7 +639,6 @@ class TestGeekMagicDevice:
         assert result.message is not None
         assert "500" in result.message
 
-    @pytest.mark.asyncio
     async def test_close_owned_session(self):
         """Test closing owned session."""
         with patch("aiohttp.ClientSession") as mock_cls:
@@ -693,7 +652,6 @@ class TestGeekMagicDevice:
 
             mock_session.close.assert_called_once()
 
-    @pytest.mark.asyncio
     async def test_close_external_session(self, mock_session):
         """Test not closing external session."""
         device = GeekMagicDevice("192.168.1.100", session=mock_session)
@@ -726,7 +684,6 @@ class TestDeviceModelDetection:
         device = GeekMagicDevice("192.168.1.100")
         assert device.model == MODEL_UNKNOWN
 
-    @pytest.mark.asyncio
     async def test_detect_model_pro(self, mock_session):
         """Test detecting Pro model via /.sys/app.json."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -753,7 +710,6 @@ class TestDeviceModelDetection:
         call_url = mock_session.get.call_args_list[-1][0][0]
         assert "/.sys/app.json" in call_url
 
-    @pytest.mark.asyncio
     async def test_detect_model_pro_v_json(self, mock_session):
         """Test detecting current Pro firmware via /v.json."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -777,7 +733,6 @@ class TestDeviceModelDetection:
         mock_session.get.assert_called_once()
         assert "/v.json" in mock_session.get.call_args[0][0]
 
-    @pytest.mark.asyncio
     async def test_detect_model_ultra(self, mock_session):
         """Test detecting Ultra model when Pro path fails."""
         from custom_components.geekmagic.const import MODEL_ULTRA
@@ -810,7 +765,6 @@ class TestDeviceModelDetection:
         assert result == MODEL_ULTRA
         assert device.model == MODEL_ULTRA
 
-    @pytest.mark.asyncio
     async def test_get_state_pro_missing_app_json_uses_last_known_state(self, mock_session):
         """Test Pro devices tolerate missing /app.json."""
         from custom_components.geekmagic.const import MODEL_PRO
@@ -837,7 +791,6 @@ class TestDeviceModelDetection:
         assert state.brightness is None
         assert state.current_image == "/image/dashboard.jpg"
 
-    @pytest.mark.asyncio
     async def test_navigate_next(self, mock_session):
         """Test Pro navigate next."""
         mock_response = MagicMock()
@@ -851,7 +804,6 @@ class TestDeviceModelDetection:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?page=1")
 
-    @pytest.mark.asyncio
     async def test_navigate_previous(self, mock_session):
         """Test Pro navigate previous."""
         mock_response = MagicMock()
@@ -865,7 +817,6 @@ class TestDeviceModelDetection:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?page=-1")
 
-    @pytest.mark.asyncio
     async def test_navigate_enter(self, mock_session):
         """Test Pro navigate enter."""
         mock_response = MagicMock()
@@ -879,7 +830,6 @@ class TestDeviceModelDetection:
 
         mock_session.get.assert_called_with("http://192.168.1.100/set?enter=-1")
 
-    @pytest.mark.asyncio
     async def test_reboot(self, mock_session):
         """Test Pro reboot."""
         mock_response = MagicMock()

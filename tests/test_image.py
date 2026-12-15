@@ -81,7 +81,6 @@ async def _refresh(coordinator, png: bytes) -> None:
         await coordinator.async_refresh()
 
 
-@pytest.mark.asyncio
 async def test_changed_render_updates_entity(wired):
     """New content on a periodic refresh bumps the entity and serves it."""
     coordinator, entity = wired
@@ -99,7 +98,6 @@ async def test_changed_render_updates_entity(wired):
     assert await entity.async_image() == b"png2"
 
 
-@pytest.mark.asyncio
 async def test_unchanged_render_does_not_touch_entity(wired):
     """An identical render leaves the entity state alone."""
     coordinator, entity = wired
@@ -113,7 +111,6 @@ async def test_unchanged_render_does_not_touch_entity(wired):
     assert entity.image_last_updated == first
 
 
-@pytest.mark.asyncio
 async def test_pause_and_restore_do_not_touch_entity(hass, wired):
     """Out-of-cycle notifications (pause, restored pause) are not updates."""
     coordinator, entity = wired
@@ -129,7 +126,6 @@ async def test_pause_and_restore_do_not_touch_entity(hass, wired):
     assert entity.image_last_updated == first
 
 
-@pytest.mark.asyncio
 async def test_back_to_back_upload_failures_do_not_lose_an_update(wired, preview_device):
     """HA only notifies listeners on the first of consecutive failed refreshes.
 

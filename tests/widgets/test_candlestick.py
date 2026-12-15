@@ -1,10 +1,6 @@
 """Tests for candlestick widget and OHLC aggregation."""
 
-import sys
 from datetime import UTC, datetime
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 import pytest
 

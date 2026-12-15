@@ -1,30 +1,35 @@
-"""State-aware icons: derived by the widget, never injected by the sample mock.
-
-Regression: ``MockStates`` injected the domain's plain default icon
-(``mdi:lock`` for every lock), which shadowed the widget's own state-aware
-resolution. ``samples/12_security.png`` therefore painted the garage door
-standing open with a closed padlock, and the light/fan "off" cells in
-``samples/18_domain_icons.png`` with their "on" glyph.
-
-The mock no longer injects anything (a real HA state object carries an
-``icon`` attribute only when set by hand), so samples exercise exactly the
-resolution a real dashboard does: device-class state icon, explicit
-``icon``, the domain's state→icon map, then the domain's plain glyph.
-"""
+"""Tests for state-aware icons, on_icon/off_icon overrides, and lock on/off state."""
 
 from __future__ import annotations
+
+from typing import Any
 
 import pytest
 
 from custom_components.geekmagic.htmldoc import CellContext
-from custom_components.geekmagic.icons import MDI_CODEPOINTS
-from custom_components.geekmagic.widgets.base import WidgetConfig
+from custom_components.geekmagic.icons import MDI_CODEPOINTS, get_mdi_char
+from custom_components.geekmagic.widgets import WIDGET_TYPE_SCHEMAS
+from custom_components.geekmagic.widgets.base import Widget, WidgetConfig
 from custom_components.geekmagic.widgets.entity import EntityWidget
-from custom_components.geekmagic.widgets.helpers import resolve_entity_icon
+from custom_components.geekmagic.widgets.helpers import (
+    ON_STATES,
+    get_domain_state_icon,
+    resolve_entity_icon,
+)
 from custom_components.geekmagic.widgets.state import EntityState, WidgetState
-from custom_components.geekmagic.widgets.status import StatusListWidget, _entity_status_icon
-from custom_components.geekmagic.widgets.theme import DEFAULT_THEME
+from custom_components.geekmagic.widgets.status import (
+    StatusListWidget,
+    StatusWidget,
+    _entity_status_icon,
+    _is_entity_on,
+)
 from scripts.mock_hass import MockHass, create_security_states
+
+from .conftest import ctx_for
+
+# ============================================================================
+# State-aware icons: derived by the widget, never injected by the sample mock
+# ============================================================================
 
 
 def _glyph(icon: str) -> str:
@@ -48,8 +53,7 @@ def _render_entity(
     """Render an Entity card for this state, as the device would."""
     widget = EntityWidget(WidgetConfig(widget_type="entity", slot=0, entity_id=entity_id))
     entity = EntityState(entity_id, state, attributes or {})
-    ctx = CellContext(width=size[0], height=size[1], slot_index=0, theme=DEFAULT_THEME)
-    return widget.render_html(ctx, WidgetState(entity=entity))
+    return widget.render_html(ctx_for(*size), WidgetState(entity=entity))
 
 
 class TestResolveEntityIcon:
@@ -181,8 +185,7 @@ class TestEntityWidgetPaintsStateIcons:
             )
         )
         entity = EntityState("lock.garage", "unlocked", {"friendly_name": "Garage"})
-        ctx = CellContext(width=240, height=240, slot_index=0, theme=DEFAULT_THEME)
-        fragment = widget.render_html(ctx, WidgetState(entity=entity))
+        fragment = widget.render_html(ctx_for(), WidgetState(entity=entity))
         assert _glyph("mdi:door-open") in fragment
         assert _glyph("mdi:lock-open-variant") not in fragment
 
@@ -261,7 +264,7 @@ class TestSecuritySampleReadsLocksStateAware:
                 },
             )
         )
-        ctx = CellContext(width=240, height=110, slot_index=0, theme=DEFAULT_THEME)
+        ctx = ctx_for(240, 110)
         state = WidgetState(
             entities={
                 entity_id: _entity(hass, entity_id)
@@ -277,3 +280,297 @@ class TestSecuritySampleReadsLocksStateAware:
             "mdi:lock-open-variant",
         ]
         assert [row.state_text for row in rows] == ["LOCKED", "LOCKED", "OPEN"]
+
+
+# ============================================================================
+# State-specific icons: on_icon / off_icon (issue #15)
+# ============================================================================
+
+ON = "mdi:lightbulb-on"
+# Not HA's own light-off glyph (mdi:lightbulb-off), so a fallback to the
+# HA icon can never pass for the configured one.
+OFF = "mdi:lightbulb-off-outline"
+GENERIC = "mdi:star"
+
+# Every Status layout carries the glyph: stack, strip, compact.
+_STATUS_CELLS = [(240, 240), (228, 74), (74, 56)]
+
+
+def _mdi_glyph(icon: str | None) -> str:
+    """The HTML entity mdi_span emits for an icon."""
+    assert icon
+    return f"&#x{ord(get_mdi_char(icon)):X};"
+
+
+def _light(state: str, **attrs: Any) -> EntityState:
+    return EntityState(
+        entity_id="light.lamp", state=state, attributes={"friendly_name": "Lamp", **attrs}
+    )
+
+
+def _render_on_off(
+    cls: type[Widget], entity: EntityState | None, ctx: CellContext | None = None, **options
+) -> str:
+    widget = cls(
+        WidgetConfig(
+            widget_type=cls.WIDGET_TYPE,
+            slot=0,
+            entity_id="light.lamp",
+            options=options,
+        )
+    )
+    return widget.render_html(ctx or ctx_for(), WidgetState(entity=entity))
+
+
+def test_icons_are_distinct() -> None:
+    """Guard the fixtures: every glyph used here must be its own character."""
+    ha_on = get_domain_state_icon("light", "on")
+    ha_off = get_domain_state_icon("light", "off")
+    assert ha_on
+    assert ha_off
+    glyphs = {_mdi_glyph(i) for i in (ON, OFF, GENERIC, ha_on, ha_off)}
+    assert len(glyphs) == 5
+
+
+@pytest.mark.parametrize("widget_type", ["status", "entity"])
+def test_schema_exposes_icon_pickers(widget_type: str) -> None:
+    options = {o["key"]: o for o in WIDGET_TYPE_SCHEMAS[widget_type]["options"]}
+    assert options["on_icon"]["type"] == "icon"
+    assert options["off_icon"]["type"] == "icon"
+    # No default: an unset state icon must fall through to `icon`.
+    assert "default" not in options["on_icon"]
+    assert "default" not in options["off_icon"]
+
+
+class TestStatusOnOffIcons:
+    @pytest.mark.parametrize("size", _STATUS_CELLS)
+    def test_on_state_uses_on_icon(self, size: tuple[int, int]) -> None:
+        html = _render_on_off(StatusWidget, _light("on"), ctx_for(*size), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(ON) in html
+        assert _mdi_glyph(OFF) not in html
+
+    @pytest.mark.parametrize("size", _STATUS_CELLS)
+    def test_off_state_uses_off_icon(self, size: tuple[int, int]) -> None:
+        html = _render_on_off(StatusWidget, _light("off"), ctx_for(*size), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(OFF) in html
+        assert _mdi_glyph(ON) not in html
+
+    def test_icon_only_mode(self) -> None:
+        html = _render_on_off(
+            StatusWidget, _light("on"), on_icon=ON, off_icon=OFF, show_status_text=False
+        )
+        assert _mdi_glyph(ON) in html
+
+    @pytest.mark.parametrize("state", ["open", "home", "up", "true"])
+    def test_every_on_state_counts(self, state: str) -> None:
+        html = _render_on_off(StatusWidget, _light(state), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(ON) in html
+
+    @pytest.mark.parametrize("state", ["unavailable", "unknown"])
+    def test_unavailable_follows_the_off_verdict(self, state: str) -> None:
+        """The widget already shows OFF in the off tint here; the glyph agrees."""
+        html = _render_on_off(StatusWidget, _light(state), on_icon=ON, off_icon=OFF)
+        assert ">OFF<" in html
+        assert _mdi_glyph(OFF) in html
+
+    def test_missing_entity_follows_the_off_verdict(self) -> None:
+        html = _render_on_off(StatusWidget, None, on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(OFF) in html
+
+    def test_state_icon_beats_generic_icon(self) -> None:
+        html = _render_on_off(StatusWidget, _light("on"), icon=GENERIC, on_icon=ON)
+        assert _mdi_glyph(ON) in html
+        assert _mdi_glyph(GENERIC) not in html
+
+    def test_unset_state_icon_falls_back_to_generic_icon(self) -> None:
+        html = _render_on_off(StatusWidget, _light("off"), icon=GENERIC, on_icon=ON)
+        assert _mdi_glyph(GENERIC) in html
+        assert _mdi_glyph(ON) not in html
+
+    def test_unset_state_icon_falls_back_to_ha_icon(self) -> None:
+        html = _render_on_off(StatusWidget, _light("off"), on_icon=ON)
+        assert _mdi_glyph(get_domain_state_icon("light", "off")) in html
+
+    def test_cleared_picker_falls_back(self) -> None:
+        """The icon picker stores "" when cleared — that is unset."""
+        html = _render_on_off(StatusWidget, _light("on"), icon=GENERIC, on_icon="", off_icon="")
+        assert _mdi_glyph(GENERIC) in html
+
+    @pytest.mark.parametrize("state", ["on", "off", "unavailable"])
+    @pytest.mark.parametrize("size", _STATUS_CELLS)
+    @pytest.mark.parametrize("base", [{}, {"icon": GENERIC}])
+    def test_existing_configs_render_identically(
+        self, state: str, size: tuple[int, int], base: dict[str, Any]
+    ) -> None:
+        legacy = _render_on_off(StatusWidget, _light(state), ctx_for(*size), **base)
+        unset = _render_on_off(
+            StatusWidget, _light(state), ctx_for(*size), **base, on_icon=None, off_icon=""
+        )
+        assert legacy == unset
+
+
+class TestEntityOnOffIcons:
+    def test_on_state_uses_on_icon(self) -> None:
+        html = _render_on_off(EntityWidget, _light("on"), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(ON) in html
+        assert _mdi_glyph(OFF) not in html
+
+    @pytest.mark.parametrize("state", ["off", "closed", "away", "idle", "paused"])
+    def test_muted_states_use_off_icon(self, state: str) -> None:
+        """ "Off" is exactly the set that greys the icon."""
+        html = _render_on_off(EntityWidget, _light(state), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(OFF) in html
+        assert _mdi_glyph(ON) not in html
+        assert "var(--muted)" in html
+
+    @pytest.mark.parametrize("state", ["playing", "heat", "42"])
+    def test_other_live_states_use_on_icon(self, state: str) -> None:
+        html = _render_on_off(EntityWidget, _light(state), on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(ON) in html
+
+    @pytest.mark.parametrize("state", ["unavailable", "unknown"])
+    def test_absent_states_are_neither_on_nor_off(self, state: str) -> None:
+        html = _render_on_off(EntityWidget, _light(state), icon=GENERIC, on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(GENERIC) in html
+        assert _mdi_glyph(ON) not in html
+        assert _mdi_glyph(OFF) not in html
+
+    def test_missing_entity_is_neither_on_nor_off(self) -> None:
+        html = _render_on_off(EntityWidget, None, icon=GENERIC, on_icon=ON, off_icon=OFF)
+        assert _mdi_glyph(GENERIC) in html
+        assert _mdi_glyph(OFF) not in html
+
+    def test_state_icon_beats_override(self) -> None:
+        html = _render_on_off(EntityWidget, _light("off"), icon=GENERIC, off_icon=OFF)
+        assert _mdi_glyph(OFF) in html
+        assert _mdi_glyph(GENERIC) not in html
+
+    def test_unset_state_icon_falls_back_to_override(self) -> None:
+        html = _render_on_off(EntityWidget, _light("on"), icon=GENERIC, off_icon=OFF)
+        assert _mdi_glyph(GENERIC) in html
+
+    def test_unset_state_icon_falls_back_to_entity_icon(self) -> None:
+        html = _render_on_off(EntityWidget, _light("on", icon="mdi:desk-lamp"), off_icon=OFF)
+        assert _mdi_glyph("mdi:desk-lamp") in html
+
+    def test_state_icon_shows_like_the_override_with_show_icon_off(self) -> None:
+        """A configured glyph is explicit, exactly like ``icon``."""
+        html = _render_on_off(EntityWidget, _light("on"), on_icon=ON, show_icon=False)
+        assert _mdi_glyph(ON) in html
+
+    @pytest.mark.parametrize("state", ["on", "off", "unavailable", "23.5"])
+    @pytest.mark.parametrize("base", [{}, {"icon": GENERIC}, {"show_icon": False}])
+    def test_existing_configs_render_identically(self, state: str, base: dict[str, Any]) -> None:
+        entity = _light(state, icon="mdi:desk-lamp")
+        legacy = _render_on_off(EntityWidget, entity, **base)
+        unset = _render_on_off(EntityWidget, entity, **base, on_icon="", off_icon=None)
+        assert legacy == unset
+
+
+# ============================================================================
+# Lock on/off state (locked = off, unlocked = on)
+# ============================================================================
+
+# A status list spends its height on rows, so the 74x56 cell drops the
+# state text for every row (see ``_state_text`` callers) and cannot say it.
+_LOCK_LIST_CELLS = [(240, 240), (228, 74)]
+
+
+def _lock(state: str) -> EntityState:
+    return EntityState(
+        entity_id="lock.front_door",
+        state=state,
+        attributes={"friendly_name": "Front Door"},
+    )
+
+
+def _render_lock(widget: Widget, state: WidgetState, width: int = 240, height: int = 240) -> str:
+    return widget.render_html(ctx_for(width, height), state)
+
+
+def _tint(html: str) -> dict[str, Any]:
+    """The colours a rendered cell asks for, for the tint assertion."""
+    return {"success": "var(--success)" in html, "muted": "var(--muted)" in html}
+
+
+class TestLockOnOffState:
+    """A lock reads as off when it is locked, on when it is unlocked."""
+
+    @pytest.mark.parametrize(
+        ("state", "expected"),
+        [("locked", False), ("unlocked", True), ("on", True), ("off", False), ("home", True)],
+    )
+    def test_on_states_match_home_assistant(self, state: str, expected: bool) -> None:
+        """The shared table agrees with how Home Assistant reads each state."""
+        entity = EntityState(entity_id="lock.front_door", state=state)
+        assert _is_entity_on(entity) is expected
+
+    def test_locked_is_not_an_on_state(self) -> None:
+        """``locked`` is the resting state of a lock, so it is not in the table."""
+        assert "locked" not in ON_STATES
+        assert "unlocked" in ON_STATES
+
+    @pytest.mark.parametrize(("width", "height"), _STATUS_CELLS)
+    def test_status_widget_tells_a_locked_lock_from_an_unlocked_one(
+        self, width: int, height: int
+    ) -> None:
+        """Every Status layout switches text and tint with the lock."""
+        widget = StatusWidget(
+            WidgetConfig(
+                widget_type="status",
+                slot=0,
+                entity_id="lock.front_door",
+                options={"on_text": "OPEN", "off_text": "SHUT"},
+            )
+        )
+
+        shut = _render_lock(widget, WidgetState(entity=_lock("locked")), width, height)
+        open_ = _render_lock(widget, WidgetState(entity=_lock("unlocked")), width, height)
+
+        assert "SHUT" in shut
+        assert "OPEN" not in shut
+        assert "OPEN" in open_
+        assert "SHUT" not in open_
+
+    @pytest.mark.parametrize(("width", "height"), _LOCK_LIST_CELLS)
+    def test_status_list_row_tells_a_locked_lock_from_an_unlocked_one(
+        self, width: int, height: int
+    ) -> None:
+        """A lock in a status list gets its own row text, not always the on one."""
+        widget = StatusListWidget(
+            WidgetConfig(
+                widget_type="status_list",
+                slot=0,
+                options={
+                    "entities": [{"entity_id": "lock.front_door"}],
+                    "on_text": "OPEN",
+                    "off_text": "SHUT",
+                },
+            )
+        )
+
+        shut = _render_lock(
+            widget, WidgetState(entities={"lock.front_door": _lock("locked")}), width, height
+        )
+        open_ = _render_lock(
+            widget, WidgetState(entities={"lock.front_door": _lock("unlocked")}), width, height
+        )
+
+        assert "SHUT" in shut
+        assert "OPEN" not in shut
+        assert "OPEN" in open_
+        assert "SHUT" not in open_
+
+    def test_a_locked_lock_is_not_tinted_as_success(self) -> None:
+        """The colour is the meaning here: a locked door must not read green."""
+        widget = StatusWidget(
+            WidgetConfig(
+                widget_type="status",
+                slot=0,
+                entity_id="lock.front_door",
+                options={"on_text": "OPEN", "off_text": "SHUT"},
+            )
+        )
+
+        assert _tint(_render_lock(widget, WidgetState(entity=_lock("locked"))))["success"] is False
+        assert _tint(_render_lock(widget, WidgetState(entity=_lock("unlocked"))))["success"] is True
