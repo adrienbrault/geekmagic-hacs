@@ -20,7 +20,6 @@ from custom_components.geekmagic import entity_images, transport
 from custom_components.geekmagic.const import (
     CONF_LAYOUT,
     CONF_WIDGETS,
-    DOMAIN,
     LAYOUT_CUSTOM,
     LAYOUT_GRID_2X2,
     THEME_WATCHOS,
@@ -426,7 +425,8 @@ async def test_update_refuses_overlapping_custom_slots(panel: _Panel) -> None:
 async def test_a_view_command_answers_when_the_integration_is_not_loaded(
     hass: HomeAssistant, hass_ws_client
 ) -> None:
-    """No bare ``hass.data[DOMAIN]["store"]`` KeyError into the connection."""
+    """No bare ``hass.data[STORE_KEY]`` KeyError into the connection."""
+    from custom_components.geekmagic.runtime import STORE_KEY
     from custom_components.geekmagic.websocket import async_register_websocket_commands
 
     async_register_websocket_commands(hass)
@@ -436,7 +436,7 @@ async def test_a_view_command_answers_when_the_integration_is_not_loaded(
 
     assert not msg["success"]
     assert msg["error"]["code"] == "integration_not_loaded"
-    assert DOMAIN not in hass.data or "store" not in hass.data[DOMAIN]
+    assert STORE_KEY not in hass.data
 
 
 # ---------------------------------------------------------------------------
@@ -528,10 +528,10 @@ async def test_assign_views_tool_shows_new_view_deterministically(
     from unittest.mock import AsyncMock
 
     from custom_components.geekmagic.ai.tools.displays import AssignViewsTool
-    from custom_components.geekmagic.runtime import get_coordinator
+    from custom_components.geekmagic.runtime import STORE_KEY, get_coordinator
 
     entry = await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
-    store: GeekMagicStore = hass.data[DOMAIN]["store"]
+    store: GeekMagicStore = hass.data[STORE_KEY]
     first = await store.async_create_view(name="First")
     second = await store.async_create_view(name="Second")
     coordinator = get_coordinator(hass, entry.entry_id)

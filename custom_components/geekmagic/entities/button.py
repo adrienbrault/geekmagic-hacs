@@ -6,27 +6,26 @@ import logging
 from typing import TYPE_CHECKING
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from ..const import DOMAIN
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
     from ..coordinator import GeekMagicCoordinator
+    from ..runtime import GeekMagicConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: GeekMagicConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up GeekMagic button entities."""
-    coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     entities: list[ButtonEntity] = [
         GeekMagicRefreshButton(coordinator),

@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from ..const import DOMAIN
 from ..runtime import get_coordinator, notify_coordinators_of_view_change
+from ..runtime import get_store as runtime_get_store
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -22,7 +23,10 @@ if TYPE_CHECKING:
 
 
 def get_store(hass: HomeAssistant) -> GeekMagicStore:
-    return hass.data[DOMAIN]["store"]
+    store = runtime_get_store(hass)
+    if store is None:
+        raise HomeAssistantError("GeekMagic is not set up")
+    return store
 
 
 def find_view(hass: HomeAssistant, ref: str) -> dict[str, Any]:

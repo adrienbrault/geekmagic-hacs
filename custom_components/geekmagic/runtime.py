@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.util.hass_dict import HassKey
+
 from .const import CONF_ASSIGNED_VIEWS, DOMAIN
 
 if TYPE_CHECKING:
@@ -19,12 +21,22 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .coordinator import GeekMagicCoordinator
+    from .store import GeekMagicStore
+
+type GeekMagicConfigEntry = ConfigEntry[GeekMagicCoordinator]
+
+STORE_KEY: HassKey[GeekMagicStore] = HassKey(f"{DOMAIN}_store")
 
 # Upper bound, in seconds, for each camera snapshot and album-art fetch of a
 # preview render. Shorter than the device's: the user is waiting on the
 # editor, and a slow picture should cost them the picture (placeholder or
 # text fallback), not the preview.
 PREVIEW_IMAGE_TIMEOUT = 5
+
+
+def get_store(hass: HomeAssistant) -> GeekMagicStore | None:
+    """Return the global view store, or None when the domain is not set up."""
+    return hass.data.get(STORE_KEY)
 
 
 def update_entry_options(
@@ -45,18 +57,24 @@ def update_entry_options(
 
 def get_coordinator(hass: HomeAssistant, entry_id: str) -> GeekMagicCoordinator | None:
     """The running coordinator of ``entry_id``, or None when there is none."""
-    data = hass.data.get(DOMAIN, {}).get(entry_id)
-    if data and hasattr(data, "device"):
-        return data
-    return None
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.domain != DOMAIN:
+        return None
+    return getattr(entry, "runtime_data", None)
+
+
+def iter_coordinators(hass: HomeAssistant) -> list[GeekMagicCoordinator]:
+    """Return all running coordinators across loaded GeekMagic config entries."""
+    return [
+        coordinator
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if (coordinator := getattr(entry, "runtime_data", None)) is not None
+    ]
 
 
 async def notify_coordinators_of_view_change(hass: HomeAssistant, view_id: str) -> None:
     """Tell every coordinator showing ``view_id`` that it changed."""
-    for key, data in hass.data.get(DOMAIN, {}).items():
-        if key == "store" or not hasattr(data, "device"):
-            continue
-        coordinator: GeekMagicCoordinator = data
+    for coordinator in iter_coordinators(hass):
         assigned = coordinator.options.get(CONF_ASSIGNED_VIEWS, [])
         if view_id in assigned:
             # Reload views from store and refresh display

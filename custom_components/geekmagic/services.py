@@ -23,7 +23,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
 from .const import CONF_SKIPPED_VIEWS, CONF_VIEW_OVERRIDES, DOMAIN
-from .coordinator import CONF_ASSIGNED_VIEWS, GeekMagicCoordinator
+from .coordinator import CONF_ASSIGNED_VIEWS
+from .runtime import get_coordinator, get_store
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant, ServiceCall
 
+    from .coordinator import GeekMagicCoordinator
     from .store import GeekMagicStore
 
 SERVICE_ADD_VIEW_TO_ROTATION = "add_view_to_rotation"
@@ -206,7 +208,7 @@ def _entries(hass: HomeAssistant, device_ids: list[str]) -> list[ConfigEntry]:
 
 
 def _store(hass: HomeAssistant) -> GeekMagicStore:
-    store = hass.data.get(DOMAIN, {}).get("store")
+    store = get_store(hass)
     if store is None:
         raise ServiceValidationError("GeekMagic is not set up")
     return store
@@ -254,8 +256,8 @@ def _resolve_view(hass: HomeAssistant, entry: ConfigEntry, ref: str) -> str:
 
 
 def _coordinator(hass: HomeAssistant, entry: ConfigEntry) -> GeekMagicCoordinator:
-    coordinator = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-    if not isinstance(coordinator, GeekMagicCoordinator):
+    coordinator = get_coordinator(hass, entry.entry_id)
+    if coordinator is None:
         raise ServiceValidationError(f"{entry.title} is not loaded")
     return coordinator
 

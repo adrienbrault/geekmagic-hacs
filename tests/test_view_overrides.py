@@ -19,6 +19,7 @@ from custom_components.geekmagic.const import (
 )
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 from custom_components.geekmagic.frame import FrameInputs, resolve_display_context
+from custom_components.geekmagic.runtime import STORE_KEY
 from custom_components.geekmagic.services import (
     normalize_view_overrides,
     set_view_overrides,
@@ -275,7 +276,7 @@ class TestCoordinatorAndWebsocketOverrides:
         }
         store = MagicMock()
         store.get_view = MagicMock(side_effect=lambda vid: shared_view if vid == "room" else None)
-        hass.data.setdefault(DOMAIN, {})["store"] = store
+        hass.data[STORE_KEY] = store
 
         device = MagicMock()
         device.host = "192.168.1.10"
@@ -308,7 +309,7 @@ class TestCoordinatorAndWebsocketOverrides:
             layout=LAYOUT_GRID_2X2,
             widgets=[{"type": "entity", "slot": 0, "entity_id": "sensor.living_temp"}],
         )
-        hass.data[DOMAIN] = {"store": store}
+        hass.data[STORE_KEY] = store
         async_register_websocket_commands(hass)
 
         entry = MockConfigEntry(

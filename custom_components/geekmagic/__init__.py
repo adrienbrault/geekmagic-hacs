@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -19,6 +18,7 @@ from .coordinator import GeekMagicCoordinator
 from .device import GeekMagicDevice
 from .engine_probe import async_engine_ready, async_start_engine_probe
 from .panel import async_register_panel
+from .runtime import STORE_KEY, GeekMagicConfigEntry, get_coordinator
 from .services import async_register_services
 from .store import GeekMagicStore
 from .websocket import async_register_websocket_commands
@@ -63,13 +63,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # down with it (issue #262).
     async_start_engine_probe(hass)
 
-    # Initialize domain data
-    hass.data.setdefault(DOMAIN, {})
-
     # Initialize global store for views
     store = GeekMagicStore(hass)
     await store.async_load()
-    hass.data[DOMAIN]["store"] = store
+    hass.data[STORE_KEY] = store
 
     # Register WebSocket commands
     async_register_websocket_commands(hass)
@@ -97,16 +94,15 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
             # Find config entry for this device
             for entry_id in device.config_entries:
-                if entry_id in hass.data[DOMAIN]:
-                    coordinator = hass.data[DOMAIN][entry_id]
-                    if isinstance(coordinator, GeekMagicCoordinator):
-                        try:
-                            await coordinator.trigger_notification(call.data)
-                        except Exception:
-                            _LOGGER.exception(
-                                "Failed to send notification to device %s",
-                                device_id,
-                            )
+                coordinator = get_coordinator(hass, entry_id)
+                if coordinator is not None:
+                    try:
+                        await coordinator.trigger_notification(call.data)
+                    except Exception:
+                        _LOGGER.exception(
+                            "Failed to send notification to device %s",
+                            device_id,
+                        )
 
     hass.services.async_register(DOMAIN, "notify", async_handle_notify)
     async_register_services(hass)
@@ -155,7 +151,7 @@ def _device_by_identifier(
     return None
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: GeekMagicConfigEntry) -> bool:
     """Set up GeekMagic from a config entry.
 
     Args:
@@ -166,7 +162,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         True if setup successful
     """
     # Ensure domain is set up
-    if DOMAIN not in hass.data:
+    if STORE_KEY not in hass.data:
         await async_setup(hass, {})
 
     host = entry.data[CONF_HOST]
@@ -215,9 +211,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.debug("Performing first refresh for %s", host)
     await coordinator.async_config_entry_first_refresh()
 
-    # Store coordinator
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    # Store coordinator on the config entry
+    entry.runtime_data = coordinator
 
     # Set up options update listener
     entry.async_on_unload(entry.add_update_listener(async_options_update_listener))
@@ -236,7 +231,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _async_migrate_preview_unique_id(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def _async_migrate_preview_unique_id(hass: HomeAssistant, entry: GeekMagicConfigEntry) -> None:
     """Re-key the preview image entity from the host to the config entry id.
 
     The host changes when a display gets a new DHCP lease and the user
@@ -269,7 +264,7 @@ def _async_migrate_preview_unique_id(hass: HomeAssistant, entry: ConfigEntry) ->
 
 def _async_cleanup_legacy_preview_device(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: GeekMagicConfigEntry,
     device: GeekMagicDevice,
 ) -> None:
     """Remove duplicate devices created by the old preview image identifier.
@@ -309,7 +304,7 @@ def _async_cleanup_legacy_preview_device(
         dev_reg.async_remove_device(legacy_device.id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: GeekMagicConfigEntry) -> bool:
     """Unload a config entry.
 
     Args:
@@ -325,16 +320,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Unload platforms
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
-    # Remove coordinator
-    if unload_ok and entry.entry_id in hass.data.get(DOMAIN, {}):
-        await hass.data[DOMAIN][entry.entry_id].async_shutdown()
-        del hass.data[DOMAIN][entry.entry_id]
+    # Shut down coordinator (HA clears entry.runtime_data automatically on unload)
+    if unload_ok:
+        await entry.runtime_data.async_shutdown()
         _LOGGER.debug("GeekMagic integration unloaded for %s", host)
 
     return unload_ok
 
 
-async def async_options_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_options_update_listener(hass: HomeAssistant, entry: GeekMagicConfigEntry) -> None:
     """Handle options update.
 
     Args:
@@ -343,7 +337,7 @@ async def async_options_update_listener(hass: HomeAssistant, entry: ConfigEntry)
     """
     host = entry.data.get(CONF_HOST, "unknown")
     _LOGGER.debug("Options updated for GeekMagic device %s", host)
-    coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     coordinator.update_options(dict(entry.options))
     # Entities reflect the change now; the render below can take seconds.
     coordinator.async_notify_options_changed()

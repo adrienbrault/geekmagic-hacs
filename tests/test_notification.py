@@ -234,7 +234,7 @@ class TestNotification:
             coord = GeekMagicCoordinator(hass, mock_dev, options)
             object.__setattr__(coord, "async_request_refresh", AsyncMock())
             coord.set_display_mode("builtin", 1)
-            hass.data[DOMAIN][entry.entry_id] = coord
+            entry.runtime_data = coord
             devices_and_coords.append((device.id, mock_dev, coord))
 
         with patch.object(hass.loop, "call_later"):

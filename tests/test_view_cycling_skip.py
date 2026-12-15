@@ -18,9 +18,9 @@ from custom_components.geekmagic.const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SKIPPED_VIEWS,
     CONF_WIDGETS,
-    DOMAIN,
 )
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+from custom_components.geekmagic.runtime import STORE_KEY
 
 VIEWS = ["view_a", "view_b", "view_c"]
 INTERVAL = 30
@@ -31,7 +31,7 @@ def store(hass):
     views = {view_id: {"name": view_id[-1].upper(), CONF_WIDGETS: []} for view_id in VIEWS}
     store = MagicMock()
     store.get_view = MagicMock(side_effect=views.get)
-    hass.data.setdefault(DOMAIN, {})["store"] = store
+    hass.data[STORE_KEY] = store
     return store
 
 
