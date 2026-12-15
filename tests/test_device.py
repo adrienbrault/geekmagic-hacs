@@ -19,8 +19,8 @@ from custom_components.geekmagic.device import (
     RenderedDashboardRequest,
     SpaceInfo,
 )
-from custom_components.geekmagic.live_transaction import restore_settings
 from custom_components.geekmagic.profiles import REBOOT_TIMEOUT
+from scripts.live_transaction import restore_settings
 
 
 @pytest.fixture
@@ -253,7 +253,9 @@ class TestGeekMagicDevice:
         # The user already turned Auto display off: it stays off.
         mock_response.json = AsyncMock(return_value={"i_i": "5", "gif_loop": "1", "autoplay": 0})
         device = GeekMagicDevice("192.168.1.100", session=mock_session, model=MODEL_PRO)
-        with patch("custom_components.geekmagic.profiles.asyncio.sleep", new_callable=AsyncMock):
+        with patch(
+            "custom_components.geekmagic.profiles.stock.asyncio.sleep", new_callable=AsyncMock
+        ):
             await device.set_image("dashboard.jpg", enter_picture=True)
 
         calls = mock_session.get.call_args_list
@@ -412,7 +414,7 @@ class TestGeekMagicDevice:
     ):
         """Legacy Weather Clock has no clear API; the smoke test must not abort on it."""
         from custom_components.geekmagic.const import MODEL_WEATHER_CLOCK_LEGACY
-        from custom_components.geekmagic.live_transaction import backup_and_clear_album
+        from scripts.live_transaction import backup_and_clear_album
 
         device = GeekMagicDevice(
             "192.168.1.100", session=mock_session, model=MODEL_WEATHER_CLOCK_LEGACY

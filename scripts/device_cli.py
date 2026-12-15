@@ -21,15 +21,15 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from custom_components.geekmagic.const import MODEL_PRO, MODEL_SD_PRO
 from custom_components.geekmagic.device import GeekMagicDevice
-from custom_components.geekmagic.live_transaction import (
+from custom_components.geekmagic.models import DeviceSettingsBackup, RenderedDashboardRequest
+from custom_components.geekmagic.renderer import Renderer
+from scripts.debug_render import DASHBOARDS
+from scripts.live_transaction import (
     backup_and_clear_album,
     backup_settings,
     cleanup_uploaded_sdpro_photo,
     restore_settings,
 )
-from custom_components.geekmagic.models import DeviceSettingsBackup, RenderedDashboardRequest
-from custom_components.geekmagic.renderer import Renderer
-from scripts.debug_render import DASHBOARDS
 
 DeviceFactory = Callable[[str], GeekMagicDevice]
 SleepFunc = Callable[[float], Awaitable[None]]

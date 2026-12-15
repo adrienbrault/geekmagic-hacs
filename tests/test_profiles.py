@@ -13,9 +13,11 @@ from custom_components.geekmagic.const import (
     MODEL_ULTRA,
     MODEL_WEATHER_CLOCK_LEGACY,
 )
+from custom_components.geekmagic.device import GeekMagicDevice
 from custom_components.geekmagic.models import RenderedDashboardRequest
 from custom_components.geekmagic.profiles import (
     SdProProfile,
+    StockFirmwareProfile,
     StockProProfile,
     StockUltraProfile,
     UnknownStockProfile,
@@ -223,7 +225,7 @@ async def test_pro_profile_menu_navigation_is_explicit() -> None:
     transport = FakeTransport()
     profile = StockProProfile(transport)
 
-    with patch("custom_components.geekmagic.profiles.asyncio.sleep", new_callable=AsyncMock):
+    with patch("custom_components.geekmagic.profiles.stock.asyncio.sleep", new_callable=AsyncMock):
         await profile.set_image("dashboard.jpg", try_menu_navigation=True)
 
     assert [path for path, _action in transport.checked] == [
@@ -815,12 +817,20 @@ async def test_weather_clock_legacy_profile_rejects_unsupported_operations() -> 
     transport = FakeTransport()
     profile = WeatherClockLegacyProfile(transport)
 
+    assert not isinstance(profile, StockFirmwareProfile)
+    assert not hasattr(profile, "navigate_next")
+    assert not hasattr(profile, "get_album_settings")
+    assert not hasattr(profile, "get_image_files")
+
+    device = GeekMagicDevice("192.168.1.100", model=MODEL_WEATHER_CLOCK_LEGACY)
     with pytest.raises(NotImplementedError):
-        await profile.navigate_next()
+        await device.navigate_next()
     with pytest.raises(NotImplementedError):
-        await profile.get_album_settings()
+        await device.get_album_settings()
     with pytest.raises(NotImplementedError):
-        await profile.get_image_files()
+        await device.get_pro_image_files()
+    with pytest.raises(NotImplementedError):
+        await device.clear_images()
 
 
 @pytest.mark.asyncio
