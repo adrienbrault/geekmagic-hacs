@@ -1243,18 +1243,43 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         return None
 
     async def _async_render_and_push(self, state_read: bool) -> dict[str, Any]:
-        """Gather inputs, render the pinned screen, and push unless superseded."""
-        # Pin the screen and push epoch in the loop: its inputs are gathered
-        # (templates last, with no await after them) and the executor renders
-        # exactly that screen.
+        """Gather inputs, render the pinned screen, and push unless superseded.
+
+        If a user switches screens while a render or upload is already in
+        flight, Home Assistant's Debouncer drops the follow-up request because
+        its execution lock is held ("Any call is good, so abort"). Looping
+        while ``view_selection_serial`` advances catches that press immediately
+        — skipping the superseded upload if it hasn't started yet, or rendering
+        the newly chosen screen right after the upload finishes.
+        """
+        for _ in range(10):
+            result = await self._async_render_and_push_once(state_read)
+            if result is not None:
+                return result
+
+        return {
+            "success": True,
+            "uploaded": False,
+            "current_screen": self._current_screen,
+            "screen_name": self.current_screen_name,
+        }
+
+    async def _async_render_and_push_once(self, state_read: bool) -> dict[str, Any] | None:
+        """Run one render-and-push pass; return ``None`` if superseded by a screen switch."""
+        # Pin the screen, push epoch, and selection serial in the loop:
+        # inputs are gathered (templates last, with no await after them)
+        # and the executor renders exactly that screen.
         render_screen = self._current_screen
         render_epoch = self._push_epoch
+        render_selection = self.view_selection_serial
         # The welcome layout's entity count too: it is the one input the
         # executor render reads from HA itself.
         entity_count = self._get_entity_count()
         await self._async_gather_inputs(render_screen)
 
-        if (inactive := self._inactive_cycle_result()) is not None:
+        if (inactive := self._inactive_cycle_result()) is not None or (
+            self.view_selection_serial != render_selection
+        ):
             return inactive
 
         # Render image in executor to avoid blocking the event loop
@@ -1270,17 +1295,22 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             len(png_data),
         )
 
-        if (inactive := self._inactive_cycle_result()) is not None:
+        if (inactive := self._inactive_cycle_result()) is not None or (
+            self.view_selection_serial != render_selection
+        ):
             return inactive
 
         uploaded = await self._async_push_frame(
             payload, filename, state_read, expected_epoch=render_epoch
         )
 
-        # If a mode switch, pause, or invalidation aborted the push before it
-        # ran, do not overwrite the preview with a frame the device never took.
+        # If a mode switch, pause, or invalidation aborted the push before
+        # it ran, do not overwrite the preview with a frame the device never
+        # took.
         if not uploaded:
-            if (inactive := self._inactive_cycle_result()) is not None:
+            if (inactive := self._inactive_cycle_result()) is not None or (
+                self.view_selection_serial != render_selection
+            ):
                 return inactive
             if render_epoch != self._push_epoch:
                 return {
@@ -1309,6 +1339,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         if uploaded:
             # Only a push proves the dashboard is back on screen.
             self._end_reboot_window()
+
+        # A screen change landed while the upload was in flight: loop right
+        # away for the latest screen instead of waiting for the next tick.
+        if self.view_selection_serial != render_selection:
+            return self._inactive_cycle_result()
 
         _LOGGER.debug(
             "Display update completed: screen=%s, size=%.1fKB",

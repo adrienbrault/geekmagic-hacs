@@ -646,6 +646,80 @@ async def test_next_screen_debouncer_fires_immediately_and_coalesces(
         await coordinator.async_shutdown()
 
 
+async def test_next_screen_during_in_flight_render_and_upload_is_not_dropped(
+    hass: HomeAssistant,
+) -> None:
+    """Presses landing mid-render or mid-upload must not wait for the next scheduled tick."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+
+    device = MagicMock()
+    device.host = "10.0.0.1"
+    device.is_builtin_theme = MagicMock(return_value=False)
+    device.get_brightness = AsyncMock(return_value=50)
+    device.get_state = AsyncMock(return_value=None)
+    device.capabilities.supports_send_all_views = False
+
+    options = {
+        "refresh_interval": 60,
+        "screens": [
+            {"name": "S0", "layout": LAYOUT_GRID_2X2, "widgets": []},
+            {"name": "S1", "layout": LAYOUT_GRID_2X2, "widgets": []},
+            {"name": "S2", "layout": LAYOUT_GRID_2X2, "widgets": []},
+        ],
+    }
+    coordinator = GeekMagicCoordinator(hass, device, options)
+
+    pushed: list[bytes] = []
+    render_started = asyncio.Event()
+    allow_render = asyncio.Event()
+    upload_started = asyncio.Event()
+    allow_upload = asyncio.Event()
+
+    async def fake_gather(screen: int) -> None:
+        if screen == 1 and not render_started.is_set():
+            render_started.set()
+            await allow_render.wait()
+
+    def fake_render(screen: int | None = None, _entity_count: int = 0):
+        tag = f"screen-{screen}".encode()
+        return tag, tag, "dashboard.jpg"
+
+    async def fake_push(payload: bytes, *_args: Any, **_kwargs: Any) -> bool:
+        pushed.append(payload)
+        if payload == b"screen-2" and not upload_started.is_set():
+            upload_started.set()
+            await allow_upload.wait()
+        return True
+
+    coordinator._async_gather_inputs = AsyncMock(side_effect=fake_gather)  # type: ignore[method-assign]
+    coordinator._render_display = MagicMock(side_effect=fake_render)  # type: ignore[method-assign]
+    coordinator._async_push_frame = AsyncMock(side_effect=fake_push)  # type: ignore[method-assign]
+
+    try:
+        # Press 1 -> screen 1 starts rendering (holds Debouncer._execute_lock).
+        task1 = hass.async_create_task(coordinator.async_next_screen())
+        await asyncio.wait_for(render_started.wait(), timeout=2.0)
+
+        # Press 2 lands WHILE screen 1 is still rendering (Debouncer aborts!).
+        await coordinator.async_next_screen()  # screen 2
+        allow_render.set()
+
+        # Screen 1's superseded upload is skipped; screen 2 starts uploading.
+        await asyncio.wait_for(upload_started.wait(), timeout=2.0)
+        assert pushed == [b"screen-2"]
+
+        # Press 3 lands WHILE screen 2 is uploading (Debouncer still locked!).
+        await coordinator.async_next_screen()  # screen 0
+        allow_upload.set()
+
+        await asyncio.wait_for(task1, timeout=2.0)
+        assert pushed == [b"screen-2", b"screen-0"]
+    finally:
+        await coordinator.async_shutdown()
+
+
 async def test_notify_service_validates_schema(hass: HomeAssistant) -> None:
     """geekmagic.notify is registered in services.py with a Voluptuous schema."""
     import voluptuous as vol
