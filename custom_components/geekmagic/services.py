@@ -14,6 +14,7 @@ changing anything: a typo fails the call, not half of it.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -35,12 +36,29 @@ if TYPE_CHECKING:
     from .coordinator import GeekMagicCoordinator
     from .store import GeekMagicStore
 
+_LOGGER = logging.getLogger(__name__)
+
+SERVICE_NOTIFY = "notify"
 SERVICE_ADD_VIEW_TO_ROTATION = "add_view_to_rotation"
 SERVICE_REMOVE_VIEW_FROM_ROTATION = "remove_view_from_rotation"
 SERVICE_SHOW_VIEW = "show_view"
 SERVICE_SET_VIEW_CYCLING = "set_view_cycling"
 
 _DEVICES = vol.All(cv.ensure_list, [cv.string])
+
+NOTIFY_SCHEMA = vol.Schema(
+    {
+        vol.Required("device_id"): _DEVICES,
+        vol.Optional("title"): cv.string,
+        vol.Optional("message"): cv.string,
+        vol.Optional("icon"): cv.string,
+        vol.Optional("image"): cv.string,
+        vol.Optional("image_url"): cv.string,
+        vol.Optional("color"): cv.string,
+        vol.Optional("duration"): vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False)),
+        vol.Optional("theme"): cv.string,
+    }
+)
 
 ROTATION_SCHEMA = vol.Schema(
     {
@@ -273,7 +291,24 @@ def _set_assigned(hass: HomeAssistant, entry: ConfigEntry, assigned: list[str]) 
 
 
 def async_register_services(hass: HomeAssistant) -> None:
-    """Register the view actions (once per Home Assistant)."""
+    """Register the GeekMagic services (once per Home Assistant)."""
+
+    async def notify(call: ServiceCall) -> None:
+        dev_reg = dr.async_get(hass)
+        for device_id in call.data["device_id"]:
+            device = dev_reg.async_get(device_id)
+            if not device:
+                continue
+            for entry_id in device.config_entries:
+                coordinator = get_coordinator(hass, entry_id)
+                if coordinator is not None:
+                    try:
+                        await coordinator.trigger_notification(dict(call.data))
+                    except Exception:
+                        _LOGGER.exception(
+                            "Failed to send notification to device %s",
+                            device_id,
+                        )
 
     async def add_view_to_rotation(call: ServiceCall) -> None:
         view_id = _resolve_any_view(hass, call.data["view"])
@@ -317,6 +352,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             set_views_cycling(hass, entry, view_ids, call.data["cycle"])
 
     for name, handler, schema in (
+        (SERVICE_NOTIFY, notify, NOTIFY_SCHEMA),
         (SERVICE_ADD_VIEW_TO_ROTATION, add_view_to_rotation, ROTATION_SCHEMA),
         (SERVICE_REMOVE_VIEW_FROM_ROTATION, remove_view_from_rotation, ROTATION_SCHEMA),
         (SERVICE_SHOW_VIEW, show_view, SHOW_VIEW_SCHEMA),

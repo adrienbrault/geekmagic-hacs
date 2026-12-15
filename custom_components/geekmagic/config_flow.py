@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant import config_entries
@@ -36,6 +36,9 @@ from .const import (
 )
 from .device import GeekMagicDevice
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 _LOGGER = logging.getLogger(__name__)
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
@@ -44,6 +47,49 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
         vol.Optional(CONF_NAME, default="GeekMagic Display"): str,
     }
 )
+
+PRO_MANAGED_ALBUM_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_MANAGE_PRO_ALBUM, default=False): bool,
+    }
+)
+
+
+def _default_options() -> dict[str, Any]:
+    """Return a fresh default options dictionary for a GeekMagic entry."""
+    return {
+        CONF_REFRESH_INTERVAL: DEFAULT_REFRESH_INTERVAL,
+        CONF_SCREEN_CYCLE_INTERVAL: DEFAULT_SCREEN_CYCLE_INTERVAL,
+        CONF_JPEG_QUALITY: DEFAULT_JPEG_QUALITY,
+        CONF_DISPLAY_ROTATION: DEFAULT_DISPLAY_ROTATION,
+        CONF_SCREENS: [
+            {
+                "name": "Screen 1",
+                CONF_LAYOUT: LAYOUT_GRID_2X2,
+                CONF_SCREEN_THEME: THEME_WATCHOS,
+                CONF_WIDGETS: [{"type": "clock", "slot": 0}],
+            }
+        ],
+    }
+
+
+def _handle_pro_managed_album_step(
+    flow: config_entries.ConfigFlow | config_entries.OptionsFlow,
+    user_input: dict[str, Any] | None,
+    on_confirm: Callable[[], ConfigFlowResult],
+) -> ConfigFlowResult:
+    """Render or validate the shared Pro managed-album confirmation step."""
+    errors: dict[str, str] = {}
+    if user_input is not None:
+        if user_input.get(CONF_MANAGE_PRO_ALBUM):
+            return on_confirm()
+        errors["base"] = "confirm_required"
+
+    return flow.async_show_form(
+        step_id="pro_managed_album",
+        data_schema=PRO_MANAGED_ALBUM_SCHEMA,
+        errors=errors,
+    )
 
 
 class GeekMagicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -177,48 +223,25 @@ class GeekMagicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Warn Pro users that HA needs exclusive control of the Picture album."""
-        errors: dict[str, str] = {}
-
         if self._pending_entry_data is None or self._pending_entry_options is None:
             return await self.async_step_user()
 
-        if user_input is not None:
-            if user_input.get(CONF_MANAGE_PRO_ALBUM):
-                options = dict(self._pending_entry_options)
-                options[CONF_MANAGE_PRO_ALBUM] = True
-                return self.async_create_entry(
-                    title=self._pending_entry_title or "GeekMagic Display",
-                    data=self._pending_entry_data,
-                    options=options,
-                )
-            errors["base"] = "confirm_required"
-
-        return self.async_show_form(
-            step_id="pro_managed_album",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_MANAGE_PRO_ALBUM, default=False): bool,
-                }
+        pending_data = self._pending_entry_data
+        pending_options = self._pending_entry_options
+        pending_title = self._pending_entry_title or "GeekMagic Display"
+        return _handle_pro_managed_album_step(
+            self,
+            user_input,
+            on_confirm=lambda: self.async_create_entry(
+                title=pending_title,
+                data=pending_data,
+                options={**pending_options, CONF_MANAGE_PRO_ALBUM: True},
             ),
-            errors=errors,
         )
 
     def _get_default_options(self) -> dict[str, Any]:
         """Get default options for a new device."""
-        return {
-            CONF_REFRESH_INTERVAL: DEFAULT_REFRESH_INTERVAL,
-            CONF_SCREEN_CYCLE_INTERVAL: DEFAULT_SCREEN_CYCLE_INTERVAL,
-            CONF_JPEG_QUALITY: DEFAULT_JPEG_QUALITY,
-            CONF_DISPLAY_ROTATION: DEFAULT_DISPLAY_ROTATION,
-            CONF_SCREENS: [
-                {
-                    "name": "Screen 1",
-                    CONF_LAYOUT: LAYOUT_GRID_2X2,
-                    CONF_SCREEN_THEME: THEME_WATCHOS,
-                    CONF_WIDGETS: [{"type": "clock", "slot": 0}],
-                }
-            ],
-        }
+        return _default_options()
 
     @staticmethod
     def _entry_data_with_profile(
@@ -280,23 +303,13 @@ class GeekMagicOptionsFlow(config_entries.OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Warn before enabling destructive Pro album management from options."""
-        errors: dict[str, str] = {}
-
-        if user_input is not None:
-            if user_input.get(CONF_MANAGE_PRO_ALBUM):
-                options = dict(self.config_entry.options)
-                options[CONF_MANAGE_PRO_ALBUM] = True
-                return self.async_create_entry(title="", data=options)
-            errors["base"] = "confirm_required"
-
-        return self.async_show_form(
-            step_id="pro_managed_album",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_MANAGE_PRO_ALBUM, default=False): bool,
-                }
+        return _handle_pro_managed_album_step(
+            self,
+            user_input,
+            on_confirm=lambda: self.async_create_entry(
+                title="",
+                data={**self.config_entry.options, CONF_MANAGE_PRO_ALBUM: True},
             ),
-            errors=errors,
         )
 
     def _supports_managed_album_option(self) -> bool:
@@ -312,19 +325,7 @@ class GeekMagicOptionsFlow(config_entries.OptionsFlow):
         """Reset to default configuration."""
         if user_input is not None:
             if user_input.get("confirm"):
-                # Reset to defaults
-                default_options = {
-                    CONF_REFRESH_INTERVAL: DEFAULT_REFRESH_INTERVAL,
-                    CONF_SCREEN_CYCLE_INTERVAL: DEFAULT_SCREEN_CYCLE_INTERVAL,
-                    CONF_SCREENS: [
-                        {
-                            "name": "Screen 1",
-                            CONF_LAYOUT: LAYOUT_GRID_2X2,
-                            CONF_SCREEN_THEME: THEME_WATCHOS,
-                            CONF_WIDGETS: [{"type": "clock", "slot": 0}],
-                        }
-                    ],
-                }
+                default_options = _default_options()
                 if self.config_entry.options.get(CONF_MANAGE_PRO_ALBUM):
                     default_options[CONF_MANAGE_PRO_ALBUM] = True
                 return self.async_create_entry(title="", data=default_options)

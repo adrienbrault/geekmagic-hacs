@@ -524,7 +524,7 @@ async def test_a_notification_is_not_copied_into_the_album(hass, device):
         {"screens": [{"widgets": []}, {"widgets": []}], CONF_SEND_ALL_VIEWS: True},
     )
     coordinator._notification_data = {"message": "Ding"}
-    coordinator._notification_expiry = coordinator_module.time.time() + 60
+    coordinator._notification_expiry = coordinator_module.time.monotonic() + 60
 
     await coordinator._async_update_data()
 

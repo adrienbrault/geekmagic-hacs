@@ -1486,7 +1486,7 @@ class TestCoordinatorReboot:
         coordinator = GeekMagicCoordinator(hass, reboot_device, new_format_options)
         coordinator.set_display_mode("builtin", 1)
         await coordinator.async_reboot()
-        coordinator._last_screen_change = 0  # the built-in had its interval
+        coordinator._last_screen_change -= 600  # the built-in had its interval
 
         with patch.object(
             coordinator, "_render_display", return_value=(b"jpeg", b"png", "dashboard.jpg")

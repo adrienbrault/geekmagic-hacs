@@ -271,6 +271,26 @@ class TestDisplaySelectCoordinatorUpdate:
 
         assert written == ["Kitchen", "Garden"]
 
+    def test_unknown_builtin_theme_returns_none(self, mock_coordinator):
+        """Unknown built-in theme IDs return None instead of stale 'Clock'."""
+        from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
+
+        mock_coordinator.display_mode = "builtin"
+        mock_coordinator.builtin_theme = 99
+        select = GeekMagicDisplaySelect(mock_coordinator)
+
+        assert select.current_option is None
+
+    def test_custom_mode_without_views_returns_none(self, mock_coordinator):
+        """Custom mode with no assigned views returns None instead of stale 'Clock'."""
+        from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
+
+        mock_coordinator.display_mode = "custom"
+        mock_coordinator.options = {}
+        select = GeekMagicDisplaySelect(mock_coordinator)
+
+        assert select.current_option is None
+
 
 class TestViewCyclingSwitchIsOn:
     """Tests for ViewCyclingSwitch is_on property."""

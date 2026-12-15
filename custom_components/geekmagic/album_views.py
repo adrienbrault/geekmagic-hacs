@@ -190,7 +190,7 @@ class AlbumViews:
         c = self._coordinator
         interval = self._slideshow_interval()
         picked = self._seen_selection != c.view_selection_serial
-        notified = c._notification.is_active(time.time())
+        notified = c._notification.is_active(time.monotonic())
         async with c._device_mode_lock:
             if c.display_mode != "custom" or not c.is_active:
                 return

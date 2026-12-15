@@ -279,7 +279,7 @@ class NotificationState:
         return duration
 
     def is_active(self, now: float) -> bool:
-        """Return True when a notification is active at wall-clock time ``now``."""
+        """Return True when a notification is active at monotonic time ``now``."""
         return self.data is not None and now < self.expiry
 
     def clear(self) -> int | None:

@@ -18,6 +18,8 @@ from custom_components.geekmagic.config_flow import (
     GeekMagicOptionsFlow,
 )
 from custom_components.geekmagic.const import (
+    CONF_DISPLAY_ROTATION,
+    CONF_JPEG_QUALITY,
     CONF_LAYOUT,
     CONF_MANAGE_PRO_ALBUM,
     CONF_MODEL_NAME,
@@ -26,6 +28,8 @@ from custom_components.geekmagic.const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SCREENS,
     CONF_WIDGETS,
+    DEFAULT_DISPLAY_ROTATION,
+    DEFAULT_JPEG_QUALITY,
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
@@ -569,6 +573,8 @@ class TestOptionsFlowInit:
 
         assert result["type"] == FlowResultType.CREATE_ENTRY
         assert result["data"][CONF_MANAGE_PRO_ALBUM] is True
+        assert result["data"][CONF_JPEG_QUALITY] == DEFAULT_JPEG_QUALITY
+        assert result["data"][CONF_DISPLAY_ROTATION] == DEFAULT_DISPLAY_ROTATION
 
 
 class TestDefaultOptions:

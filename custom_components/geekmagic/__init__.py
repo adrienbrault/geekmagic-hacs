@@ -18,7 +18,7 @@ from .coordinator import GeekMagicCoordinator
 from .device import GeekMagicDevice
 from .engine_probe import async_engine_ready, async_start_engine_probe
 from .panel import async_register_panel
-from .runtime import STORE_KEY, GeekMagicConfigEntry, get_coordinator
+from .runtime import STORE_KEY, GeekMagicConfigEntry
 from .services import async_register_services
 from .store import GeekMagicStore
 from .websocket import async_register_websocket_commands
@@ -77,34 +77,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     # Register custom panel
     await async_register_panel(hass)
 
-    # Register notify service
-    async def async_handle_notify(call):
-        """Handle the notify service call."""
-        device_ids = call.data.get("device_id")
-        if not isinstance(device_ids, list):
-            device_ids = [device_ids]
-
-        # Get device registry to map device_ids to config entries
-        dev_reg = dr.async_get(hass)
-
-        for device_id in device_ids:
-            device = dev_reg.async_get(device_id)
-            if not device:
-                continue
-
-            # Find config entry for this device
-            for entry_id in device.config_entries:
-                coordinator = get_coordinator(hass, entry_id)
-                if coordinator is not None:
-                    try:
-                        await coordinator.trigger_notification(call.data)
-                    except Exception:
-                        _LOGGER.exception(
-                            "Failed to send notification to device %s",
-                            device_id,
-                        )
-
-    hass.services.async_register(DOMAIN, "notify", async_handle_notify)
     async_register_services(hass)
 
     _LOGGER.info("GeekMagic domain setup complete")

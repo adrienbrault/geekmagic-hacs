@@ -587,3 +587,81 @@ async def test_render_pipeline_shared_by_ws_preview_and_ai_render(
 
     assert len(calls) == 2
     assert base64.b64decode(ws_result["image"]) == ai_result.png
+
+
+# ---------------------------------------------------------------------------
+# Issue #375: custom request_refresh_debouncer (0.2s cooldown, immediate=True)
+# ---------------------------------------------------------------------------
+
+
+async def test_next_screen_debouncer_fires_immediately_and_coalesces(
+    hass: HomeAssistant,
+) -> None:
+    """Presses >= 0.2s apart render immediately; rapid presses coalesce (issue #375)."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+
+    device = MagicMock()
+    device.host = "10.0.0.1"
+    options = {
+        "refresh_interval": 60,
+        "screens": [
+            {"name": "S1", "layout": LAYOUT_GRID_2X2, "widgets": []},
+            {"name": "S2", "layout": LAYOUT_GRID_2X2, "widgets": []},
+            {"name": "S3", "layout": LAYOUT_GRID_2X2, "widgets": []},
+        ],
+    }
+    coordinator = GeekMagicCoordinator(hass, device, options)
+    refreshes: list[int] = []
+
+    async def fake_update() -> dict[str, Any]:
+        refreshes.append(coordinator.current_screen)
+        return {"success": True}
+
+    coordinator._async_update_data = AsyncMock(side_effect=fake_update)  # type: ignore[method-assign]
+
+    try:
+        # (a) First press fires immediately, second press 0.5s later also fires
+        # immediately (no 10s default DataUpdateCoordinator cooldown!).
+        await coordinator.async_next_screen()
+        assert refreshes == [1]
+
+        await asyncio.sleep(0.5)
+        await coordinator.async_next_screen()
+        assert refreshes == [1, 2]
+
+        # (b) Rapid presses within 0.05s coalesce into one trailing refresh
+        # after the 0.2s cooldown.
+        await asyncio.sleep(0.05)
+        await coordinator.async_next_screen()  # screen 0
+        await asyncio.sleep(0.05)
+        await coordinator.async_next_screen()  # screen 1
+        assert refreshes == [1, 2]
+
+        await asyncio.sleep(0.3)
+        await hass.async_block_till_done()
+        assert refreshes == [1, 2, 1]
+    finally:
+        await coordinator.async_shutdown()
+
+
+async def test_notify_service_validates_schema(hass: HomeAssistant) -> None:
+    """geekmagic.notify is registered in services.py with a Voluptuous schema."""
+    import voluptuous as vol
+
+    from custom_components.geekmagic.const import DOMAIN
+    from custom_components.geekmagic.services import async_register_services
+
+    async_register_services(hass)
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "notify", {"message": "No device"}, blocking=True)
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN,
+            "notify",
+            {"device_id": "dev1", "message": "Bad duration", "duration": -5},
+            blocking=True,
+        )
