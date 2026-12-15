@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.const import __version__ as ha_version
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -145,7 +146,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # The view each layout was built from (see ``screen_view_ids``)
         self._view_ids: list[str] = []
         self._current_screen: int = 0
-        self._last_screen_change: float = time.time()
+        self._last_screen_change: float = time.monotonic()
         self._last_image: bytes | None = None  # PNG bytes for camera preview
         self._last_update_time: float | None = None
         self.config_entry = config_entry
@@ -160,7 +161,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._device_state: DeviceState | None = None
         self._space_info: SpaceInfo | None = None
         self._device_brightness: int | None = None
-        self._last_brightness_poll: float = 0  # Timestamp of last brightness poll
+        self._last_brightness_poll: float = 0.0  # Monotonic timestamp of last brightness poll
         self._brightness_poll_interval: float = 600  # 10 minutes
 
         # Upload dedup (issue #96): pure state machine tracking last push & epoch.
@@ -208,6 +209,12 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name=DOMAIN,
             update_interval=timedelta(seconds=interval),
+            request_refresh_debouncer=Debouncer(
+                hass,
+                _LOGGER,
+                cooldown=0.2,
+                immediate=True,
+            ),
         )
 
         _LOGGER.debug(
@@ -555,7 +562,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self.cancel_hold()
             self._notification_restore_builtin_theme = None
             self._current_screen = screen_index
-            self._last_screen_change = time.time()
+            self._last_screen_change = time.monotonic()
             self._custom_display_requested = True
 
             # If in builtin mode, switch to custom mode so the screen change is rendered
@@ -729,7 +736,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         else:
             # Nothing to go back to: View Cycling takes over from here, with
             # a full interval on the view that was held.
-            self._last_screen_change = time.time()
+            self._last_screen_change = time.monotonic()
             if self._album.enabled:
                 await self._album.async_resume_slideshow()
 
@@ -802,7 +809,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._custom_display_requested = True
             if shown not in new_assigned_views:
                 self._current_screen = min(self._current_screen, len(new_assigned_views) - 1)
-                self._last_screen_change = time.time()
+                self._last_screen_change = time.monotonic()
 
         # Rebuild all screens, then derive the update interval from them
         self._setup_screens()
@@ -896,7 +903,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             screen = self._current_screen
         if self._layouts and 0 <= screen < len(self._layouts):
             layout = self._layouts[screen]
-            if self._notification.is_active(time.time()) and self._notification.data is not None:
+            if (
+                self._notification.is_active(time.monotonic())
+                and self._notification.data is not None
+            ):
                 _LOGGER.debug("Rendering active notification")
                 layout = self._create_notification_layout(self._notification.data)
         else:
@@ -970,7 +980,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             await self._async_leave_builtin_mode()
 
         duration = self._notification.activate(
-            data, time.time(), restore_builtin_theme=restore_theme
+            data, time.monotonic(), restore_builtin_theme=restore_theme
         )
         self._invalidate_push()
 
@@ -1119,10 +1129,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     and not self._album.is_holding()
                 ):
                     self._current_screen = target
-                    self._last_screen_change = time.time()
+                    self._last_screen_change = time.monotonic()
                 target = None  # The device cycles, through its album
             if cycle_interval > 0 and target is not None:
-                now = time.time()
+                now = time.monotonic()
                 if now - self._last_screen_change >= cycle_interval - CYCLE_DEADLINE_SLACK:
                     if self._display_mode == "builtin":
                         # A built-in mode is one stop of the rotation, not
@@ -1144,7 +1154,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     )
 
             # Poll device brightness on first update and every 10 minutes
-            now = time.time()
+            now = time.monotonic()
             if (
                 self._device_brightness is None
                 or now - self._last_brightness_poll >= self._brightness_poll_interval
@@ -1642,11 +1652,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self._custom_display_requested = False
             # The built-in gets a full cycle interval before View Cycling
             # moves on, not whatever was left of the previous view's.
-            self._last_screen_change = time.time()
+            self._last_screen_change = time.monotonic()
         else:
             # Custom mode - value is view index
             self._current_screen = value
-            self._last_screen_change = time.time()
+            self._last_screen_change = time.monotonic()
             self._custom_display_requested = True
 
     async def async_set_brightness(self, brightness: float) -> None:

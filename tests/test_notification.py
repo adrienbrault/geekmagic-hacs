@@ -60,7 +60,7 @@ class TestNotification:
         data = {"message": "Hello World", "title": "Alert", "duration": 5, "icon": "mdi:test"}
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(hass.loop, "call_later") as mock_call_later,
         ):
             await coordinator.trigger_notification(data)
@@ -87,7 +87,7 @@ class TestNotification:
         data = {"message": "Hello World", "duration": "30"}
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(hass.loop, "call_later") as mock_call_later,
         ):
             await coordinator.trigger_notification(data)
@@ -106,7 +106,7 @@ class TestNotification:
 
         for duration in ("soon", "", None, float("inf")):
             with (
-                patch("time.time", return_value=1000),
+                patch("time.monotonic", return_value=1000),
                 patch.object(hass.loop, "call_later") as mock_call_later,
             ):
                 await coordinator.trigger_notification({"message": "Hi", "duration": duration})
@@ -130,7 +130,7 @@ class TestNotification:
         coordinator.set_display_mode("builtin", 1)
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(hass.loop, "call_later"),
         ):
             await coordinator.trigger_notification({"message": "Doorbell", "duration": 5})
@@ -156,7 +156,7 @@ class TestNotification:
             return MagicMock()
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(hass.loop, "call_later", side_effect=fake_call_later),
         ):
             await coordinator.trigger_notification({"message": "Doorbell", "duration": 5})
@@ -189,7 +189,7 @@ class TestNotification:
             return MagicMock()
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(hass.loop, "call_later", side_effect=fake_call_later),
         ):
             await coordinator.trigger_notification({"message": "Doorbell", "duration": 5})
@@ -355,7 +355,7 @@ class TestNotification:
         object.__setattr__(coordinator, "_build_widget_states", MagicMock(return_value={}))
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(
                 coordinator,
                 "_create_notification_layout",
@@ -379,7 +379,7 @@ class TestNotification:
         object.__setattr__(coordinator, "_build_widget_states", MagicMock(return_value={}))
 
         with (
-            patch("time.time", return_value=1000),
+            patch("time.monotonic", return_value=1000),
             patch.object(
                 coordinator,
                 "_create_notification_layout",

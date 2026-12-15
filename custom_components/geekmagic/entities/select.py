@@ -97,7 +97,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
         """
         options = list(self._get_builtin_modes().keys())
         options.extend(self._get_custom_view_names())
-        return options or ["Clock"]
+        return options
 
     @property
     def current_option(self) -> str | None:
@@ -108,7 +108,7 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
             for mode_name, mode_theme in self._get_builtin_modes().items():
                 if mode_theme == theme:
                     return mode_name
-            return "Clock"
+            return None
 
         # The device cycles by itself and doesn't say which view is up
         if self.coordinator.device_cycle_interval:
@@ -117,14 +117,13 @@ class GeekMagicDisplaySelect(GeekMagicEntity, SelectEntity):
         # In custom mode - return current view name
         view_names = self._get_custom_view_names()
         if not view_names:
-            # No custom views, default to Clock
-            return "Clock"
+            return None
 
         current_idx = self.coordinator.current_screen
         if 0 <= current_idx < len(view_names):
             return view_names[current_idx]
 
-        return view_names[0] if view_names else "Clock"
+        return view_names[0]
 
     async def async_select_option(self, option: str) -> None:
         """Handle selection of a display option."""
