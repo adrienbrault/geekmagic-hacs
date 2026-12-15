@@ -44,6 +44,7 @@ import {
 } from "../animation-preview";
 import { PreviewQueue, errorMessage, type PreviewState } from "../preview-queue";
 import { cellProblems, type CellProblem } from "../preview-problems";
+import { EditorState } from "../editor-state";
 import {
   clearSlot,
   cloneView,
@@ -103,8 +104,7 @@ export class GmViewEditor extends LitElement {
     version: "dev",
   };
 
-  @state() private _draft!: ViewConfig;
-  @state() private _saved = "";
+  private _state!: EditorState;
   @state() private _slot = 0;
   @state() private _tab: Tab = "widget";
   @state() private _changingType = false;
@@ -130,23 +130,14 @@ export class GmViewEditor extends LitElement {
   @state() private _width = 1200;
   /** null = editing the shared view; entry_id = customizing for that display. */
   @state() private _selectedDeviceId: string | null = null;
-  /** Per-display slot overrides draft (entry_id -> slot -> {entity_id, label}). */
-  @state() private _overridesDraft: Record<string, ViewOverrides> = {};
-  @state() private _savedOverrides = "{}";
   @state() private _previewWidth = 240;
   @state() private _previewHeight = 240;
-  @state() private _undoStack: Array<{
-    view: ViewConfig;
-    overrides: Record<string, ViewOverrides>;
-  }> = [];
   /**
    * The draft a divider drag has reached so far. Not state: following the
    * pointer must not re-render the inspector, so the overlay reports each step
    * and this only lands here (the cells the stage draws follow it).
    */
   private _liveView: ViewConfig | null = null;
-  /** The field a burst of typing is coalescing into one undo step, if any. */
-  private _typingField: string | null = null;
   private _typingTimer: ReturnType<typeof setTimeout> | undefined;
   private _onKeyDown = (e: KeyboardEvent) => {
     if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
@@ -159,17 +150,21 @@ export class GmViewEditor extends LitElement {
     // Scoped to one display there is no undo of its own: undoing here would
     // silently revert the shared view.
     if (this._selectedDeviceId) return;
-    if (this._undoStack.length) {
+    if (this._state?.canUndo) {
       e.preventDefault();
       this._undo();
     }
   };
 
+  private get _draft(): ViewConfig {
+    return this._state.draft;
+  }
+
   private _renderScope(): { entryId?: string; overrides?: ViewOverrides } {
     if (!this._selectedDeviceId) return {};
     return {
       entryId: this._selectedDeviceId,
-      overrides: this._cleanedOverrides(this._selectedDeviceId),
+      overrides: this._state.cleanedOverrides(this._selectedDeviceId),
     };
   }
 
@@ -207,93 +202,20 @@ export class GmViewEditor extends LitElement {
   });
   private _themeTimer: ReturnType<typeof setTimeout> | undefined;
   private _themeGeneration = 0;
-  /** What ``dirty`` last compared, so a render doesn't stringify twice. */
-  private _dirtyCache: {
-    draft: ViewConfig;
-    overrides: Record<string, ViewOverrides>;
-    devices: DeviceConfig[];
-    saved: string;
-    savedOverrides: string;
-    value: boolean;
-  } | null = null;
 
   /** True when the shared view or any display's overrides differ from saved. */
   get dirty(): boolean {
-    const draft = this._draft;
-    const overrides = this._overridesDraft;
-    const devices = this.devices;
-    // Asked twice per render (the badge and the Save button): stringify each
-    // source once, and only again when one of them changes.
-    const cached = this._dirtyCache;
-    if (
-      cached &&
-      cached.draft === draft &&
-      cached.overrides === overrides &&
-      cached.devices === devices &&
-      cached.saved === this._saved &&
-      cached.savedOverrides === this._savedOverrides
-    ) {
-      return cached.value;
-    }
-    const value =
-      JSON.stringify(draft) !== this._saved ||
-      JSON.stringify(this._allCleanedOverrides()) !== this._savedOverrides;
-    this._dirtyCache = {
-      draft,
-      overrides,
-      devices,
-      saved: this._saved,
-      savedOverrides: this._savedOverrides,
-      value,
-    };
-    return value;
+    return this._state ? this._state.dirty(this.devices) : false;
   }
 
   private get _assignedDevices(): DeviceConfig[] {
-    if (!this._draft) return [];
+    if (!this._state) return [];
     return this.devices.filter((d) => d.assigned_views.includes(this._draft.id));
   }
 
   private get _selectedDevice(): DeviceConfig | undefined {
     if (!this._selectedDeviceId) return undefined;
     return this._assignedDevices.find((d) => d.entry_id === this._selectedDeviceId);
-  }
-
-  private _cleanedOverrides(entryId: string): ViewOverrides {
-    const raw = this._overridesDraft[entryId] ?? {};
-    const cleaned: ViewOverrides = {};
-    for (const [slot, entry] of Object.entries(raw)) {
-      const next: SlotOverride = {};
-      if (entry.entity_id?.trim()) next.entity_id = entry.entity_id.trim();
-      if (entry.label?.trim()) next.label = entry.label.trim();
-      if (Object.keys(next).length) cleaned[slot] = next;
-    }
-    return cleaned;
-  }
-
-  private _allCleanedOverrides(): Record<string, ViewOverrides> {
-    const out: Record<string, ViewOverrides> = {};
-    for (const device of this._assignedDevices) {
-      const cleaned = this._cleanedOverrides(device.entry_id);
-      if (Object.keys(cleaned).length) out[device.entry_id] = cleaned;
-    }
-    return out;
-  }
-
-  private _initOverrides(viewId: string): void {
-    const initial: Record<string, ViewOverrides> = {};
-    for (const device of this.devices) {
-      if (!device.assigned_views.includes(viewId)) continue;
-      const existing = device.view_overrides?.[viewId];
-      if (!existing || !Object.keys(existing).length) continue;
-      const copy: ViewOverrides = {};
-      for (const [slot, entry] of Object.entries(existing)) {
-        copy[slot] = { ...entry };
-      }
-      initial[device.entry_id] = copy;
-    }
-    this._overridesDraft = initial;
-    this._savedOverrides = JSON.stringify(this._allCleanedOverrides());
   }
 
   private _selectDevice(entryId: string | null): void {
@@ -308,27 +230,16 @@ export class GmViewEditor extends LitElement {
   }
 
   private _setSlotOverride(entryId: string, slot: number, patch: Partial<SlotOverride>): void {
-    const key = String(slot);
-    const prevDevice = this._overridesDraft[entryId] ?? {};
-    const merged: SlotOverride = { ...(prevDevice[key] ?? {}), ...patch };
-    if (!merged.entity_id) delete merged.entity_id;
-    if (!merged.label) delete merged.label;
-    const nextDevice = { ...prevDevice };
-    if (Object.keys(merged).length) nextDevice[key] = merged;
-    else delete nextDevice[key];
-    const nextAll = { ...this._overridesDraft };
-    if (Object.keys(nextDevice).length) nextAll[entryId] = nextDevice;
-    else delete nextAll[entryId];
-    this._overridesDraft = nextAll;
+    this._state.setSlotOverride(entryId, slot, patch);
+    this.requestUpdate();
     this._autoplay.edit(this._draft);
     this._queue.request(this._draft);
   }
 
   private _resetDeviceOverrides(entryId: string): void {
-    if (!this._overridesDraft[entryId]) return;
-    const nextAll = { ...this._overridesDraft };
-    delete nextAll[entryId];
-    this._overridesDraft = nextAll;
+    if (!this._state.overrides[entryId]) return;
+    this._state.resetDeviceOverrides(entryId);
+    this.requestUpdate();
     this._autoplay.edit(this._draft);
     this._queue.now(this._draft);
   }
@@ -340,14 +251,11 @@ export class GmViewEditor extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
-    if (changed.has("view") && this.view && this.view.id !== this._draft?.id) {
-      this._draft = cloneView(this.view);
-      this._saved = JSON.stringify(this._draft);
-      this._undoStack = [];
+    if (changed.has("view") && this.view && this.view.id !== this._state?.draft.id) {
+      this._state = new EditorState(this.view, this.devices);
       this._liveView = null;
-      this._typingField = null;
+      clearTimeout(this._typingTimer);
       this._slot = 0;
-      this._initOverrides(this.view.id);
       this._selectedDeviceId =
         this.initialDeviceId &&
         this.devices.some(
@@ -411,25 +319,12 @@ export class GmViewEditor extends LitElement {
     return normalizeBaseRects(preset);
   }
 
-  /**
-   * Re-key per-display slot overrides so they follow their widgets when a
-   * split, merge or swap moves the slots. Two slots landing on one (a merge)
-   * go to the last write, so the caller lists the surviving slot last.
-   */
-  private _remapOverrides(map: (slot: number) => number): void {
-    const out: Record<string, ViewOverrides> = {};
-    for (const [entryId, overrides] of Object.entries(this._overridesDraft)) {
-      const next: ViewOverrides = {};
-      for (const key of Object.keys(overrides).sort((a, b) => Number(b) - Number(a))) {
-        next[String(map(Number(key)))] = overrides[key];
-      }
-      if (Object.keys(next).length) out[entryId] = next;
-    }
-    this._overridesDraft = out;
-  }
-
-  private _cloneOverrides(): Record<string, ViewOverrides> {
-    return JSON.parse(JSON.stringify(this._overridesDraft)) as Record<string, ViewOverrides>;
+  private _applyLayoutChange(next: ViewConfig, remap: (slot: number) => number): void {
+    this._state.applyLayoutChange(next, remap);
+    this.requestUpdate();
+    this._autoplay.edit(next);
+    this._queue.request(next);
+    if (this._tab === "view") this._scheduleThemeTiles();
   }
 
   private _splitCell(slot: number, axis: "h" | "v", parts: 2 | 3 = 2): void {
@@ -441,8 +336,10 @@ export class GmViewEditor extends LitElement {
     if (!ok) return;
     this._slot = slot;
     const delta = parts - 1;
-    this._edit(splitSlot(this._draft, rects, slot, axis, parts));
-    this._remapOverrides((old) => (old <= slot ? old : old + delta));
+    this._applyLayoutChange(
+      splitSlot(this._draft, rects, slot, axis, parts),
+      (old) => (old <= slot ? old : old + delta)
+    );
   }
 
   private _mergePair(a: number, b: number): void {
@@ -451,25 +348,24 @@ export class GmViewEditor extends LitElement {
     const keep = Math.min(a, b);
     const drop = Math.max(a, b);
     this._slot = selectedSlot;
-    this._edit(view);
     // The surviving cell keeps its own override; the merged-away one hands
     // theirs over only if the survivor had none.
-    this._remapOverrides((old) => (old === drop ? keep : old < drop ? old : old - 1));
+    this._applyLayoutChange(view, (old) => (old === drop ? keep : old < drop ? old : old - 1));
   }
 
   private _swapSlots(a: number, b: number): void {
-    this._edit(swapSlots(this._draft, a, b));
-    this._remapOverrides((old) => (old === a ? b : old === b ? a : old));
+    this._applyLayoutChange(
+      swapSlots(this._draft, a, b),
+      (old) => (old === a ? b : old === b ? a : old)
+    );
   }
 
   private _undo(): void {
-    if (!this._undoStack.length) return;
-    const prev = this._undoStack[this._undoStack.length - 1];
-    this._undoStack = this._undoStack.slice(0, -1);
-    this._typingField = null;
-    this._draft = prev.view;
-    this._overridesDraft = prev.overrides;
+    const prev = this._state.undo();
+    if (!prev) return;
+    clearTimeout(this._typingTimer);
     this._slot = Math.min(this._slot, this._slotCount - 1);
+    this.requestUpdate();
     this._autoplay.edit(prev.view);
     this._queue.now(prev.view);
     if (this._tab === "view") this._scheduleThemeTiles();
@@ -478,28 +374,17 @@ export class GmViewEditor extends LitElement {
   /** A divider drag ended somewhere new: one undo step, then render it. */
   private _commitResize({ view, before }: OverlayEvents["resize-commit"]): void {
     this._liveView = null;
-    this._typingField = null;
-    this._undoStack = [
-      ...this._undoStack.slice(-39),
-      { view: cloneView(before), overrides: this._cloneOverrides() },
-    ];
-    this._draft = view;
+    clearTimeout(this._typingTimer);
+    this._state.commitResize(view, before);
+    this.requestUpdate();
     this._autoplay.edit(view);
     this._queue.now(view);
     if (this._tab === "view") this._scheduleThemeTiles();
   }
 
   private _edit(next: ViewConfig, { render = true, record = true } = {}): void {
-    if (record && this._draft) {
-      this._undoStack = [
-        ...this._undoStack.slice(-39),
-        { view: cloneView(this._draft), overrides: this._cloneOverrides() },
-      ];
-      // A change of its own ends any typing burst: the next keystroke in a
-      // field is a new undo step, not a continuation of one.
-      this._typingField = null;
-    }
-    this._draft = next;
+    this._state.edit(next, { record });
+    this.requestUpdate();
     if (render) {
       // The animation showed the old frame: back to the (updating) still,
       // animated again once the draft settles.
@@ -515,11 +400,14 @@ export class GmViewEditor extends LitElement {
    */
   private _editText(next: ViewConfig, field: string, render = true): void {
     clearTimeout(this._typingTimer);
-    const fresh = this._typingField !== field;
-    this._edit(next, { render, record: fresh });
-    // A recorded step clears the burst: re-arm it for the keystrokes to come.
-    if (fresh) this._typingField = field;
-    this._typingTimer = setTimeout(() => (this._typingField = null), 600);
+    this._state.editText(next, field);
+    this._typingTimer = setTimeout(() => this._state.flushTyping(), 600);
+    this.requestUpdate();
+    if (render) {
+      this._autoplay.edit(next);
+      this._queue.request(next);
+    }
+    if (this._tab === "view") this._scheduleThemeTiles();
   }
 
   private _select(slot: number): void {
@@ -547,14 +435,9 @@ export class GmViewEditor extends LitElement {
   private async _save(): Promise<void> {
     if (this._saving) return;
     const saved = this._draft;
-    const viewDirty = JSON.stringify(saved) !== this._saved;
-    const currentOverrides = this._allCleanedOverrides();
-    const savedNow = JSON.parse(this._savedOverrides) as Record<string, ViewOverrides>;
-    const changedDevices = this._assignedDevices.filter(
-      (d) =>
-        JSON.stringify(currentOverrides[d.entry_id] ?? {}) !==
-        JSON.stringify(savedNow[d.entry_id] ?? {})
-    );
+    const viewDirty = this._state.isViewDirty();
+    const currentOverrides = this._state.allCleanedOverrides(this.devices);
+    const changedDevices = this._state.changedOverrideDevices(this.devices);
     this._saving = true;
     const problems: string[] = [];
     const failed: string[] = [];
@@ -562,7 +445,8 @@ export class GmViewEditor extends LitElement {
       if (viewDirty) {
         try {
           await this.api.updateView(saved);
-          this._saved = JSON.stringify(saved);
+          this._state.markViewSaved(saved);
+          this.requestUpdate();
           this.dispatchEvent(new CustomEvent("saved", { detail: cloneView(saved) }));
         } catch (err) {
           problems.push(errorMessage(err));
@@ -580,16 +464,12 @@ export class GmViewEditor extends LitElement {
           problems.push(errorMessage(err));
           continue;
         }
-        // Record each display that got through in _assignedDevices order so
-        // JSON.stringify matches _allCleanedOverrides().
-        const current = currentOverrides[device.entry_id];
-        if (current && Object.keys(current).length) savedNow[device.entry_id] = current;
-        else delete savedNow[device.entry_id];
-        const ordered: Record<string, ViewOverrides> = {};
-        for (const d of this._assignedDevices) {
-          if (savedNow[d.entry_id]) ordered[d.entry_id] = savedNow[d.entry_id];
-        }
-        this._savedOverrides = JSON.stringify(ordered);
+        this._state.markDeviceOverridesSaved(
+          this.devices,
+          device.entry_id,
+          currentOverrides[device.entry_id]
+        );
+        this.requestUpdate();
         this.dispatchEvent(new CustomEvent("devices-changed", { bubbles: true, composed: true }));
       }
       if (problems.length) {
@@ -644,7 +524,7 @@ export class GmViewEditor extends LitElement {
   // ---- render -----------------------------------------------------------------
 
   render() {
-    if (!this._draft) return nothing;
+    if (!this._state) return nothing;
     const narrow = this._width < 900;
     // The stage's markers and the inspector's alerts read the same list.
     const problems = this._cellProblems();
@@ -670,7 +550,7 @@ export class GmViewEditor extends LitElement {
         <ha-button
           appearance="plain"
           size="s"
-          ?disabled=${!this._undoStack.length || Boolean(this._selectedDeviceId)}
+          ?disabled=${!this._state.canUndo || Boolean(this._selectedDeviceId)}
           title=${this._selectedDeviceId
             ? "Switch to Shared to undo changes to the view"
             : "Undo last change (⌘Z)"}
@@ -820,7 +700,7 @@ export class GmViewEditor extends LitElement {
       const options = [
         { value: SHARED_SCOPE, label: "Shared (all displays)" },
         ...assigned.map((device) => {
-          const count = Object.keys(this._cleanedOverrides(device.entry_id)).length;
+          const count = Object.keys(this._state.cleanedOverrides(device.entry_id)).length;
           return {
             value: device.entry_id,
             label: count ? `${device.name} · customized` : device.name,
@@ -857,7 +737,7 @@ export class GmViewEditor extends LitElement {
       </button>
       ${assigned.map((device) => {
         const active = this._selectedDeviceId === device.entry_id;
-        const hasOverrides = Object.keys(this._cleanedOverrides(device.entry_id)).length > 0;
+        const hasOverrides = Object.keys(this._state.cleanedOverrides(device.entry_id)).length > 0;
         return html`<button
           type="button"
           role="radio"
@@ -889,7 +769,7 @@ export class GmViewEditor extends LitElement {
     const image = this._animationUrl || this._stillUrl;
     const empty = this._draft.widgets.every((w) => !w.type);
     const activeOverrides = this._selectedDeviceId
-      ? this._cleanedOverrides(this._selectedDeviceId)
+      ? this._state.cleanedOverrides(this._selectedDeviceId)
       : {};
     return html`
       <div class="stage-inner">
@@ -1013,9 +893,9 @@ export class GmViewEditor extends LitElement {
     problems: Map<number, CellProblem[]>
   ) {
     const slot = this._slot;
-    const deviceOverrides = this._overridesDraft[device.entry_id] ?? {};
+    const deviceOverrides = this._state.overrides[device.entry_id] ?? {};
     const override = deviceOverrides[String(slot)] ?? {};
-    const hasDeviceOverrides = Object.keys(this._cleanedOverrides(device.entry_id)).length > 0;
+    const hasDeviceOverrides = Object.keys(this._state.cleanedOverrides(device.entry_id)).length > 0;
     const hasSlotOverride = Boolean(override.entity_id || override.label);
     const defaultEntity =
       widget?.entity_id ||
