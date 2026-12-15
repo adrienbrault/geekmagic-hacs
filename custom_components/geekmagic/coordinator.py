@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,7 +16,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
-    BACKOFF_LOG_INTERVAL,
+    CONF_ASSIGNED_VIEWS,
     CONF_DISPLAY_ROTATION,
     CONF_ENABLE_ANIMATIONS,
     CONF_JPEG_QUALITY,
@@ -35,20 +34,27 @@ from .const import (
     DEFAULT_REFRESH_INTERVAL,
     DEFAULT_SCREEN_CYCLE_INTERVAL,
     DOMAIN,
-    FORCED_REPUSH_INTERVAL,
     LAYOUT_GRID_2X2,
-    MAX_BACKOFF_MULTIPLIER,
     MAX_IMAGE_SIZE,
     REBOOT_GRACE_SECONDS,
-    THEME_WATCHOS,
+)
+from .coordinator_state import (
+    DEFAULT_NOTIFICATION_SECONDS,
+    ConnectionBackoff,
+    FailureLogKind,
+    NotificationState,
+    PushDeduplicator,
+    build_notification_layout,
+    notification_image_widget,
+)
+from .coordinator_state import (
+    notification_seconds as _notification_seconds,
 )
 from .device import DeviceState, GeekMagicDevice, RenderedDashboardRequest, SpaceInfo
 from .engine import engine_available
 from .frame import FrameInputs, get_forecast_cache, resolve_display_context
-from .image_source import get_image_cache, is_image_source
-from .layouts.fullscreen import FullscreenLayout
+from .image_source import get_image_cache
 from .layouts.hero import HeroLayout
-from .layouts.hero_simple import HeroSimpleLayout
 from .models import brightness_from_percent, brightness_to_percent
 from .radar_source import get_radar_cache
 from .renderer import Renderer
@@ -62,10 +68,8 @@ from .view import (
 from .widgets.base import Widget, WidgetConfig
 from .widgets.camera import CameraWidget
 from .widgets.clock import ClockWidget
-from .widgets.icon import IconWidget
 from .widgets.image import ImageWidget
 from .widgets.text import TextWidget
-from .widgets.theme import get_theme
 
 if TYPE_CHECKING:
     from .layouts.base import Layout
@@ -74,8 +78,13 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Config key for new global views format
-CONF_ASSIGNED_VIEWS = "assigned_views"
+# Re-exported for callers/tests importing these from coordinator.
+__all__ = [
+    "CONF_ASSIGNED_VIEWS",
+    "DEFAULT_NOTIFICATION_SECONDS",
+    "GeekMagicCoordinator",
+    "_notification_seconds",
+]
 
 # Raw brightness applied on resume when the pause state was restored after an
 # HA restart, which wipes the remembered pre-pause value (issue #177). Clamped
@@ -89,33 +98,6 @@ DEFAULT_RESUME_BRIGHTNESS = 100
 # view change it should make must not hinge on a few milliseconds of jitter
 # between the two wall-clock readings: missing it doubles the interval.
 CYCLE_DEADLINE_SLACK = 0.5  # seconds
-
-# How long a notification shows when the service call leaves the duration
-# out, or gives one that isn't a number of seconds (services.yaml documents
-# the same 10).
-DEFAULT_NOTIFICATION_SECONDS = 10
-
-
-def _notification_seconds(value: object) -> float:
-    """A notification's duration in seconds, from a service-call value.
-
-    ``geekmagic.notify`` is registered without a voluptuous schema, so its
-    data arrives as the caller wrote it — and an automation that templates
-    the duration renders a string (``"{{ states('input_number.x') }}"`` is
-    ``"30"``). ``time.time() + duration`` raised TypeError on that and
-    failed the whole service call; the device showed nothing. Numbers and
-    numeric strings are read as seconds, anything else (absent, blank,
-    "abc", a non-finite float) keeps the documented default.
-    """
-    if isinstance(value, bool) or value is None:
-        return DEFAULT_NOTIFICATION_SECONDS
-    try:
-        seconds = float(value)  # ty: ignore[invalid-argument-type]
-    except (TypeError, ValueError, OverflowError):
-        return DEFAULT_NOTIFICATION_SECONDS
-    if not math.isfinite(seconds):
-        return DEFAULT_NOTIFICATION_SECONDS
-    return seconds
 
 
 @dataclass
@@ -176,21 +158,16 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._last_brightness_poll: float = 0  # Timestamp of last brightness poll
         self._brightness_poll_interval: float = 600  # 10 minutes
 
-        # Upload dedup (issue #96): what the device was last pushed, and when
-        # (monotonic). None forces the next push; every invalidation also
-        # bumps the epoch so a push already in flight cannot re-arm the skip.
-        self._last_push: tuple[tuple[bytes, str, bool, str], float] | None = None
-        self._push_epoch: int = 0
+        # Upload dedup (issue #96): pure state machine tracking last push & epoch.
+        self._push_dedup = PushDeduplicator()
         # Serializes frame pushes and device theme/mode switches so an in-flight
         # upload cannot finish after a built-in mode selection and switch the
         # device back to custom image mode (issue #344).
         self._device_mode_lock = asyncio.Lock()
 
         # Notification state
-        self._notification_expiry: float = 0
-        self._notification_data: dict[str, Any] | None = None
+        self._notification = NotificationState()
         self._notification_clear_handle: asyncio.TimerHandle | None = None
-        self._notification_restore_builtin_theme: int | None = None
         self._hold: _Hold | None = None
 
         # Display mode tracking
@@ -211,15 +188,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # DEFAULT_RESUME_BRIGHTNESS instead of leaving the screen dark.
         self._needs_resume_heal: bool = False
 
-        # Backoff state for handling offline devices
-        # When device is unreachable, increase update interval exponentially
-        # to reduce log spam and resource usage
-        self._consecutive_failures: int = 0
-        self._device_offline: bool = False
-        # Monotonic deadline of the outage a requested reboot causes
-        self._reboot_deadline: float | None = None
-        self._base_update_interval: int = int(
-            options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL)
+        # Backoff state for handling offline devices and reboot grace windows.
+        self._backoff = ConnectionBackoff(
+            int(options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL))
         )
 
         # Get refresh interval from options
@@ -241,6 +212,80 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # Initialize screens
         self._setup_screens()
         self._apply_update_interval()
+
+    # Forwarding properties to extracted state machines for backward compatibility.
+
+    @property
+    def _last_push(self) -> tuple[Any, float] | None:
+        return self._push_dedup.last_push
+
+    @_last_push.setter
+    def _last_push(self, value: tuple[Any, float] | None) -> None:
+        self._push_dedup.last_push = value
+
+    @property
+    def _push_epoch(self) -> int:
+        return self._push_dedup.epoch
+
+    @_push_epoch.setter
+    def _push_epoch(self, value: int) -> None:
+        self._push_dedup.epoch = value
+
+    @property
+    def _consecutive_failures(self) -> int:
+        return self._backoff.consecutive_failures
+
+    @_consecutive_failures.setter
+    def _consecutive_failures(self, value: int) -> None:
+        self._backoff.consecutive_failures = value
+
+    @property
+    def _device_offline(self) -> bool:
+        return self._backoff.device_offline
+
+    @_device_offline.setter
+    def _device_offline(self, value: bool) -> None:
+        self._backoff.device_offline = value
+
+    @property
+    def _reboot_deadline(self) -> float | None:
+        return self._backoff.reboot_deadline
+
+    @_reboot_deadline.setter
+    def _reboot_deadline(self, value: float | None) -> None:
+        self._backoff.reboot_deadline = value
+
+    @property
+    def _base_update_interval(self) -> int:
+        return self._backoff.base_interval
+
+    @_base_update_interval.setter
+    def _base_update_interval(self, value: int) -> None:
+        self._backoff.base_interval = value
+
+    @property
+    def _notification_data(self) -> dict[str, Any] | None:
+        return self._notification.data
+
+    @_notification_data.setter
+    def _notification_data(self, value: dict[str, Any] | None) -> None:
+        self._notification.data = value
+
+    @property
+    def _notification_expiry(self) -> float:
+        return self._notification.expiry
+
+    @_notification_expiry.setter
+    def _notification_expiry(self, value: float) -> None:
+        self._notification.expiry = value
+
+    @property
+    def _notification_restore_builtin_theme(self) -> int | None:
+        return self._notification.restore_builtin_theme
+
+    @_notification_restore_builtin_theme.setter
+    def _notification_restore_builtin_theme(self, value: int | None) -> None:
+        self._notification.restore_builtin_theme = value
 
     def _migrate_options(self, options: dict[str, Any]) -> dict[str, Any]:
         """Migrate old single-screen options to new multi-screen format.
@@ -826,9 +871,9 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             screen = self._current_screen
         if self._layouts and 0 <= screen < len(self._layouts):
             layout = self._layouts[screen]
-            if time.time() < self._notification_expiry and self._notification_data:
+            if self._notification.is_active(time.time()) and self._notification.data is not None:
                 _LOGGER.debug("Rendering active notification")
-                layout = self._create_notification_layout(self._notification_data)
+                layout = self._create_notification_layout(self._notification.data)
         else:
             _LOGGER.debug("No screens configured, rendering welcome screen")
             layout = self._create_welcome_layout(entity_count)
@@ -884,14 +929,14 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # rendering while it does: without handing the screen back first, the
         # refresh below drew nothing and the notification expired unseen.
         # Remember the theme so _clear_notification can restore it afterwards.
+        restore_theme: int | None = None
         if self._display_mode == "builtin":
             restore_theme = self._builtin_theme
             await self._async_leave_builtin_mode()
-            self._notification_restore_builtin_theme = restore_theme
 
-        duration = _notification_seconds(data.get("duration", DEFAULT_NOTIFICATION_SECONDS))
-        self._notification_data = data
-        self._notification_expiry = time.time() + duration
+        duration = self._notification.activate(
+            data, time.time(), restore_builtin_theme=restore_theme
+        )
         self._invalidate_push()
 
         # A notification picture is often a fresh snapshot behind a fixed
@@ -917,11 +962,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
     def _clear_notification(self) -> None:
         """Clear the active notification and refresh."""
-        self._notification_expiry = 0
-        self._notification_data = None
         self._notification_clear_handle = None
-        restore_theme = self._notification_restore_builtin_theme
-        self._notification_restore_builtin_theme = None
+        restore_theme = self._notification.clear()
         self._invalidate_push()
         # Use fire-and-forget for the refresh since this is a callback
         self.hass.async_create_task(self._async_finish_notification(restore_theme))
@@ -941,7 +983,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 )
         await self.async_request_refresh()
 
-    def _create_notification_layout(self, data: dict[str, Any]) -> Layout:
+    def _create_notification_layout(self, data: dict[str, Any] | None) -> Layout:
         """Create a layout for a notification.
 
         Args:
@@ -950,100 +992,12 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         Returns:
             Layout: HeroSimpleLayout (with message) or FullscreenLayout (image only)
         """
-        message = data.get("message")
-
-        # Scenario 1: No message -> Fullscreen Layout (Image/Icon only)
-        if not message:
-            layout = FullscreenLayout()
-            # Apply theme if specified
-            theme_name = data.get("theme", THEME_WATCHOS)
-            layout.theme = get_theme(theme_name)
-
-            hero_widget = self._notification_image_widget(data)
-
-            if not hero_widget:
-                # Default to Icon — IconWidget falls back to the active
-                # theme's accent color (matches whatever theme the user
-                # picked for the notification).
-                icon = data.get("icon", "mdi:bell-ring")
-                hero_widget = IconWidget(
-                    WidgetConfig(
-                        widget_type="icon",
-                        slot=0,
-                        options={
-                            "icon": icon,
-                            "size": "huge",  # This option is now supported by IconWidget
-                            "show_panel": False,  # Clean fullscreen look
-                        },
-                    )
-                )
-            layout.set_widget(0, hero_widget)
-            return layout
-
-        # Scenario 2: Message exists -> Hero Simple Layout
-        layout = HeroSimpleLayout()
-
-        # Apply theme if specified
-        theme_name = data.get("theme", THEME_WATCHOS)
-        layout.theme = get_theme(theme_name)
-
-        # Slot 0 (Hero): Icon or Image
-        hero_widget = self._notification_image_widget(data)
-
-        if not hero_widget:
-            # Default to Icon — falls back to the active theme's accent color.
-            icon = data.get("icon", "mdi:bell-ring")
-            hero_widget = IconWidget(
-                WidgetConfig(
-                    widget_type="icon",
-                    slot=0,
-                    options={
-                        "icon": icon,
-                        "size": "huge",  # Force huge icon
-                    },
-                )
-            )
-        layout.set_widget(0, hero_widget)
-
-        # Slot 1 (Footer): Message — defaults to theme.text_primary.
-        text_widget = TextWidget(
-            WidgetConfig(
-                widget_type="text",
-                slot=1,
-                options={
-                    "text": message,
-                    "size": "medium",
-                    "align": "center",
-                },
-            )
-        )
-        layout.set_widget(1, text_widget)
-
-        return layout
+        return build_notification_layout(data)
 
     @staticmethod
     def _notification_image_widget(data: dict[str, Any]) -> CameraWidget | ImageWidget | None:
-        """The hero widget for a notification's picture, if it has one.
-
-        ``image_url`` (a URL or local path) wins over ``image``; ``image``
-        takes an entity, but a URL or path given there (YAML) works too.
-        ``contain`` keeps the whole picture visible in the hero slot.
-        """
-        image_url = data.get("image_url")
-        image = image_url or data.get("image")
-        if not image or not isinstance(image, str):
-            return None
-        if image_url or is_image_source(image):
-            return ImageWidget(
-                WidgetConfig(
-                    widget_type="image",
-                    slot=0,
-                    options={"source": image, "fit": "contain", "refresh": "1 min"},
-                )
-            )
-        return CameraWidget(
-            WidgetConfig(widget_type="camera", slot=0, entity_id=image, options={"fit": "contain"})
-        )
+        """The hero widget for a notification's picture, if it has one."""
+        return notification_image_widget(data)
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Fetch data and update display.
@@ -1071,7 +1025,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     if self._reboot_in_progress():
                         return self._rebooting_status(conn_err)
                     # test_connection itself failed - treat as still offline
-                    self._consecutive_failures += 1
+                    self._backoff.record_failure()
                     self._apply_backoff()
                     self._log_offline_status(str(conn_err))
                     raise UpdateFailed(f"Device offline: {conn_err}") from conn_err
@@ -1080,7 +1034,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     if self._reboot_in_progress():
                         return self._rebooting_status(result.message)
                     # Still offline - update backoff and raise
-                    self._consecutive_failures += 1
+                    self._backoff.record_failure()
                     self._apply_backoff()
                     error_msg = result.message or "Connection failed"
                     self._log_offline_status(error_msg)
@@ -1213,8 +1167,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 return self._rebooting_status(err)
             self.last_update_success = False
             self._invalidate_push()
-            self._consecutive_failures += 1
-            self._device_offline = True
+            self._backoff.record_failure()
             self._apply_backoff()
             self._log_connection_error(err)
             raise UpdateFailed(f"Error updating display: {err}") from err
@@ -1311,8 +1264,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
     def _invalidate_push(self) -> None:
         """Make the next cycle push its frame even if it is unchanged."""
-        self._last_push = None
-        self._push_epoch += 1
+        self._push_dedup.invalidate()
 
     async def _async_push_frame(
         self,
@@ -1355,7 +1307,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     self._paused,
                 )
                 return False
-            if expected_epoch is not None and expected_epoch != self._push_epoch:
+            if self._push_dedup.is_stale(expected_epoch):
                 _LOGGER.debug("Skipping stale frame push - push epoch changed during render")
                 return False
 
@@ -1372,19 +1324,17 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 manage_album,
                 str(self.device.model),
             )
-            last = self._last_push
-            if (
-                state_read
-                and last is not None
-                and last[0] == key
-                and time.monotonic() - last[1] < FORCED_REPUSH_INTERVAL
-                and not self._device_in_builtin_theme()
+            if self._push_dedup.should_skip(
+                key,
+                state_read_ok=state_read,
+                now=time.monotonic(),
+                epoch=expected_epoch,
+                in_builtin_theme=self._device_in_builtin_theme(),
             ):
                 _LOGGER.debug("Frame unchanged and still displayed; skipping upload")
                 return False
 
-            epoch = self._push_epoch
-            self._last_push = None
+            epoch = self._push_dedup.begin_push()
             await self.device.display_rendered_dashboard(
                 RenderedDashboardRequest(
                     image_data=payload,
@@ -1393,8 +1343,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     try_menu_navigation=False,
                 )
             )
-            if epoch == self._push_epoch:
-                self._last_push = (key, time.monotonic())
+            self._push_dedup.record_push(key, time.monotonic(), epoch)
             return True
 
     def _device_in_builtin_theme(self) -> bool:
@@ -1424,11 +1373,11 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """
         # Open the window first: a cycle running during the request may
         # already hit the restarting device.
-        self._reboot_deadline = time.monotonic() + REBOOT_GRACE_SECONDS
+        self._backoff.start_reboot(time.monotonic(), REBOOT_GRACE_SECONDS)
         try:
             await self.device.reboot()
         except Exception as err:
-            self._reboot_deadline = None
+            self._backoff.cancel_reboot()
             raise HomeAssistantError(
                 f"Could not reboot GeekMagic device {self.device.host}: {err}"
             ) from err
@@ -1449,21 +1398,19 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
 
     def _reboot_in_progress(self) -> bool:
         """Return whether a failure belongs to the outage of a requested reboot."""
-        if self._reboot_deadline is None:
-            return False
-        if time.monotonic() < self._reboot_deadline:
+        had_deadline = self._backoff.reboot_deadline is not None
+        if self._backoff.is_rebooting(time.monotonic()):
             return True
-        _LOGGER.debug(
-            "GeekMagic device %s did not return within the reboot window", self.device.host
-        )
-        self._reboot_deadline = None
+        if had_deadline:
+            _LOGGER.debug(
+                "GeekMagic device %s did not return within the reboot window", self.device.host
+            )
         return False
 
     def _end_reboot_window(self) -> None:
         """Close the reboot window once a full cycle reached the device."""
-        if self._reboot_deadline is not None:
+        if self._backoff.end_reboot():
             _LOGGER.info("GeekMagic device %s is back after reboot", self.device.host)
-            self._reboot_deadline = None
 
     def _rebooting_status(self, reason: object) -> dict[str, Any]:
         """Log a failure expected while the device reboots and report it."""
@@ -1478,98 +1425,79 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         Increases the update interval based on consecutive failures,
         capped at MAX_BACKOFF_MULTIPLIER times the base interval.
         """
-        # Calculate backoff: 1, 2, 4, 8, ... up to MAX_BACKOFF_MULTIPLIER
-        multiplier = min(2 ** min(self._consecutive_failures, 10), MAX_BACKOFF_MULTIPLIER)
-        new_interval = self._base_update_interval * multiplier
+        multiplier = self._backoff.multiplier()
+        new_interval = self._backoff.current_interval()
         self.update_interval = timedelta(seconds=new_interval)
         _LOGGER.debug(
             "Applied backoff: interval=%ds (multiplier=%dx, failures=%d)",
             new_interval,
             multiplier,
-            self._consecutive_failures,
+            self._backoff.consecutive_failures,
         )
 
     def _reset_backoff(self) -> None:
         """Reset backoff state after successful connection."""
-        self._consecutive_failures = 0
-        self._device_offline = False
-        self.update_interval = timedelta(seconds=self._base_update_interval)
+        self.update_interval = timedelta(seconds=self._backoff.reset())
 
-    def _log_offline_status(self, message: str) -> None:
-        """Log device offline status with smart verbosity.
-
-        Logs at warning level on first failure and periodically,
-        debug level otherwise to reduce log spam.
-
-        Args:
-            message: Error message to include
-        """
-        if self._consecutive_failures == 1:
-            # First failure - log at warning level with full details
-            _LOGGER.warning(
-                "GeekMagic device %s is offline: %s. Will retry with exponential backoff.",
-                self.device.host,
-                message,
-            )
-        elif self._consecutive_failures % BACKOFF_LOG_INTERVAL == 0:
-            # Periodic summary - log at warning level
-            interval = (
-                int(self.update_interval.total_seconds())
-                if self.update_interval
-                else self._base_update_interval
-            )
-            _LOGGER.warning(
-                "GeekMagic device %s still offline after %d attempts (retry interval: %ds)",
-                self.device.host,
-                self._consecutive_failures,
-                interval,
-            )
-        else:
-            # Subsequent failures - log at debug level only
+    def _log_failure(self, detail: object, *, offline: bool) -> None:
+        """Log an offline probe or connection failure with unified rate-limiting."""
+        interval = (
+            int(self.update_interval.total_seconds())
+            if self.update_interval
+            else self._backoff.base_interval
+        )
+        decision = self._backoff.log_decision(current_interval=interval)
+        if decision.kind is FailureLogKind.FIRST:
+            if offline:
+                _LOGGER.warning(
+                    "GeekMagic device %s is offline: %s. Will retry with exponential backoff.",
+                    self.device.host,
+                    detail,
+                )
+            else:
+                _LOGGER.warning(
+                    "GeekMagic device %s connection failed: %s. "
+                    "Will retry with exponential backoff.",
+                    self.device.host,
+                    detail,
+                )
+        elif decision.kind is FailureLogKind.PERIODIC:
+            if offline:
+                _LOGGER.warning(
+                    "GeekMagic device %s still offline after %d attempts (retry interval: %ds)",
+                    self.device.host,
+                    decision.attempts,
+                    decision.retry_interval,
+                )
+            else:
+                _LOGGER.warning(
+                    "GeekMagic device %s still failing after %d attempts: %s (retry interval: %ds)",
+                    self.device.host,
+                    decision.attempts,
+                    detail,
+                    decision.retry_interval,
+                )
+        elif offline:
             _LOGGER.debug(
                 "GeekMagic device %s offline (attempt %d): %s",
                 self.device.host,
-                self._consecutive_failures,
-                message,
-            )
-
-    def _log_connection_error(self, err: Exception) -> None:
-        """Log connection error with smart verbosity.
-
-        Logs full exception on first failure and periodically,
-        abbreviated message otherwise to reduce log spam.
-
-        Args:
-            err: The exception that occurred
-        """
-        if self._consecutive_failures == 1:
-            # First failure - log at warning level with exception info
-            _LOGGER.warning(
-                "GeekMagic device %s connection failed: %s. Will retry with exponential backoff.",
-                self.device.host,
-                err,
-            )
-        elif self._consecutive_failures % BACKOFF_LOG_INTERVAL == 0:
-            # Periodic summary - log at warning level
-            interval = (
-                int(self.update_interval.total_seconds())
-                if self.update_interval
-                else self._base_update_interval
-            )
-            _LOGGER.warning(
-                "GeekMagic device %s still failing after %d attempts: %s (retry interval: %ds)",
-                self.device.host,
-                self._consecutive_failures,
-                err,
-                interval,
+                decision.attempts,
+                detail,
             )
         else:
-            # Subsequent failures - log at debug level only
             _LOGGER.debug(
                 "GeekMagic update failed (attempt %d): %s",
-                self._consecutive_failures,
-                err,
+                decision.attempts,
+                detail,
             )
+
+    def _log_offline_status(self, message: str) -> None:
+        """Log device offline status with smart verbosity."""
+        self._log_failure(message, offline=True)
+
+    def _log_connection_error(self, err: Exception) -> None:
+        """Log connection error with smart verbosity."""
+        self._log_failure(err, offline=False)
 
     @property
     def last_image(self) -> bytes | None:

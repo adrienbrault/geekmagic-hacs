@@ -90,6 +90,7 @@ CONF_MODEL_NAME = "model_name"
 CONF_FIRMWARE_VERSION = "firmware_version"
 
 # Multi-screen config keys
+CONF_ASSIGNED_VIEWS = "assigned_views"
 CONF_SCREENS = "screens"
 CONF_SCREEN_CYCLE_INTERVAL = "screen_cycle_interval"
 CONF_SCREEN_THEME = "theme"
