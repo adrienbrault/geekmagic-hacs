@@ -30,7 +30,7 @@ export function setWidget(
   return { ...view, widgets };
 }
 
-/** Put a new widget type in ``slot``: entity and label carry over, options reset. */
+/** Put a new widget type in ``slot``: entity, label and colour carry over, options reset. */
 export function setWidgetType(
   view: ViewConfig,
   slot: number,
@@ -41,6 +41,7 @@ export function setWidgetType(
   const next: WidgetConfig = { slot, type, options: { ...initialOptions } };
   if (existing?.entity_id) next.entity_id = existing.entity_id;
   if (existing?.label) next.label = existing.label;
+  if (existing?.color) next.color = existing.color;
   const widgets = existing
     ? view.widgets.map((w) => (w.slot === slot ? next : w))
     : [...view.widgets, next];

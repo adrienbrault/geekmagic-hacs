@@ -10,7 +10,7 @@ import {
   normalizeBaseRects,
   splitSlot,
 } from "./custom-layout";
-import type { DeviceConfig, Rect, ViewConfig } from "./types";
+import type { Rect, ViewConfig } from "./types";
 
 const baseView = (): ViewConfig => ({
   id: "v1",
@@ -144,6 +144,46 @@ describe("custom-layout split/merge guardrails", () => {
     // Attempting to drag all the way to 0.99 clamps so right side stays >= 70px on 480px
     const { pos: clamped } = moveDivider(baseView(), rects, vDiv, 0.99, 480, 272);
     expect((1 - clamped) * 480).toBeGreaterThanOrEqual(70 - 0.5);
+  });
+
+  it("clusters aligned seams that differ only by rounding into one divider", () => {
+    // Rounding left the two sides of the seam a hair apart (0.4999 / 0.5001).
+    const rects: Rect[] = [
+      [0, 0, 0.4999, 0.5],
+      [0.5001, 0, 0.4999, 0.5],
+      [0, 0.5, 0.5001, 0.5],
+      [0.5001, 0.5, 0.4999, 0.5],
+    ];
+    const vertical = findDividers(rects).filter((d) => d.axis === "v");
+    expect(vertical).toHaveLength(1);
+    expect(vertical[0].pos).toBe(0.5);
+    expect(vertical[0].before).toEqual([0, 2]);
+    expect(vertical[0].after).toEqual([1, 3]);
+    expect(vertical[0].span).toEqual([0, 1]);
+  });
+
+  it("splits an aligned seam into one divider per contiguous run of cells", () => {
+    // Rows 0 and 2 are split at x = 0.5; row 1 spans the full width between
+    // them, so the seam is two dividers, not one drawn through row 1.
+    const rects: Rect[] = [
+      [0, 0, 0.5, 0.33],
+      [0.5, 0, 0.5, 0.33],
+      [0, 0.33, 1, 0.34],
+      [0, 0.67, 0.5, 0.33],
+      [0.5, 0.67, 0.5, 0.33],
+    ];
+    const vertical = findDividers(rects).filter((d) => d.axis === "v");
+    expect(vertical.map((d) => d.span)).toEqual([
+      [0, 0.33],
+      [0.67, 1],
+    ]);
+    expect(vertical.map((d) => [d.before, d.after])).toEqual([
+      [[0], [1]],
+      [[3], [4]],
+    ]);
+    // Moving one leaves the other row where it was.
+    const { view } = moveDivider(baseView(), rects, vertical[0], 0.65, 480, 272);
+    expect(view.custom_slots![2]).toEqual([0, 0.33, 1, 0.34]);
   });
 
   it("collapses preset inter-cell gaps so grid_2x2 has draggable dividers and merge targets", () => {

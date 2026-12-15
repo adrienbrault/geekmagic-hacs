@@ -37,26 +37,40 @@ export class GmMenu extends LitElement {
     if (event.key === "Escape") this._open = false;
   };
 
-  connectedCallback(): void {
-    super.connectedCallback();
-    document.addEventListener("click", this._outside, true);
-    document.addEventListener("keydown", this._keys);
-    window.addEventListener("resize", this._close);
-    // Scroll events stop at shadow roots; wheel and touch moves don't.
-    document.addEventListener("wheel", this._scrollAway, { passive: true, capture: true });
-    document.addEventListener("touchmove", this._scrollAway, { passive: true, capture: true });
+  /** Whether the global listeners below are attached (only while open). */
+  private _listening = false;
+
+  /**
+   * The menu is closed most of the time: it must not have a hand on the
+   * document while it does, so the listeners ride with ``_open``.
+   */
+  private _listen(on: boolean): void {
+    if (on === this._listening) return;
+    this._listening = on;
+    if (on) {
+      document.addEventListener("click", this._outside, true);
+      document.addEventListener("keydown", this._keys);
+      window.addEventListener("resize", this._close);
+      // Scroll events stop at shadow roots; wheel and touch moves don't.
+      document.addEventListener("wheel", this._scrollAway, { passive: true, capture: true });
+      document.addEventListener("touchmove", this._scrollAway, { passive: true, capture: true });
+    } else {
+      document.removeEventListener("click", this._outside, true);
+      document.removeEventListener("keydown", this._keys);
+      window.removeEventListener("resize", this._close);
+      document.removeEventListener("wheel", this._scrollAway, true);
+      document.removeEventListener("touchmove", this._scrollAway, true);
+    }
   }
 
   disconnectedCallback(): void {
-    document.removeEventListener("click", this._outside, true);
-    document.removeEventListener("keydown", this._keys);
-    window.removeEventListener("resize", this._close);
-    document.removeEventListener("wheel", this._scrollAway, true);
-    document.removeEventListener("touchmove", this._scrollAway, true);
+    this._listen(false);
+    this._open = false;
     super.disconnectedCallback();
   }
 
   protected updated(changed: Map<string, unknown>): void {
+    if (changed.has("_open")) this._listen(this._open);
     if (changed.has("_open") && this._open) {
       // The menu's height is only known once it rendered: place it before
       // the browser paints it

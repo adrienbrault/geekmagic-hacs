@@ -20,6 +20,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { DeviceConfig, HomeAssistant, ViewConfig } from "../types";
 import type { GeekMagicApi } from "../api";
 import { errorMessage } from "../preview-queue";
+import { notify } from "../notify";
 import { addViews, cycled, moveItem, moveTo, neighbour, removeView } from "../rotation";
 import { formatSeconds, imageEntityUrl, intervalChoices, plural } from "../format";
 import { resolveSelectedValue } from "../select-compat";
@@ -60,12 +61,6 @@ export class GmDeviceCard extends LitElement {
     return id ? this.hass.states[id] : undefined;
   }
 
-  private _notify(message: string): void {
-    this.dispatchEvent(
-      new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true })
-    );
-  }
-
   private _changed(): void {
     this.dispatchEvent(new CustomEvent("devices-changed", { bubbles: true, composed: true }));
   }
@@ -74,7 +69,7 @@ export class GmDeviceCard extends LitElement {
     try {
       await this.api.callService(domain, service, data);
     } catch (err) {
-      this._notify(`Couldn't ${what}: ${errorMessage(err)}`);
+      notify(this, `Couldn't ${what}: ${errorMessage(err)}`);
     }
     this._changed();
   }
@@ -86,7 +81,7 @@ export class GmDeviceCard extends LitElement {
     try {
       await this.api.showView(this.device.entry_id, viewId);
     } catch (err) {
-      this._notify(`Couldn't show that view: ${errorMessage(err)}`);
+      notify(this, `Couldn't show that view: ${errorMessage(err)}`);
     }
     this._changed();
   }
@@ -98,7 +93,7 @@ export class GmDeviceCard extends LitElement {
       await this.api.assignViews(this.device.entry_id, next);
     } catch (err) {
       this._rotation = before;
-      this._notify(`Couldn't ${what}: ${errorMessage(err)}`);
+      notify(this, `Couldn't ${what}: ${errorMessage(err)}`);
     }
     this._changed();
   }
@@ -110,7 +105,7 @@ export class GmDeviceCard extends LitElement {
       this._skipped = (await this.api.setViewCycling(this.device.entry_id, viewId, cycle)).skipped_views;
     } catch (err) {
       this._skipped = before;
-      this._notify(`Couldn't ${cycle ? "include" : "skip"} the view: ${errorMessage(err)}`);
+      notify(this, `Couldn't ${cycle ? "include" : "skip"} the view: ${errorMessage(err)}`);
     }
     this._changed();
   }
