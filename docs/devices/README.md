@@ -26,6 +26,18 @@ Pro Picture mode is an album slideshow. During Pro setup, Home Assistant asks fo
 
 The Picture app's **Auto display** setting (in the device's web UI) is yours: the integration only turns it on, with a 1-second interval, when the album has never been configured, and otherwise leaves it as you set it. On older Pro firmware (V3.3.x) the Picture app only repaints the updated dashboard while Auto display is on, so if the dashboard stops updating there, turn it back on.
 
+### Browsing views with the touch button
+
+The stock firmware doesn't report taps, but its Picture app shows the next album picture on one. Turn on **Send All Views** (`switch.<device>_send_all_views`) to keep every assigned view in the album: `dashboard.jpg` plus `dashboard_view_<n>.jpg`. A tap then browses them, even while Home Assistant is down. Tested on V3.4.88EN.
+
+- **View Cycling runs on the device**, as the album slideshow at the View Cycle Interval. The Picture app only repaints an overwritten picture when it loads it again, which the slideshow does on every turn. Skipped views are left out.
+- With View Cycling off, the dashboard is selected again when it has a new frame, at most once a minute. That also brings the display back to it from a view you tapped to.
+- A view picked in Home Assistant shows at once and keeps the screen for one cycle interval. Notifications and a timed `geekmagic.show_view` pause the slideshow while they last.
+- The device doesn't say which picture is up. While it cycles, the panel says so instead of naming a view, the Display select is `unknown`, and the Display Preview shows every view.
+- After a view was brought up from Home Assistant, the first tap may not land on the next view.
+- The device's own web page can show old thumbnails: the firmware lets browsers cache pictures for a year and the names stay the same.
+- **Manage Pro Picture Album** spares these files. Turning Send All Views off removes them, never your own pictures.
+
 ## Alternative firmware
 
 For users interested in open-source firmware:

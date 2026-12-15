@@ -115,7 +115,7 @@ class AssignViewsTool(GeekMagicTool):
                 | ({"skipped": True} if view_id in skipped else {})
                 for view_id in assigned
             ],
-            "current_view_id": coordinator.current_view_id if coordinator else None,
+            "current_view_id": coordinator.view_on_screen if coordinator else None,
             **display_settings(entry.options),
         }
         if show is not None:

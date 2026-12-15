@@ -15,6 +15,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .album_views import VIEW_PREFIX, AlbumViews
 from .const import (
     CONF_ASSIGNED_VIEWS,
     CONF_DISPLAY_ROTATION,
@@ -25,6 +26,7 @@ from .const import (
     CONF_REFRESH_INTERVAL,
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SCREENS,
+    CONF_SEND_ALL_VIEWS,
     CONF_SKIPPED_VIEWS,
     CONF_VIEW_OVERRIDES,
     CONF_WIDGETS,
@@ -72,6 +74,8 @@ from .widgets.image import ImageWidget
 from .widgets.text import TextWidget
 
 if TYPE_CHECKING:
+    from PIL import Image
+
     from .layouts.base import Layout
     from .store import GeekMagicStore
     from .widgets.state import WidgetState
@@ -164,6 +168,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # upload cannot finish after a built-in mode selection and switch the
         # device back to custom image mode (issue #344).
         self._device_mode_lock = asyncio.Lock()
+        # Send All Views (Pro): the other assigned views in the device's album
+        self._album = AlbumViews(hass, self)
 
         # Notification state
         self._notification = NotificationState()
@@ -332,6 +338,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         self._view_ids = []
         # New widgets, new template sources: drop the compiled ones
         self._inputs.widget_templates.clear()
+        self._album.inputs.widget_templates.clear()
 
         # Check for new format first (global views)
         assigned_views = self.options.get(CONF_ASSIGNED_VIEWS, [])
@@ -598,6 +605,19 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             self.set_display_mode("builtin", theme)
 
     @property
+    def device_cycle_interval(self) -> int:
+        """Seconds per view while the device cycles by itself (Send All Views), else 0.
+
+        Then nothing here knows which view is on screen.
+        """
+        return self._album.cycle_interval
+
+    @property
+    def view_on_screen(self) -> str | None:
+        """Id of the view known to be on screen; None while the device cycles."""
+        return None if self.device_cycle_interval else self.current_view_id
+
+    @property
     def current_view_id(self) -> str | None:
         """Id of the assigned view on screen, or None in a built-in mode."""
         if self._display_mode != "custom":
@@ -668,6 +688,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         longer has.
         """
         self.cancel_hold()
+        self._album.cancel()
         if self._notification_clear_handle is not None:
             self._notification_clear_handle.cancel()
             self._notification_clear_handle = None
@@ -751,6 +772,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             for key in migrated.keys() | self.options.keys()
             if migrated.get(key) != self.options.get(key)
         }
+        self._album.options_changed(changed, bool(migrated.get(CONF_SEND_ALL_VIEWS)))
         if changed == {CONF_SKIPPED_VIEWS}:
             # Which views cycle changes no screen and no frame: no rebuild,
             # no cache flush, no forced upload (a flash write) for an
@@ -806,7 +828,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         """
         refresh = int(self.options.get(CONF_REFRESH_INTERVAL, DEFAULT_REFRESH_INTERVAL))
         cycle = int(self.options.get(CONF_SCREEN_CYCLE_INTERVAL, DEFAULT_SCREEN_CYCLE_INTERVAL))
-        if 0 < cycle < refresh and self._has_cycle():
+        if 0 < cycle < refresh and self._has_cycle() and not self._album.enabled:
             return cycle
         return refresh
 
@@ -883,8 +905,24 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
             type(layout).__name__,
             sum(1 for s in layout.slots if s.widget is not None),
         )
-        widget_states = self._build_widget_states(layout)
+        payload, frame, filename = self._encode(layout, self._build_widget_states(layout))
         rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
+        return payload, self.renderer.to_png(frame, rotation=rotation), filename
+
+    def render_album_view(
+        self, layout: Layout, inputs: FrameInputs, stem: str
+    ) -> tuple[bytes, bytes, str]:
+        """Render a view for the album (executor): payload, PNG, filename."""
+        payload, frame, filename = self._encode(layout, inputs.widget_states(layout), stem)
+        rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
+        return payload, self.renderer.to_png(frame, rotation=rotation), filename
+
+    def _encode(
+        self, layout: Layout, widget_states: dict[int, WidgetState], stem: str = "dashboard"
+    ) -> tuple[bytes, Image.Image, str]:
+        """Render ``layout`` to what the device is sent: payload, frame, filename."""
+        rotation = self.options.get(CONF_DISPLAY_ROTATION, DEFAULT_DISPLAY_ROTATION)
+        jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
 
         # Animated path (opt-in): render CSS animations to a looping GIF.
         if (
@@ -894,9 +932,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         ):
             animation = render_animated(self.renderer, layout, widget_states, rotation)
             if animation is not None:
-                png_data = self.renderer.to_png(animation.first_frame, rotation=rotation)
                 if animation.fits_upload:
-                    return animation.gif, png_data, "dashboard.gif"
+                    return animation.gif, animation.first_frame, f"{stem}.gif"
                 # Ship the first frame as a still instead of an upload the
                 # device would reject.
                 _LOGGER.warning(
@@ -904,20 +941,15 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                     len(animation.gif),
                     MAX_IMAGE_SIZE,
                 )
-                jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
                 jpeg_data = self.renderer.to_jpeg(
                     animation.first_frame, quality=jpeg_quality, rotation=rotation
                 )
-                return jpeg_data, png_data, "dashboard.jpg"
+                return jpeg_data, animation.first_frame, f"{stem}.jpg"
             _LOGGER.warning("Animated render failed; falling back to a still frame")
 
         img = render_still(self.renderer, layout, widget_states)
-
-        jpeg_quality = self.options.get(CONF_JPEG_QUALITY, DEFAULT_JPEG_QUALITY)
         jpeg_data = self.renderer.to_jpeg(img, quality=jpeg_quality, rotation=rotation)
-        png_data = self.renderer.to_png(img, rotation=rotation)
-
-        return jpeg_data, png_data, "dashboard.jpg"
+        return jpeg_data, img, f"{stem}.jpg"
 
     async def trigger_notification(self, data: dict[str, Any]) -> None:
         """Trigger a notification on this device.
@@ -1073,6 +1105,8 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 # A built-in is one stop of the rotation: with no other view
                 # cycling, it hands back to the one that does.
                 target = self._current_screen
+            if self._album.enabled and self._display_mode == "custom":
+                target = None  # The device cycles, through its album
             if cycle_interval > 0 and target is not None:
                 now = time.time()
                 if now - self._last_screen_change >= cycle_interval - CYCLE_DEADLINE_SLACK:
@@ -1237,8 +1271,12 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         # render the device accepted, and only signals when the pixels
         # changed: renders are deterministic, so an unchanged screen
         # yields identical PNG bytes and causes no entity churn.
-        if png_data != self._last_image:
+        # With Send All Views on, the preview shows every view instead.
+        if not self._album.enabled and png_data != self._last_image:
             self._last_image = png_data
+            self._preview_just_updated = True
+        if (overview := await self._album.async_update(png_data)) is not None:
+            self._last_image = overview
             self._preview_just_updated = True
 
         # Track success status
@@ -1335,12 +1373,14 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 return False
 
             epoch = self._push_dedup.begin_push()
+            self._album.dashboard_pushed(filename)
             await self.device.display_rendered_dashboard(
                 RenderedDashboardRequest(
                     image_data=payload,
                     filename=filename,
                     allow_destructive_album_management=manage_album,
                     try_menu_navigation=False,
+                    keep_prefix=VIEW_PREFIX if self._album.enabled else None,
                 )
             )
             self._push_dedup.record_push(key, time.monotonic(), epoch)

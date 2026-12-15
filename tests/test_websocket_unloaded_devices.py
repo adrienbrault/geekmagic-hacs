@@ -35,6 +35,7 @@ DEVICE_KEYS = {
     "online",
     "display_mode",
     "current_view_id",
+    "device_cycle_interval",
     "builtin_mode",
     "entities",
     "state",

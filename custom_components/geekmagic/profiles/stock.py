@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from urllib.parse import quote
 
 import aiohttp
 
@@ -201,8 +202,8 @@ class StockFirmwareProfile(FirmwareProfile):
         """Return whether the stock firmware image album contains filename."""
         return any(file.name == filename for file in await self.get_image_files())
 
-    async def keep_only_image(self, filename: str) -> None:
-        """Delete every album file except filename.
+    async def keep_only_image(self, filename: str, keep_prefix: str | None = None) -> None:
+        """Delete every album file except filename (and those named ``keep_prefix``...).
 
         The uploaded file is looked for BEFORE anything is deleted. The
         listing is scraped from an undocumented HTML page and can lag an
@@ -214,8 +215,23 @@ class StockFirmwareProfile(FirmwareProfile):
             raise RuntimeError(f"Uploaded image {filename} was not found in the album")
 
         for file in files:
-            if file.name != filename:
+            if file.name != filename and not (keep_prefix and file.name.startswith(keep_prefix)):
                 await self.delete_file(file.path)
+
+    async def select_album_image(self, filename: str) -> None:
+        """Show one album picture, loaded again, and stop the slideshow.
+
+        What "Set cover image" on the Pro's web page sends. The path comes
+        from the listing, which spells it the firmware's way (``/image//x.jpg``).
+        """
+        for file in await self.get_image_files():
+            if file.name == filename:
+                await self.transport.get_checked(
+                    f"/set?album_path={quote(file.path)}&album_autoplay=0",
+                    "album picture selection",
+                )
+                return
+        raise RuntimeError(f"{filename} was not found in the album")
 
     async def upload(self, image_data: bytes, filename: str) -> None:
         """Upload an image to stock firmware storage."""
@@ -327,6 +343,7 @@ class StockProProfile(StockFirmwareProfile):
     display_mechanism = "picture_album"
     supports_rendered_dashboard = True
     requires_managed_album = True
+    supports_send_all_views = True
     user_warnings = (PRO_PICTURE_WARNING,)
     # Set once the album's Auto display setting has been read (and written if
     # the device had none); see _ensure_album_display.
@@ -450,6 +467,6 @@ class StockProProfile(StockFirmwareProfile):
         """Upload and display a Pro rendered dashboard."""
         await self.upload(request.image_data, request.filename)
         if request.allow_destructive_album_management:
-            await self.keep_only_image(request.filename)
+            await self.keep_only_image(request.filename, request.keep_prefix)
         await self.set_image(request.filename, try_menu_navigation=request.try_menu_navigation)
         _LOGGER.debug("Upload and display completed for %s", request.filename)

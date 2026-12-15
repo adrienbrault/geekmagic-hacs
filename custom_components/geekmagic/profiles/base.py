@@ -69,6 +69,7 @@ class FirmwareProfile(ABC):
     supports_rendered_dashboard = False
     supports_reboot = True
     requires_managed_album = False
+    supports_send_all_views = False
 
     def __init__(
         self,
@@ -101,6 +102,7 @@ class FirmwareProfile(ABC):
             brightness_range=self.brightness_range,
             user_warnings=self.user_warnings,
             requires_managed_album=self.requires_managed_album,
+            supports_send_all_views=self.supports_send_all_views,
         )
 
     @property

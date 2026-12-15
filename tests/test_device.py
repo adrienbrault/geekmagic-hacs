@@ -295,7 +295,7 @@ class TestGeekMagicDevice:
             await device.upload_and_display(b"jpeg", "dashboard.jpg", manage_album=True)
 
         upload.assert_awaited_once_with(b"jpeg", "dashboard.jpg")
-        keep_only_image.assert_awaited_once_with("dashboard.jpg")
+        keep_only_image.assert_awaited_once_with("dashboard.jpg", None)
         set_image.assert_awaited_once_with(
             "dashboard.jpg",
             try_menu_navigation=False,
@@ -324,7 +324,7 @@ class TestGeekMagicDevice:
                 )
             )
 
-        keep_only_image.assert_awaited_once_with("dashboard.jpg")
+        keep_only_image.assert_awaited_once_with("dashboard.jpg", None)
         set_image.assert_awaited_once_with(
             "dashboard.jpg",
             try_menu_navigation=True,

@@ -16,6 +16,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from ..const import (
     CONF_ENABLE_ANIMATIONS,
     CONF_SCREEN_CYCLE_INTERVAL,
+    CONF_SEND_ALL_VIEWS,
     DEFAULT_ENABLE_ANIMATIONS,
     DOMAIN,
 )
@@ -59,11 +60,13 @@ async def async_setup_entry(
     """Set up GeekMagic switch entities."""
     coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    entities = [
+    entities: list[SwitchEntity] = [
         GeekMagicActiveSwitch(coordinator),
         GeekMagicViewCyclingSwitch(coordinator),
         GeekMagicAnimationsSwitch(coordinator),
     ]
+    if coordinator.device.capabilities.supports_send_all_views:
+        entities.append(GeekMagicSendAllViewsSwitch(coordinator))
 
     async_add_entities(entities)
 
@@ -237,3 +240,31 @@ class GeekMagicAnimationsSwitch(GeekMagicEntity, SwitchEntity):
             {CONF_ENABLE_ANIMATIONS: False},
         )
         _LOGGER.debug("Animated rendering disabled")
+
+
+class GeekMagicSendAllViewsSwitch(GeekMagicEntity, SwitchEntity):
+    """Send every assigned view to the Pro's picture album (off by default).
+
+    A tap on the device then browses them, and View Cycling runs on the
+    device itself; see ``album_views``.
+    """
+
+    _attr_name = "Send All Views"
+    _attr_icon = "mdi:image-multiple"
+
+    def __init__(self, coordinator: GeekMagicCoordinator) -> None:
+        """Initialize send all views switch."""
+        super().__init__(coordinator, "send_all_views")
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when every assigned view is sent to the device."""
+        return bool(self.coordinator.options.get(CONF_SEND_ALL_VIEWS, False))
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Send every assigned view."""
+        update_entry_options(self.hass, self.coordinator.entry, {CONF_SEND_ALL_VIEWS: True})
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Send only the view on screen."""
+        update_entry_options(self.hass, self.coordinator.entry, {CONF_SEND_ALL_VIEWS: False})

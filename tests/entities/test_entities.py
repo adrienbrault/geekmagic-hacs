@@ -33,6 +33,7 @@ def mock_coordinator():
     coordinator.async_refresh_display = AsyncMock()
     coordinator.async_show_view_index = AsyncMock()
     coordinator.view_selection_serial = 0
+    coordinator.device_cycle_interval = 0
     return coordinator
 
 
