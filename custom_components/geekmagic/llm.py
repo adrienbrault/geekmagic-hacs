@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import llm
 
 from .ai import API_PROMPT, core_has_home_assistant_api, make_tools
-from .const import DOMAIN
+from .runtime import get_store
 
 try:
     from homeassistant.components.llm import LLMTools  # ty: ignore[import-not-found]
@@ -34,11 +34,7 @@ def async_get_tools(hass: HomeAssistant, llm_context: LLMContext, api_id: str) -
     Not for Assist: its scope is the entities a user exposed, and these
     tools configure the integration.
     """
-    if (
-        LLMTools is None
-        or not core_has_home_assistant_api()
-        or "store" not in hass.data.get(DOMAIN, {})
-    ):
+    if LLMTools is None or not core_has_home_assistant_api() or get_store(hass) is None:
         return None
     if api_id != getattr(llm, "LLM_API_HOME_ASSISTANT", None):
         return None

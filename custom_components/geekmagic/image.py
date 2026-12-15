@@ -16,17 +16,18 @@ from .const import DOMAIN
 
 if TYPE_CHECKING:
     from .coordinator import GeekMagicCoordinator
+    from .runtime import GeekMagicConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: GeekMagicConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up GeekMagic image from a config entry."""
-    coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     _LOGGER.debug("Setting up GeekMagic image for %s", entry.data.get(CONF_HOST))
     async_add_entities([GeekMagicPreviewImage(hass, coordinator, entry)])

@@ -39,6 +39,7 @@ from custom_components.geekmagic.entities.switch import (
 from custom_components.geekmagic.models import DeviceFile, FirmwareCapabilities
 from custom_components.geekmagic.profiles import StockProProfile, StockUltraProfile
 from custom_components.geekmagic.renderer import compose_overview
+from custom_components.geekmagic.runtime import STORE_KEY
 from custom_components.geekmagic.websocket import _loaded_device
 
 from .test_profiles import FakeTransport
@@ -107,7 +108,7 @@ def coordinator(hass, device):
     views = {v: {"name": v[-1].upper(), CONF_WIDGETS: []} for v in VIEWS}
     store = MagicMock()
     store.get_view = MagicMock(side_effect=views.get)
-    hass.data.setdefault(DOMAIN, {})["store"] = store
+    hass.data[STORE_KEY] = store
     coordinator = GeekMagicCoordinator(
         hass, device, {"assigned_views": list(VIEWS), CONF_SEND_ALL_VIEWS: True}
     )
@@ -580,7 +581,7 @@ class TestSwitch:
         )
         entry = MockConfigEntry(domain=DOMAIN, data={})
         coordinator.config_entry = entry
-        hass.data[DOMAIN][entry.entry_id] = coordinator
+        entry.runtime_data = coordinator
         add_entities = MagicMock()
 
         await async_setup_entry(hass, entry, add_entities)

@@ -26,7 +26,7 @@ from ..const import (
     MAX_IMAGE_SIZE,
 )
 from ..problems import view_problems
-from ..view import build_layout
+from ..view import apply_view_overrides, build_layout
 from ..widgets import stored_slot
 from .drafts import Draft
 from .lookup import display_name
@@ -34,7 +34,7 @@ from .render import SHEET_FRAMES, Rendered, async_publish_render, async_render
 from .validation import widget_entity
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from homeassistant.config_entries import ConfigEntry
 
@@ -116,6 +116,8 @@ async def async_report(
     render: bool = True,
     draft: Draft | None = None,
     sheet_frames: int = SHEET_FRAMES,
+    display_entry: ConfigEntry | None = None,
+    overrides: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``describe_view``, plus what the render found and a link to it.
 
@@ -124,11 +126,19 @@ async def async_report(
     report (and the saved change) standing, with ``render_error``.
     """
     get_state = draft.get_state if draft else None
-    description = describe_view(hass, view, get_state)
+    effective_view = apply_view_overrides(view, overrides) if overrides is not None else view
+    description = describe_view(hass, effective_view, get_state)
     if not render:
         return description
     try:
-        rendered = await async_render(hass, view, draft, sheet_frames)
+        rendered = await async_render(
+            hass,
+            view,
+            draft,
+            sheet_frames,
+            display_entry=display_entry,
+            overrides=overrides,
+        )
     except Exception as err:
         _LOGGER.exception("Error rendering view %s for an LLM", view.get("id"))
         description["render_error"] = f"{type(err).__name__}: {err}"

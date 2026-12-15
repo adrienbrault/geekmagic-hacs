@@ -29,7 +29,9 @@ from ..render_pipeline import async_render_view
 from .drafts import Draft, apply_histories
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+
+    from homeassistant.config_entries import ConfigEntry
 
     from ..frame import FrameInputs
     from ..problems import Problem
@@ -71,6 +73,9 @@ async def async_render(
     view: dict[str, Any],
     draft: Draft | None = None,
     sheet_frames: int = SHEET_FRAMES,
+    *,
+    display_entry: ConfigEntry | None = None,
+    overrides: Mapping[str, Any] | None = None,
 ) -> Rendered:
     """``view`` as a device showing it is sent: the still as a PNG, and its GIF.
 
@@ -99,6 +104,8 @@ async def async_render(
         animate=True,
         problems=True,
         include_still=True,
+        overrides=overrides,
+        display_entry=display_entry,
         get_state=draft.get_state if draft is not None else None,
         prepare_inputs=_prepare_inputs if draft is not None else None,
     )

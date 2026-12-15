@@ -13,8 +13,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from custom_components.geekmagic.const import CONF_WIDGETS, DOMAIN
+from custom_components.geekmagic.const import CONF_WIDGETS
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+from custom_components.geekmagic.runtime import STORE_KEY
 
 MISSING = "view_deleted"
 
@@ -28,7 +29,7 @@ def store_views(hass):
     }
     store = MagicMock()
     store.get_view = MagicMock(side_effect=views.get)
-    hass.data.setdefault(DOMAIN, {})["store"] = store
+    hass.data[STORE_KEY] = store
     return views
 
 

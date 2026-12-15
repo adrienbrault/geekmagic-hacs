@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.geekmagic.const import CONF_SKIPPED_VIEWS, DOMAIN
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+from custom_components.geekmagic.runtime import STORE_KEY
 
 from .test_ha_integration import setup_integration
 from .test_websocket_unloaded_devices import _add_unreachable
@@ -38,7 +39,7 @@ def _shown(hass: HomeAssistant) -> str:
 async def _display(hass: HomeAssistant, aioclient_mock, *names: str):
     """A loaded display with views ``names`` assigned; (entry, device id, ids)."""
     entry = await setup_integration(hass, aioclient_mock, theme=3, options={"screens": []})
-    store = hass.data[DOMAIN]["store"]
+    store = hass.data[STORE_KEY]
     ids = [await store.async_create_view(name, widgets=CLOCK) for name in names]
     hass.config_entries.async_update_entry(entry, options={**entry.options, "assigned_views": ids})
     await hass.async_block_till_done()
@@ -61,7 +62,7 @@ async def test_skip_and_include_by_name(hass: HomeAssistant, aioclient_mock):
     )
     # Kept in assigned order, whatever order the call named them in
     assert entry.options[CONF_SKIPPED_VIEWS] == [shower, garden]
-    assert hass.data[DOMAIN][entry.entry_id].skipped_view_ids == [shower, garden]
+    assert entry.runtime_data.skipped_view_ids == [shower, garden]
 
     await _call(hass, "set_view_cycling", device_id=device_id, view=shower, cycle=True)
     assert entry.options[CONF_SKIPPED_VIEWS] == [garden]
@@ -73,7 +74,7 @@ async def test_skip_and_include_by_name(hass: HomeAssistant, aioclient_mock):
 
 async def test_show_view_for_a_duration_then_back(hass: HomeAssistant, aioclient_mock):
     entry, device_id, (kitchen, shower) = await _display(hass, aioclient_mock, "Kitchen", "Shower")
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     assert coordinator.current_view_id == kitchen
 
     await _call(hass, "show_view", device_id=device_id, view="Shower", duration={"minutes": 30})
@@ -103,7 +104,7 @@ async def test_unknown_or_ambiguous_view_fails_the_call(hass: HomeAssistant, aio
 
 async def test_a_view_of_another_display_is_not_found(hass: HomeAssistant, aioclient_mock):
     _entry, device_id, _ids = await _display(hass, aioclient_mock, "Kitchen")
-    await hass.data[DOMAIN]["store"].async_create_view("Unassigned", widgets=CLOCK)
+    await hass.data[STORE_KEY].async_create_view("Unassigned", widgets=CLOCK)
 
     with pytest.raises(ServiceValidationError, match="no view named"):
         await _call(hass, "show_view", device_id=device_id, view="Unassigned")

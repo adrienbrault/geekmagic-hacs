@@ -9,7 +9,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from ...const import CONF_CUSTOM_SLOTS, LAYOUT_FULLSCREEN, THEME_WATCHOS
+from ...const import CONF_CUSTOM_SLOTS, CONF_VIEW_OVERRIDES, LAYOUT_FULLSCREEN, THEME_WATCHOS
 from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
@@ -26,7 +26,7 @@ from ..drafts import (
     stand_in_states,
     state_getter,
 )
-from ..lookup import find_view
+from ..lookup import display_name, find_display, find_view
 from ..render import SHEET_FRAMES
 from ..report import async_report
 from ..validation import check_entity, raise_errors, slot_widget, view_slot_count, widget_entity
@@ -45,7 +45,8 @@ class RenderViewTool(ReadOnlyTool):
     title = "Render a GeekMagic view"
     description = (
         "Render a GeekMagic view exactly as a display would show it, without saving anything. "
-        "Try changes before saving them: set_widgets and edit_widgets take what "
+        "Pass display to preview with that display's per-display slot overrides and display.* "
+        "context. Try changes before saving them: set_widgets and edit_widgets take what "
         "geekmagic__set_widget and geekmagic__edit_widget take (plus slot), with layout, theme "
         "and clear_slots. Test values: states, forecasts and histories stand in for the real "
         "ones, to see long, negative, unavailable or missing values. Returns each slot's size, "
@@ -59,6 +60,11 @@ class RenderViewTool(ReadOnlyTool):
     parameters = vol.Schema(
         {
             vol.Required("view", description="View id or name"): str,
+            vol.Optional(
+                "display",
+                description="Display id or name, to preview with its per-display slot overrides "
+                "and display.* template context",
+            ): str,
             vol.Optional("layout", description="Unsaved layout id"): str,
             vol.Optional(
                 "custom_slots",
@@ -100,10 +106,24 @@ class RenderViewTool(ReadOnlyTool):
     )
 
     async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
-        draft = make_draft(hass, find_view(hass, args["view"]), args)
+        view = find_view(hass, args["view"])
+        display_entry = find_display(hass, args["display"]) if "display" in args else None
+        overrides = None
+        if display_entry is not None:
+            raw_overrides = display_entry.options.get(CONF_VIEW_OVERRIDES)
+            if isinstance(raw_overrides, dict):
+                overrides = raw_overrides.get(view["id"])
+        draft = make_draft(hass, view, args)
         report = await async_report(
-            hass, draft.view, draft=draft, sheet_frames=args.get("frames", SHEET_FRAMES)
+            hass,
+            draft.view,
+            draft=draft,
+            sheet_frames=args.get("frames", SHEET_FRAMES),
+            display_entry=display_entry,
+            overrides=overrides,
         )
+        if display_entry is not None:
+            report["display"] = display_name(hass, display_entry)
         if note := draft.note():
             report["draft"] = note
         return report

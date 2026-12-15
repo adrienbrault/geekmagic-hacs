@@ -60,6 +60,7 @@ from .layouts.hero import HeroLayout
 from .models import brightness_from_percent, brightness_to_percent
 from .radar_source import get_radar_cache
 from .renderer import Renderer
+from .runtime import get_store
 from .view import (
     apply_view_overrides,
     build_layout,
@@ -456,7 +457,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         Returns:
             Store instance or None if not available
         """
-        return self.hass.data.get(DOMAIN, {}).get("store")
+        return get_store(self.hass)
 
     def _create_welcome_layout(self, entity_count: int = 0) -> Layout:
         """Create a welcome layout showcasing widgets with HA info.

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_OFF
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -18,13 +17,13 @@ from ..const import (
     CONF_SCREEN_CYCLE_INTERVAL,
     CONF_SEND_ALL_VIEWS,
     DEFAULT_ENABLE_ANIMATIONS,
-    DOMAIN,
 )
 from ..runtime import update_entry_options
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
     from ..coordinator import GeekMagicCoordinator
+    from ..runtime import GeekMagicConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,11 +53,11 @@ class LastCycleInterval(ExtraStoredData):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: GeekMagicConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up GeekMagic switch entities."""
-    coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     entities: list[SwitchEntity] = [
         GeekMagicActiveSwitch(coordinator),

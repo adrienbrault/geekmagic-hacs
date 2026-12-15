@@ -23,6 +23,7 @@ HINTS = {
     "geekmagic__clear_widget": (False, True, True),
     "geekmagic__delete_view": (False, True, False),
     "geekmagic__assign_views": (False, True, True),
+    "geekmagic__set_view_overrides": (False, True, True),
     "geekmagic__show_view": (False, False, True),
 }
 

@@ -33,7 +33,12 @@ from .const import (
 )
 from .problems import Problem, merge, view_problems
 from .render_pipeline import async_render_view
-from .runtime import PREVIEW_IMAGE_TIMEOUT, get_coordinator, notify_coordinators_of_view_change
+from .runtime import (
+    PREVIEW_IMAGE_TIMEOUT,
+    get_coordinator,
+    get_store,
+    notify_coordinators_of_view_change,
+)
 from .services import (
     normalize_view_overrides,
     set_view_overrides,
@@ -151,7 +156,7 @@ def _require_store(
     before setup or after an unload must answer the connection rather than
     raise a KeyError into it.
     """
-    if (store := hass.data.get(DOMAIN, {}).get("store")) is None:
+    if (store := get_store(hass)) is None:
         connection.send_error(
             msg["id"], "integration_not_loaded", "GeekMagic integration is not loaded"
         )

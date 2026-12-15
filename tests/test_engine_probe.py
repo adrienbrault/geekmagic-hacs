@@ -109,7 +109,7 @@ def _pixels(png: bytes) -> bytes:
 
 
 def _coordinator(hass: HomeAssistant, entry):
-    return hass.data[DOMAIN][entry.entry_id]
+    return entry.runtime_data
 
 
 class TestSelfTestPasses:

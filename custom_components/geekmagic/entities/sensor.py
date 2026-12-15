@@ -10,7 +10,6 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -19,23 +18,23 @@ from ..const import (
     CONF_ASSIGNED_VIEWS,
     CONF_REFRESH_INTERVAL,
     DEFAULT_REFRESH_INTERVAL,
-    DOMAIN,
 )
 from .base import GeekMagicEntity
 
 if TYPE_CHECKING:
     from ..coordinator import GeekMagicCoordinator
+    from ..runtime import GeekMagicConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: GeekMagicConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up GeekMagic sensor entities."""
-    coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
     entities = [
         GeekMagicStatusSensor(coordinator),

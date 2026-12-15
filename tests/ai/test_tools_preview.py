@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import pytest
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.geekmagic.const import CONF_VIEW_OVERRIDES, DOMAIN
 from custom_components.geekmagic.store import GeekMagicStore
 
-from .conftest import Agent, call, html_view
+from .conftest import Agent, call, html_view, requires_engine
 
 
 async def test_eval_template_shows_the_data(api: Agent, store: GeekMagicStore) -> None:
@@ -58,3 +61,61 @@ async def test_eval_template_runs_in_a_views_cell(api: Agent, store: GeekMagicSt
         await call(api, "geekmagic__eval_template", template="x", slot=0)
     with pytest.raises(HomeAssistantError, match="template: give one, or view and slot"):
         await call(api, "geekmagic__eval_template")
+
+
+@requires_engine
+async def test_render_view_with_display_applies_overrides_and_context(
+    hass: HomeAssistant, api: Agent, store: GeekMagicStore
+) -> None:
+    """Passing display to render_view uses its per-display overrides and display.* context."""
+    from custom_components.geekmagic.ai.render import async_render
+
+    view_id = await store.async_create_view(
+        name="Room View",
+        layout="grid_2x2",
+        widgets=[
+            {"type": "entity", "slot": 0, "entity_id": "sensor.temp", "label": "Default"},
+            {
+                "type": "html",
+                "slot": 1,
+                "options": {
+                    "html": "<div class='cell'><div class='t-label'>{{ display.name }}</div></div>"
+                },
+            },
+        ],
+    )
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Kitchen Display",
+        options={
+            "assigned_views": [view_id],
+            CONF_VIEW_OVERRIDES: {
+                view_id: {"0": {"entity_id": "sensor.humidity", "label": "Kitchen"}}
+            },
+        },
+    )
+    entry.add_to_hass(hass)
+
+    base = await call(api, "geekmagic__render_view", view=view_id)
+    assert "display" not in base
+    assert base["slots"][0]["entity_id"] == "sensor.temp"
+    assert base["slots"][0]["label"] == "Default"
+
+    for_display = await call(api, "geekmagic__render_view", view=view_id, display="Kitchen Display")
+    assert for_display["display"] == "Kitchen Display"
+    assert for_display["slots"][0]["entity_id"] == "sensor.humidity"
+    assert for_display["slots"][0]["label"] == "Kitchen"
+    assert "problems" not in for_display["slots"][0]
+    assert "problems" not in for_display["slots"][1]
+
+    # Verify the rendered PNG differs when display context + overrides are applied.
+    view = store.get_view(view_id)
+    assert view is not None
+    base_render = await async_render(hass, view)
+    display_render = await async_render(
+        hass,
+        view,
+        display_entry=entry,
+        overrides=entry.options[CONF_VIEW_OVERRIDES][view_id],
+    )
+    assert display_render.png != base_render.png

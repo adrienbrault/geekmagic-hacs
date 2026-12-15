@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.geekmagic import async_setup
 from custom_components.geekmagic.const import DOMAIN
+from custom_components.geekmagic.runtime import STORE_KEY
 
 ADD_VIEW = "add_view_to_rotation"
 REMOVE_VIEW = "remove_view_from_rotation"
@@ -29,7 +30,7 @@ async def views_store(hass):
         patch("custom_components.geekmagic.GeekMagicStore.async_save", AsyncMock()),
     ):
         assert await async_setup(hass, {})
-    return hass.data[DOMAIN]["store"]
+    return hass.data[STORE_KEY]
 
 
 def create_display(hass, host: str, name: str, options: dict | None = None):

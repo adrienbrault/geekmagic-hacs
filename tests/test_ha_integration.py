@@ -21,6 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.geekmagic.const import DOMAIN
+from custom_components.geekmagic.runtime import STORE_KEY, get_coordinator
 
 # Device host used across all tests
 DEVICE_HOST = "192.168.1.100"
@@ -130,10 +131,10 @@ class TestSetupLifecycle:
         assert entry.state is ConfigEntryState.LOADED
 
     async def test_setup_stores_coordinator(self, hass: HomeAssistant, aioclient_mock):
-        """Test that the coordinator is stored in hass.data."""
+        """Test that the coordinator is stored on entry.runtime_data and store in hass.data."""
         entry = await setup_integration(hass, aioclient_mock)
-        assert DOMAIN in hass.data
-        assert entry.entry_id in hass.data[DOMAIN]
+        assert STORE_KEY in hass.data
+        assert get_coordinator(hass, entry.entry_id) is entry.runtime_data
 
     async def test_setup_connection_failure_raises_not_ready(
         self, hass: HomeAssistant, aioclient_mock
@@ -159,7 +160,7 @@ class TestSetupLifecycle:
 
         from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 
-        coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator: GeekMagicCoordinator = entry.runtime_data
         assert coordinator.device.model == "ultra"
 
     async def test_setup_detects_pro_model(self, hass: HomeAssistant, aioclient_mock):
@@ -168,7 +169,7 @@ class TestSetupLifecycle:
 
         from custom_components.geekmagic.coordinator import GeekMagicCoordinator
 
-        coordinator: GeekMagicCoordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator: GeekMagicCoordinator = entry.runtime_data
         assert coordinator.device.model == "pro"
 
     async def test_unload_entry(self, hass: HomeAssistant, aioclient_mock):
@@ -180,7 +181,7 @@ class TestSetupLifecycle:
         await hass.async_block_till_done()
 
         assert entry.state is ConfigEntryState.NOT_LOADED
-        assert entry.entry_id not in hass.data.get(DOMAIN, {})
+        assert get_coordinator(hass, entry.entry_id) is None
 
 
 class TestEntityCreation:
@@ -434,7 +435,7 @@ class TestViewCycleInterval:
         from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
         entry = await setup_integration(hass, aioclient_mock, theme=3, options=self._options())
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
 
         await hass.services.async_call(
             "number", "set_value", {"entity_id": self.ENTITY_ID, "value": 2}, blocking=True
@@ -466,7 +467,7 @@ class TestViewCycleInterval:
         from unittest.mock import AsyncMock, patch
 
         entry = await setup_integration(hass, aioclient_mock, theme=3, options=self._options())
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
 
         with patch.object(coordinator, "async_request_refresh", AsyncMock()):
             await hass.services.async_call(
@@ -515,7 +516,7 @@ class TestViewCycleInterval:
         from unittest.mock import AsyncMock, patch
 
         entry = await setup_integration(hass, aioclient_mock, theme=3, options=self._options())
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
         image_id = next(
             s.entity_id for s in hass.states.async_all("image") if "test_display" in s.entity_id
         )
@@ -573,7 +574,7 @@ class TestRebootButton:
 
         from custom_components.geekmagic.const import MODEL_UNKNOWN
 
-        assert hass.data[DOMAIN][entry.entry_id].device.model == MODEL_UNKNOWN
+        assert entry.runtime_data.device.model == MODEL_UNKNOWN
         assert reboot_entity_id(hass, entry) is None
         assert hass.states.get("button.test_display_refresh_display") is not None
 
@@ -629,7 +630,7 @@ class TestRebootButton:
         reaches for a reboot; HA skips unavailable entities on press.
         """
         entry = await setup_integration(hass, aioclient_mock)
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
         coordinator.last_update_success = False
         coordinator.async_update_listeners()
         await hass.async_block_till_done()
@@ -658,7 +659,7 @@ class TestRebootButton:
         from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
         entry = await setup_integration(hass, aioclient_mock)
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
         coordinator._consecutive_failures = 4
         coordinator._apply_backoff()
 
@@ -689,7 +690,7 @@ class TestRebootButton:
         even synthesized from what the integration last set).
         """
         entry = await setup_integration(hass, aioclient_mock, theme=3)
-        coordinator = hass.data[DOMAIN][entry.entry_id]
+        coordinator = entry.runtime_data
 
         def uploads() -> int:
             return len([c for c in aioclient_mock.mock_calls if "doUpload" in str(c[1])])
@@ -810,7 +811,7 @@ class TestDeviceRegistry:
             if entity.config_entry_id == entry.entry_id and entity.domain == "image"
         ]
         assert len(images) == 1
-        assert _device_entities(hass, hass.data[DOMAIN][entry.entry_id])["preview"] == before
+        assert _device_entities(hass, entry.runtime_data)["preview"] == before
 
     async def test_setup_moves_the_live_preview_when_a_stale_one_exists(
         self, hass: HomeAssistant, aioclient_mock
@@ -964,8 +965,8 @@ class TestDisplaySelectAvailability:
     ):
         """Assigning views to an unreachable display, then reconnecting, names a view."""
         entry = await setup_integration(hass, aioclient_mock, theme=3)
-        coordinator = hass.data[DOMAIN][entry.entry_id]
-        store = hass.data[DOMAIN]["store"]
+        coordinator = entry.runtime_data
+        store = hass.data[STORE_KEY]
         alpha = await store.async_create_view("Alpha", widgets=[{"type": "clock", "slot": 0}])
         beta = await store.async_create_view("Beta", widgets=[{"type": "clock", "slot": 0}])
         hass.config_entries.async_update_entry(

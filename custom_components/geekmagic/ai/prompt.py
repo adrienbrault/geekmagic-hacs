@@ -43,7 +43,9 @@ geekmagic__duplicate_view, edit the copy, then assign it in the original's \
 place, unless the user asked to change it in place.
 - A new view shows nowhere until it is assigned: geekmagic__assign_views with \
 add appends it and show switches the display to it (views replaces the whole \
-list).
+list). Use geekmagic__set_view_overrides to override a shared view's slot \
+entity_id or label per display, and pass display to geekmagic__render_view to \
+preview with those overrides and display.* context.
 - Delete only views you created in this conversation, or that the user asked \
 you to delete (geekmagic__delete_view); a view a display has can't be deleted.
 """

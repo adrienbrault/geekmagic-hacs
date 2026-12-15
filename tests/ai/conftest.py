@@ -22,6 +22,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.geekmagic.ai import API_PROMPT, core_has_home_assistant_api, make_tools
 from custom_components.geekmagic.const import DOMAIN
 from custom_components.geekmagic.engine import get_engine
+from custom_components.geekmagic.runtime import STORE_KEY
 from custom_components.geekmagic.store import GeekMagicStore
 
 SHAPES: dict[str, Any] = json.loads(
@@ -68,7 +69,7 @@ class Agent:
 async def store(hass: HomeAssistant) -> GeekMagicStore:
     store = GeekMagicStore(hass)
     await store.async_load()
-    hass.data.setdefault(DOMAIN, {})["store"] = store
+    hass.data[STORE_KEY] = store
     hass.states.async_set(
         "sensor.temp", "21.5", {"friendly_name": "Room", "unit_of_measurement": "°C"}
     )

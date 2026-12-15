@@ -16,10 +16,11 @@ from ...const import (
     DEFAULT_SCREEN_CYCLE_INTERVAL,
 )
 from ...runtime import get_coordinator
-from ...services import with_assigned_views
+from ...services import set_view_overrides, with_assigned_views
 from ...view import build_layout
 from ..lookup import display_name, find_display, find_view, get_store
 from ..report import animations_switch, display_settings
+from ..validation import check_entity, raise_errors, view_slot_count
 from .base import GeekMagicTool
 
 
@@ -160,4 +161,91 @@ class ShowViewTool(GeekMagicTool):
             "current_view_id": coordinator.current_view_id,
             "showing": _showing_note(entry.options, view, animations_switch(hass, entry)),
             **display_settings(entry.options),
+        }
+
+
+_ALLOWED_OVERRIDE_KEYS = frozenset({"entity_id", "label"})
+
+
+class SetViewOverridesTool(GeekMagicTool):
+    """Set or clear per-display slot overrides (entity_id / label) for one assigned view."""
+
+    name = "geekmagic__set_view_overrides"
+    title = "Set per-display view overrides"
+    hints: ClassVar[dict[str, bool]] = {"idempotent": True}
+    description = (
+        "Set per-display slot overrides for one view assigned to a GeekMagic display, so a "
+        "shared view can show different entities or labels on different displays. Pass a map "
+        'from slot index ("0", "1", ...) to {"entity_id": "...", "label": "..."} (either key '
+        "is optional), or {} to clear all overrides for that view on that display."
+    )
+    parameters = vol.Schema(
+        {
+            vol.Required("display", description="Display id or name"): str,
+            vol.Required("view", description="View id or name"): str,
+            vol.Required(
+                "overrides",
+                description='Slot overrides: {"0": {"entity_id": "sensor.x", "label": "Office"}} '
+                "(pass {} to clear all overrides for this view on this display)",
+            ): dict,
+        }
+    )
+
+    async def _async_run(self, hass: HomeAssistant, args: dict[str, Any]) -> dict[str, Any]:
+        entry = find_display(hass, args["display"])
+        view = find_view(hass, args["view"])
+        view_id = view["id"]
+        if view_id not in entry.options.get("assigned_views", []):
+            raise HomeAssistantError(
+                f'View "{view.get("name") or view_id}" is not assigned to '
+                f"{display_name(hass, entry)}. Assign it first with geekmagic__assign_views"
+            )
+
+        raw_overrides: dict[Any, Any] = args["overrides"]
+        slot_count = view_slot_count(view)
+        errors: list[str] = []
+        for slot_key, raw in raw_overrides.items():
+            slot_idx: int | None = None
+            if isinstance(slot_key, int) and not isinstance(slot_key, bool):
+                slot_idx = slot_key
+            elif isinstance(slot_key, str):
+                stripped = slot_key.strip()
+                if stripped.isascii() and stripped.isdigit():
+                    slot_idx = int(stripped)
+            if slot_idx is None or not 0 <= slot_idx < slot_count:
+                errors.append(
+                    f"overrides[{slot_key!r}]: slot must be an integer from 0 to {slot_count - 1}"
+                )
+                continue
+            if not isinstance(raw, dict):
+                errors.append(
+                    f"overrides[{slot_key!r}]: expected an object with optional entity_id and label"
+                )
+                continue
+            for key, value in raw.items():
+                if key not in _ALLOWED_OVERRIDE_KEYS:
+                    errors.append(
+                        f"overrides[{slot_key!r}].{key}: unknown key (allowed: entity_id, label)"
+                    )
+                    continue
+                if not isinstance(value, str):
+                    errors.append(
+                        f"overrides[{slot_key!r}].{key}: expected a string, got {value!r}"
+                    )
+                    continue
+                if key == "entity_id" and value.strip():
+                    check_entity(hass, value.strip(), f"overrides[{slot_key!r}].entity_id", errors)
+        raise_errors(errors, "Overrides not saved")
+
+        all_overrides = set_view_overrides(hass, entry, view_id, raw_overrides)
+        if (coordinator := get_coordinator(hass, entry.entry_id)) is not None:
+            coordinator.update_options(dict(entry.options))
+            coordinator.async_notify_options_changed()
+
+        return {
+            "display_id": entry.entry_id,
+            "display": display_name(hass, entry),
+            "view_id": view_id,
+            "view_name": view.get("name"),
+            "overrides": all_overrides.get(view_id, {}),
         }

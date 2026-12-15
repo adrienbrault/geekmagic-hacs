@@ -238,6 +238,7 @@ class TestDisplaySelectCoordinatorUpdate:
         from custom_components.geekmagic.const import CONF_WIDGETS
         from custom_components.geekmagic.coordinator import GeekMagicCoordinator
         from custom_components.geekmagic.entities.select import GeekMagicDisplaySelect
+        from custom_components.geekmagic.runtime import STORE_KEY
 
         views = {
             "view_kitchen": {"name": "Kitchen", CONF_WIDGETS: []},
@@ -245,7 +246,7 @@ class TestDisplaySelectCoordinatorUpdate:
         }
         store = MagicMock()
         store.get_view = MagicMock(side_effect=views.get)
-        hass.data.setdefault("geekmagic", {})["store"] = store
+        hass.data[STORE_KEY] = store
         options = {"assigned_views": list(views)}
         entry = MagicMock()
         entry.entry_id = "entry"
