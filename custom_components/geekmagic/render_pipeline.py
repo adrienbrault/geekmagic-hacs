@@ -22,7 +22,7 @@ from .engine_probe import async_engine_ready
 from .frame import FrameInputs, resolve_display_context
 from .problems import Problem, render_checked
 from .renderer import Renderer
-from .runtime import PREVIEW_IMAGE_TIMEOUT
+from .runtime import PREVIEW_IMAGE_TIMEOUT, get_store
 from .view import (
     apply_view_overrides,
     assemble_widget_states,
@@ -90,7 +90,8 @@ async def async_render_view(
     await async_engine_ready(hass)
     effective_view = apply_view_overrides(view, overrides) if overrides is not None else view
     display_ctx = resolve_display_context(hass, display_entry)
-    layout = build_layout(effective_view)
+    store = get_store(hass)
+    layout = build_layout(effective_view, font_settings=store.font_settings if store else None)
     widgets = layout_widgets(layout)
     animatable = layout.has_animated_widgets()
     slots = [list(slot.rect) for slot in layout.slots]

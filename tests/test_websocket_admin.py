@@ -14,6 +14,7 @@ from custom_components.geekmagic.websocket import async_register_websocket_comma
 # admin check, so each must pass validation to reach it).
 COMMANDS = [
     {"type": "geekmagic/config"},
+    {"type": "geekmagic/fonts/set", "settings": {"global": "theme", "themes": {}}},
     {"type": "geekmagic/views/list"},
     {"type": "geekmagic/views/get", "view_id": "v"},
     {"type": "geekmagic/views/create", "name": "n"},

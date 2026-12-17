@@ -1,6 +1,7 @@
 /** Typed calls to the integration's websocket API and HA services. */
 import type {
   DeviceConfig,
+  FontSettings,
   GeekMagicConfig,
   HomeAssistant,
   PreviewResponse,
@@ -19,6 +20,12 @@ export class GeekMagicApi {
 
   config(): Promise<GeekMagicConfig> {
     return this.send({ type: "geekmagic/config" });
+  }
+
+  async setFontSettings(settings: FontSettings): Promise<FontSettings> {
+    return (
+      await this.send<{ settings: FontSettings }>({ type: "geekmagic/fonts/set", settings })
+    ).settings;
   }
 
   async views(): Promise<ViewConfig[]> {

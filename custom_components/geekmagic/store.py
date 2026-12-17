@@ -27,6 +27,7 @@ from .const import (
     THEME_WATCHOS,
 )
 from .layouts.custom import validate_custom_slots
+from .typography import default_font_settings, validate_font_settings
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,6 +123,23 @@ class GeekMagicStore:
     def views(self) -> dict[str, dict[str, Any]]:
         """Get all views."""
         return self._data.get("views", {})
+
+    @property
+    def font_settings(self) -> dict[str, Any]:
+        """Return validated global typography settings, including for older stores."""
+        try:
+            return validate_font_settings(self._data.get("font_settings"))
+        except (TypeError, ValueError):
+            return default_font_settings()
+
+    async def async_set_font_settings(self, settings: dict[str, Any]) -> bool:
+        """Save settings if they changed. Return whether layouts need refreshing."""
+        clean = validate_font_settings(settings)
+        if clean == self.font_settings:
+            return False
+        self._data["font_settings"] = clean
+        await self.async_save()
+        return True
 
     def get_view(self, view_id: str) -> dict[str, Any] | None:
         """Get a specific view by ID.

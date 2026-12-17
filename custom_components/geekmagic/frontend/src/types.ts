@@ -224,6 +224,13 @@ export interface GeekMagicConfig {
   widget_types: Record<string, WidgetTypeSchema>;
   layout_types: Record<string, LayoutTypeInfo>;
   themes: Record<string, string>;
+  fonts: Record<string, string>;
+  font_settings: FontSettings | null;
+}
+
+export interface FontSettings {
+  global: string;
+  themes: Record<string, string>;
 }
 
 // WebSocket response types

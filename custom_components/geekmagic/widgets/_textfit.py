@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..const import SCRIPT_FAMILIES
 from ..engine import get_engine
+from ..typography import FONT_OPTIONS, font_stack
 from .helpers import truncate_text
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,6 +50,8 @@ if TYPE_CHECKING:
 _FAMILY_CSS = {
     "nunito": f'"Nunito", {SCRIPT_FAMILIES}, "DejaVu Sans"',
     "dejavu": f'"DejaVu Sans", {SCRIPT_FAMILIES}',
+    "serif": font_stack("serif"),
+    "mono": font_stack("mono"),
 }
 # Kit weight names -> CSS numeric weights. DejaVu only embeds 400/700;
 # the engine's font matching collapses the rest onto the nearest face,
@@ -264,10 +267,14 @@ def metrics_for(theme: Theme | None) -> TextMetrics:
     if theme is None:
         return _DEFAULT_METRICS
     stack = (getattr(theme, "font_stack", "") or "").lower()
-    family = "dejavu" if "dejavu" in stack.split(",")[0] else "nunito"
+    first_family = stack.split(",")[0].strip().strip('"')
+    family = next(
+        (key for key, name in FONT_OPTIONS.items() if name.lower() == first_family),
+        "nunito",
+    )
     chrome = (getattr(theme, "chrome_css", "") or "").lower()
     uppercase = "text-transform: uppercase" in chrome
-    wide_labels = family == "dejavu" or uppercase
+    wide_labels = family != "nunito" or uppercase
     return TextMetrics(
         family=family,
         uppercase=uppercase,
