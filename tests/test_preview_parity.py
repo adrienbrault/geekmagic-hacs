@@ -40,6 +40,8 @@ from custom_components.geekmagic.const import (
     CONF_SCREENS,
 )
 from custom_components.geekmagic.coordinator import GeekMagicCoordinator
+from custom_components.geekmagic.runtime import STORE_KEY
+from custom_components.geekmagic.store import GeekMagicStore
 from custom_components.geekmagic.websocket import ws_preview_render
 
 CAMERA = "camera.front_door"
@@ -303,6 +305,26 @@ async def test_preview_matches_device_frame(hass, hass_ws_client, freezer, world
         if record.name == "custom_components.geekmagic.widgets.html"
         and record.levelno >= logging.ERROR
     ]
+
+
+@pytest.mark.parametrize("font", ["dejavu", "serif", "mono"])
+async def test_custom_font_preview_matches_device(hass, hass_ws_client, font: str) -> None:
+    """A saved font choice changes both the device and the preview identically."""
+    websocket_api.async_register_command(hass, ws_preview_render)
+    client = await hass_ws_client(hass)
+    view = {
+        "layout": "fullscreen",
+        "theme": "watchos",
+        "widgets": [{"type": "text", "slot": 0, "options": {"text": "Living room 21.5"}}],
+    }
+    original = await _device_frame(hass, view)
+    store = GeekMagicStore(hass)
+    await store.async_load()
+    hass.data[STORE_KEY] = store
+    await store.async_set_font_settings({"global": font, "themes": {}})
+    changed = await _device_frame(hass, view)
+    assert changed != original
+    assert await _preview_frame(client, view) == changed
 
 
 async def test_animated_radar_starts_on_the_preview_frame(hass, hass_ws_client, freezer, world):

@@ -73,6 +73,7 @@ from .layouts.split import (
     ThreeColumnLayout,
     ThreeRowLayout,
 )
+from .typography import resolve_theme_font
 from .widgets import build_widget, entity_in_options, stored_slot
 from .widgets.camera import CameraWidget
 from .widgets.candlestick import CandlestickWidget
@@ -180,7 +181,9 @@ def apply_view_overrides(
     return {**view_config, CONF_WIDGETS: new_widgets}
 
 
-def build_layout(view_config: dict[str, Any]) -> Layout:
+def build_layout(
+    view_config: dict[str, Any], *, font_settings: dict[str, Any] | None = None
+) -> Layout:
     """Build a view's layout, theme and widgets.
 
     An unknown layout falls back to a 2x2 grid, a view without a theme gets
@@ -193,7 +196,9 @@ def build_layout(view_config: dict[str, Any]) -> Layout:
     else:
         layout_class = LAYOUT_CLASSES.get(layout_type, Grid2x2)
         layout = layout_class()
-    layout.theme = get_theme(view_config.get(CONF_SCREEN_THEME, THEME_WATCHOS))
+    layout.theme = resolve_theme_font(
+        get_theme(view_config.get(CONF_SCREEN_THEME, THEME_WATCHOS)), font_settings
+    )
 
     widgets_config = view_config.get(CONF_WIDGETS, [])
     if not widgets_config:

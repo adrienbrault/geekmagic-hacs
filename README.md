@@ -167,6 +167,13 @@ See [all layouts](https://github.com/adrienbrault/geekmagic-hacs/blob/main/docs/
 
 ## Themes
 
+The panel's **Typography** button sets a global font for all views. A theme can
+inherit that choice, use its original font, or select its own font. The available
+fonts are Nunito, DejaVu Sans, DejaVu Serif and DejaVu Sans Mono. The default
+preserves each theme's original typography. Changes apply to the preview and
+displays using the theme. Explicit font styles in HTML widgets still take
+precedence.
+
 Choose from **18 built-in themes** that go beyond colours: each applies a complete design system with its own typography (rounded Nunito on most themes), spacing, shapes, tinted gauge tracks, and visual effects.
 
 The default `watchOS` theme is inspired by Apple's watchOS Human Interface Guidelines: true-black background, Apple system colors, opacity-based text hierarchy, tinted Activity-ring style gauges, and no card chrome, so widgets float on the background for maximum information density. `StandBy` is the same system on translucent cards, like iOS StandBy widgets; `Night` is a warm ember bedside mode and `Bedside` is a dimmer pure-red-only mode for 1% brightness in a dark room.

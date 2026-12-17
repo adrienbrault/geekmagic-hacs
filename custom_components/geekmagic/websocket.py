@@ -37,6 +37,7 @@ from .runtime import (
     PREVIEW_IMAGE_TIMEOUT,
     get_coordinator,
     get_store,
+    iter_coordinators,
     notify_coordinators_of_view_change,
 )
 from .services import (
@@ -46,6 +47,7 @@ from .services import (
     with_assigned_views,
 )
 from .store import validate_view_fields
+from .typography import FONT_OPTIONS
 from .view import LAYOUT_CLASSES, apply_view_overrides
 from .widgets import WIDGET_TYPE_SCHEMAS
 
@@ -86,6 +88,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
 
     # Config
     websocket_api.async_register_command(hass, ws_get_config)
+    websocket_api.async_register_command(hass, ws_set_font_settings)
 
     _LOGGER.debug("Registered GeekMagic WebSocket commands")
 
@@ -117,8 +120,37 @@ def ws_get_config(
                 for k, v in LAYOUT_SLOT_COUNTS.items()
             },
             "themes": dict(THEME_OPTIONS.items()),
+            "fonts": FONT_OPTIONS,
+            "font_settings": store.font_settings if (store := get_store(hass)) else None,
         },
     )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "geekmagic/fonts/set",
+        vol.Required("settings"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_set_font_settings(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Save shared font choices and refresh displays using them."""
+    if (store := _require_store(hass, connection, msg)) is None:
+        return
+    try:
+        changed = await store.async_set_font_settings(msg["settings"])
+    except (TypeError, ValueError) as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    if changed:
+        for coordinator in iter_coordinators(hass):
+            await coordinator.async_reload_views(preserve_display_mode=True)
+    connection.send_result(msg["id"], {"settings": store.font_settings})
 
 
 def _layout_rects(layout_type: str) -> list[list[float]]:

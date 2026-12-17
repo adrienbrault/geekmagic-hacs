@@ -9,6 +9,7 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type {
   DeviceConfig,
+  FontSettings,
   GeekMagicConfig,
   HassEntity,
   HomeAssistant,
@@ -58,6 +59,10 @@ export class GeekMagicPanel extends LitElement {
   @state() private _creating = false;
   @state() private _createError: string | null = null;
   @state() private _deleting: ViewConfig | null = null;
+  @state() private _fontDraft: FontSettings | null = null;
+  @state() private _fontTheme = "watchos";
+  @state() private _fontError: string | null = null;
+  @state() private _fontSaving = false;
   @state() private _width = 1200;
 
   private _api = new GeekMagicApi(() => this.hass);
@@ -302,6 +307,9 @@ export class GeekMagicPanel extends LitElement {
       <div class="toolbar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
         <div class="title">GeekMagic</div>
+        ${this._config?.font_settings
+          ? html`<ha-button appearance="plain" @click=${() => this._openFonts()}>Typography</ha-button>`
+          : nothing}
       </div>
       <div class="content">${this._renderMain()}</div>
       ${this._config
@@ -309,8 +317,76 @@ export class GeekMagicPanel extends LitElement {
             <ha-svg-icon slot="start" .path=${mdi.plus}></ha-svg-icon>Add view
           </ha-button>`
         : nothing}
-      ${this._renderCreateDialog()} ${this._renderDeleteDialog()}
+      ${this._renderCreateDialog()} ${this._renderDeleteDialog()} ${this._renderFontDialog()}
     `;
+  }
+
+  private _openFonts(): void {
+    const settings = this._config?.font_settings;
+    if (!settings) return;
+    this._fontDraft = { global: settings.global, themes: { ...settings.themes } };
+    this._fontTheme = Object.keys(this._config?.themes ?? {})[0] ?? "watchos";
+    this._fontError = null;
+  }
+
+  private async _saveFonts(): Promise<void> {
+    if (!this._fontDraft || !this._config || this._fontSaving) return;
+    this._fontSaving = true;
+    this._fontError = null;
+    try {
+      const settings = await this._api.setFontSettings(this._fontDraft);
+      this._config = { ...this._config, font_settings: settings };
+      this._fontDraft = null;
+      this._thumbKeys.clear();
+      void this._renderThumbs();
+      notify(this, "Typography saved");
+    } catch (err) {
+      this._fontError = errorMessage(err);
+    } finally {
+      this._fontSaving = false;
+    }
+  }
+
+  private _renderFontDialog() {
+    const draft = this._fontDraft;
+    const config = this._config;
+    if (!draft || !config) return nothing;
+    const fonts = Object.entries(config.fonts);
+    const pick = (
+      label: string,
+      value: string,
+      options: [string, string][],
+      change: (value: string) => void
+    ) => html`<label class="font-field">
+      <span>${label}</span>
+      <select .value=${value} @change=${(e: Event) => change((e.target as HTMLSelectElement).value)}>
+        ${options.map(([key, name]) => html`<option value=${key} ?selected=${key === value}>${name}</option>`)}
+      </select>
+    </label>`;
+    return html`<gm-dialog
+      open
+      heading="Typography"
+      @cancel=${() => { if (!this._fontSaving) this._fontDraft = null; }}
+    >
+      ${pick("Global font", draft.global, [["theme", "Theme default"], ...fonts],
+        (global) => { this._fontDraft = { ...draft, global }; })}
+      <p>Applies to all views unless a theme has its own setting.</p>
+      ${pick("Theme", this._fontTheme, Object.entries(config.themes),
+        (theme) => { this._fontTheme = theme; })}
+      ${pick("Theme font", draft.themes[this._fontTheme] ?? "inherit",
+        [["inherit", "Use global font"], ["theme", "Theme default"], ...fonts],
+        (font) => {
+          const themes = { ...draft.themes };
+          if (font === "inherit") delete themes[this._fontTheme];
+          else themes[this._fontTheme] = font;
+          this._fontDraft = { ...draft, themes };
+        })}
+      ${this._fontError ? html`<ha-alert alert-type="error">${this._fontError}</ha-alert>` : nothing}
+      <ha-button slot="actions" appearance="plain" ?disabled=${this._fontSaving}
+        @click=${() => { this._fontDraft = null; }}>Cancel</ha-button>
+      <ha-button slot="actions" variant="brand" appearance="accent" .loading=${this._fontSaving}
+        @click=${() => this._saveFonts()}>Save</ha-button>
+    </gm-dialog>`;
   }
 
   private _renderMain() {
@@ -477,6 +553,21 @@ export class GeekMagicPanel extends LitElement {
       gm-view-editor {
         flex: 1;
         min-height: 0;
+      }
+      .font-field {
+        display: grid;
+        gap: 6px;
+        margin: 12px 0;
+        color: var(--primary-text-color);
+      }
+      .font-field select {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid var(--divider-color);
+        border-radius: 8px;
+        background: var(--secondary-background-color);
+        color: var(--primary-text-color);
+        font: inherit;
       }
       .toolbar {
         display: flex;

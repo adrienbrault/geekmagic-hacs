@@ -57,6 +57,10 @@ _FONT_FILES = (
     "Nunito-ExtraBold.ttf",
     "DejaVuSans.ttf",
     "DejaVuSans-Bold.ttf",
+    "DejaVuSerif.ttf",
+    "DejaVuSerif-Bold.ttf",
+    "DejaVuSansMono.ttf",
+    "DejaVuSansMono-Bold.ttf",
     # Noto script faces, built by scripts/subset_fonts.py
     "NotoSansJP-JIS.ttf",
     "NotoSansSC-GB2312.ttf",

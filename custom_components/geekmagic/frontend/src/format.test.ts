@@ -18,6 +18,8 @@ const config = {
     fullscreen: { slots: 1, name: "Fullscreen", rects: [] },
   },
   themes: { watchos: "watchOS" },
+  fonts: { nunito: "Nunito" },
+  font_settings: { global: "theme", themes: {} },
 } as GeekMagicConfig;
 
 const view = (layout: string, slots: number[]): ViewConfig => ({

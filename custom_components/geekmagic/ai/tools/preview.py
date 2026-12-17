@@ -14,7 +14,7 @@ from ...engine_probe import async_engine_ready
 from ...frame import FrameInputs
 from ...htmldoc import CellContext
 from ...problems import widget_problems
-from ...runtime import PREVIEW_IMAGE_TIMEOUT
+from ...runtime import PREVIEW_IMAGE_TIMEOUT, get_store
 from ...view import assemble_widget_states, build_layout
 from ...widgets.html import HtmlWidget, template_error, template_syntax_error
 from ...widgets.state import WidgetState
@@ -208,7 +208,10 @@ class EvalTemplateTool(ReadOnlyTool):
             "slot": slot,
             "options": {"html": template} | ({"entity_id": entity_id} if entity_id else {}),
         }
-        layout = build_layout({**cell, "widgets": [config]})
+        store = get_store(hass)
+        layout = build_layout(
+            {**cell, "widgets": [config]}, font_settings=store.font_settings if store else None
+        )
         widget = layout.slots[slot].widget
         assert isinstance(widget, HtmlWidget)
         get_state = state_getter(hass, stand_ins) or hass.states.get

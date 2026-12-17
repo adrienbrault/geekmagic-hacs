@@ -62,6 +62,7 @@ from .models import brightness_from_percent, brightness_to_percent
 from .radar_source import get_radar_cache
 from .renderer import Renderer
 from .runtime import get_store
+from .typography import resolve_theme_font
 from .view import (
     apply_view_overrides,
     build_layout,
@@ -390,7 +391,7 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
                 view_config,
                 view_overrides.get(view_id) if isinstance(view_overrides, dict) else None,
             )
-            layout = build_layout(effective_view)
+            layout = build_layout(effective_view, font_settings=store.font_settings)
             self._layouts.append(layout)
             self._view_ids.append(view_id)
             _LOGGER.debug(
@@ -444,11 +445,14 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
     def _setup_from_legacy_screens(self) -> None:
         """Set up layouts from legacy screens config (backward compatibility)."""
         screens = self.options.get(CONF_SCREENS, [])
+        store = self._get_store()
         _LOGGER.debug("Setting up %d screen(s) from legacy config", len(screens))
 
         for i, screen_config in enumerate(screens):
             screen_name = screen_config.get("name", f"Screen {i + 1}")
-            layout = build_layout(screen_config)
+            layout = build_layout(
+                screen_config, font_settings=store.font_settings if store else None
+            )
             self._layouts.append(layout)
             _LOGGER.debug(
                 "Created screen %d '%s' with layout %s (%d slots)",
@@ -1037,7 +1041,10 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         Returns:
             Layout: HeroSimpleLayout (with message) or FullscreenLayout (image only)
         """
-        return build_notification_layout(data)
+        layout = build_notification_layout(data)
+        if store := self._get_store():
+            layout.theme = resolve_theme_font(layout.theme, store.font_settings)
+        return layout
 
     @staticmethod
     def _notification_image_widget(data: dict[str, Any]) -> CameraWidget | ImageWidget | None:
@@ -1824,13 +1831,13 @@ class GeekMagicCoordinator(DataUpdateCoordinator):
         get_radar_cache(self.hass).invalidate()
         await self.async_request_refresh()
 
-    async def async_reload_views(self) -> None:
+    async def async_reload_views(self, *, preserve_display_mode: bool = False) -> None:
         """Reload views from store and refresh display.
 
         Call this when a global view's content has been updated.
         """
         self._setup_screens()
-        if self.options.get(CONF_ASSIGNED_VIEWS):
+        if self.options.get(CONF_ASSIGNED_VIEWS) and not preserve_display_mode:
             self._display_mode = "custom"
             self._custom_display_requested = True
         self._invalidate_push()
