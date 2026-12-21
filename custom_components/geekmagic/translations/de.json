@@ -1,0 +1,75 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "GeekMagic-Display hinzufügen",
+        "description": "Gib die IP-Adresse, den Hostnamen oder die URL deines GeekMagic-Geräts ein. Beispiele: 192.168.1.100, geekmagic.local:8080. Stelle https:// voran für sichere Verbindungen.",
+        "data": {
+          "host": "Host (IP, Hostname oder URL)",
+          "name": "Display-Name"
+        }
+      },
+      "pro_managed_album": {
+        "title": "SmallTV-Pro-Bilderalbum",
+        "description": "Der Bildmodus des SmallTV Pro ist eine Diashow. Um Home-Assistant-Dashboards zuverlässig anzuzeigen, benötigt GeekMagic die alleinige Kontrolle über das Bilderalbum: Vorhandene Bilder auf diesem Gerät werden gelöscht und nur ein verwaltetes Dashboard-Bild bleibt erhalten. Sichere alle Bilder, die du behalten möchtest, bevor du fortfährst. Wähle nach der Einrichtung die Bilder-App manuell am Gerät aus; die Integration drückt die Menütasten des Geräts nicht automatisch.",
+        "data": {
+          "manage_pro_album": "Ich verstehe, dass GeekMagic vorhandene Bilder im Pro-Album löscht und nur ein verwaltetes Dashboard-Bild behält"
+        }
+      },
+      "reconfigure": {
+        "title": "GeekMagic-Display verschieben",
+        "description": "Gib die neue IP-Adresse, den Hostnamen oder die URL deines GeekMagic-Geräts ein. Bildschirme, Widgets und Entitäts-IDs bleiben erhalten.",
+        "data": {
+          "host": "Host (IP, Hostname oder URL)",
+          "name": "Display-Name"
+        }
+      }
+    },
+    "error": {
+      "confirm_required": "Du musst die Albumverwaltung bestätigen, bevor du dieses Pro-Gerät hinzufügst.",
+      "timeout": "Zeitüberschreitung bei der Verbindung. Das Gerät ist möglicherweise offline oder nicht erreichbar.",
+      "connection_refused": "Verbindung abgelehnt. Prüfe, ob das Gerät eingeschaltet und die Adresse korrekt ist.",
+      "dns_error": "Der Hostname konnte nicht aufgelöst werden. Prüfe, ob die Adresse korrekt ist.",
+      "http_error": "Das Gerät hat mit einem Fehler geantwortet. Möglicherweise läuft eine inkompatible Firmware.",
+      "unknown": "Beim Verbinden ist ein unerwarteter Fehler aufgetreten."
+    },
+    "abort": {
+      "already_configured": "Dieses Gerät ist bereits konfiguriert.",
+      "reconfigure_successful": "Das Display ist jetzt unter der neuen Adresse konfiguriert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "GeekMagic-Display-Optionen",
+        "description": "Wähle aus, was konfiguriert werden soll.",
+        "data": {
+          "action": "Aktion"
+        }
+      },
+      "pro_managed_album": {
+        "title": "SmallTV-Pro-Bilderalbum verwalten",
+        "description": "Damit macht GeekMagic das Pro-Bilderalbum für Home-Assistant-Dashboards deterministisch. Das ist auf dem Gerät destruktiv: GeekMagic löscht vorhandene Bilder und behält nur ein verwaltetes Dashboard-Bild, sodass die Pro-Diashow nicht vom Dashboard wegwechseln kann. Sichere alle Bilder, die du behalten möchtest, bevor du dies aktivierst. Du musst die Bilder-App weiterhin manuell am Gerät auswählen.",
+        "data": {
+          "manage_pro_album": "Ich verstehe, dass GeekMagic vorhandene Bilder im Pro-Album löscht und nur ein verwaltetes Dashboard-Bild behält"
+        }
+      },
+      "reset_defaults": {
+        "title": "Auf Standardkonfiguration zurücksetzen",
+        "description": "Dadurch werden alle Bildschirme und Widgets auf die Standardwerte zurückgesetzt. Deine aktuelle Konfiguration geht verloren.",
+        "data": {
+          "confirm": "Ja, meine Konfiguration zurücksetzen"
+        }
+      }
+    },
+    "error": {
+      "confirm_required": "Du musst bestätigen, dass GeekMagic das Pro-Bilderalbum löschen und verwalten darf, bevor du dies aktivierst."
+    }
+  },
+  "issues": {
+    "engine_crashed": {
+      "title": "GeekMagic-Rendering-Engine deaktiviert",
+      "description": "Bevor GeekMagic seine Rendering-Engine (blitz-py {blitz_version}) in Home Assistant lädt, testet es sie in einem separaten Prozess. Auf diesem System ist der Test fehlgeschlagen: {reason}. Die Engine wurde nicht geladen, weil derselbe Absturz innerhalb von Home Assistant das System zum Absturz gebracht hätte.\n\nDeine Displays zeigen „Rendering engine disabled“ statt deiner Ansichten. Der Test läuft bei jedem Neustart erneut, und dieses Problem verschwindet von selbst, sobald er bestanden wird.\n\nBitte melde es unter {issues_url} mit deiner Plattform ({platform}) und dem Fehler, den `custom_components.geekmagic.engine_probe` protokolliert hat (Einstellungen > System > Protokolle). Falls Home Assistant in einer virtuellen Maschine läuft, gib außerdem das für die VM konfigurierte CPU-Modell an."
+    }
+  }
+}
