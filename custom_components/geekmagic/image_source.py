@@ -154,7 +154,12 @@ class _Entry:
 
 
 class ImageSourceCache:
-    """Per-source picture cache with a refresh interval and stale-on-error."""
+    """Per-source picture cache with a refresh interval and stale-on-error.
+
+    The exception: an image entity that published a new state (a new picture)
+    whose read fails drops the cached picture instead, since it belongs to
+    something else.
+    """
 
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialize an empty cache."""
@@ -187,8 +192,10 @@ class ImageSourceCache:
         The entity's state is its ``image_last_updated``, so a new state
         means a new picture; ``ENTITY_MAX_AGE`` bounds how long an entity
         that never updates it is trusted. Same stale-on-error, retry and
-        per-caller-copy rules as ``async_get``. Returns None for an
-        entity Home Assistant doesn't know.
+        per-caller-copy rules as ``async_get``, except that when the entity
+        published a new picture and reading it fails, the previous picture is
+        dropped (it no longer matches the entity) and None is returned.
+        Returns None for an entity Home Assistant doesn't know.
         """
         if (state := self._hass.states.get(entity_id)) is None:
             return None
@@ -253,9 +260,13 @@ class ImageSourceCache:
         try:
             data = await self._async_read(key)
             image = await self._hass.async_add_executor_job(decode_image, data)
-        except Exception as err:  # any failure keeps the stale picture
+        except Exception as err:  # a failure keeps the stale picture, bar the case below
             entry.retry_at = time.monotonic() + IMAGE_SOURCE_RETRY
             entry.failed_version = version
+            if version is not None and entry.version != version:
+                # The entity published a new picture that could not be read, so the
+                # cached one belongs to something else (e.g. the previous print).
+                entry.image = None
             reason = str(err) or type(err).__name__
             if entry.warned or quiet:
                 _LOGGER.debug("Failed to load image %s: %s", source, reason)
