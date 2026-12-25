@@ -272,6 +272,19 @@ async def test_failure_keeps_stale_picture_and_backs_off(hass, aioclient_mock, c
     assert aioclient_mock.call_count == 2
 
 
+async def test_url_failure_keeps_stale_picture_after_refresh_interval(hass, aioclient_mock, clock):
+    """URL and file sources have no version: a failed refetch always keeps the picture."""
+    aioclient_mock.get(URL, content=png_bytes())
+    cache = ImageSourceCache(hass)
+    assert await cache.async_get(URL, 60) is not None
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, status=500)
+    for _ in range(3):
+        clock.now += 60 + IMAGE_SOURCE_RETRY
+        assert await cache.async_get(URL, 60) is not None
+
+
 async def test_http_error_never_loaded_returns_none(hass, aioclient_mock, clock, caplog):
     aioclient_mock.get(URL, status=404)
     cache = ImageSourceCache(hass)

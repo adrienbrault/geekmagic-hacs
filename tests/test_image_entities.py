@@ -268,18 +268,34 @@ async def test_new_detection_skips_the_failure_back_off(hass, clock):
     assert image.getpixel((0, 0)) == (0, 255, 0)
 
 
-async def test_failed_refresh_keeps_last_picture(hass, clock):
+async def test_failed_refresh_of_unchanged_entity_keeps_last_picture(hass, clock):
+    """Same ``image_last_updated`` and the re-read fails: the picture is still right."""
     entity = _Detection(hass, png_bytes((0, 0, 255)))
     await _setup_image(hass, entity)
     coord = _coordinator(hass)
     await _device_image(coord)
 
     entity._exc = RuntimeError("frigate offline")
-    entity.publish(b"")
+    clock.now += image_source.ENTITY_MAX_AGE
     image = await _device_image(coord)
 
+    assert entity.image_calls == 2
     assert image is not None
     assert image.getpixel((0, 0)) == (0, 0, 255)
+
+
+async def test_unreadable_new_picture_drops_the_previous_one(hass, clock):
+    """The entity published a new picture it can't serve: don't show the old one."""
+    entity = _Detection(hass, png_bytes((0, 0, 255)))
+    await _setup_image(hass, entity)
+    coord = _coordinator(hass)
+    assert await _device_image(coord) is not None
+
+    entity._exc = RuntimeError("image entity returned no picture")
+    entity.publish(b"")
+    clock.now += 10
+
+    assert await _device_image(coord) is None
 
 
 async def test_missing_image_entity_shows_placeholder(hass, clock):
