@@ -793,3 +793,44 @@ class TestStatusSensorAttributes:
                 "assigned_views": 2,
             }
         )
+
+
+class _NoItemAssignmentDeviceInfo(dict):
+    """DeviceInfo stand-in that fails on item assignment after construction.
+
+    Home Assistant 2026.12 turned DeviceInfo into a dataclass and deprecated
+    setting its keys afterwards (``DeviceInfo["sw_version"] = ...``).
+    """
+
+    def __setitem__(self, key, value):
+        raise AssertionError(f"DeviceInfo[{key!r}] set after construction")
+
+
+class TestEntityDeviceInfo:
+    """Tests for the device info shared by all GeekMagic entities."""
+
+    @pytest.fixture
+    def entity(self, mock_coordinator, monkeypatch):
+        """Create a base entity whose DeviceInfo rejects item assignment."""
+        from custom_components.geekmagic.entities import base
+
+        monkeypatch.setattr(base, "DeviceInfo", _NoItemAssignmentDeviceInfo)
+        mock_coordinator.entry.title = "Desk Display"
+        mock_coordinator.device.capabilities = None
+        mock_coordinator.device.model_name = "SmallTV Ultra"
+        return base.GeekMagicEntity(mock_coordinator, "test")
+
+    def test_firmware_version_passed_to_device_info(self, entity, mock_coordinator):
+        """The firmware version is given when DeviceInfo is built."""
+        mock_coordinator.device.firmware_version = "Ultra-V9.0.40"
+
+        device_info = entity.device_info
+
+        assert device_info["sw_version"] == "Ultra-V9.0.40"
+        assert device_info["model"] == "SmallTV Ultra"
+
+    def test_no_sw_version_without_firmware_version(self, entity, mock_coordinator):
+        """An unknown firmware version leaves sw_version out."""
+        mock_coordinator.device.firmware_version = None
+
+        assert "sw_version" not in entity.device_info

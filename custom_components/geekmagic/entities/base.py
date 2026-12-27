@@ -43,18 +43,28 @@ class GeekMagicEntity(CoordinatorEntity["GeekMagicCoordinator"]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device information."""
-        device_info = DeviceInfo(
-            identifiers={(DOMAIN, self.coordinator.entry.entry_id)},
-            name=self.coordinator.entry.title,
-            manufacturer="GeekMagic",
-            model=self._device_model_name,
-        )
+        identifiers = {(DOMAIN, self.coordinator.entry.entry_id)}
+        name = self.coordinator.entry.title
+        model = self._device_model_name
         capabilities = getattr(self.coordinator.device, "capabilities", None)
         firmware_version = (
             getattr(capabilities, "firmware_version", None)
             if capabilities is not None
             else self.coordinator.device.firmware_version
         )
+        # Pass sw_version to the constructor: setting DeviceInfo keys afterwards
+        # is deprecated since DeviceInfo became a dataclass (HA 2026.12).
         if isinstance(firmware_version, str) and firmware_version:
-            device_info["sw_version"] = firmware_version
-        return device_info
+            return DeviceInfo(
+                identifiers=identifiers,
+                name=name,
+                manufacturer="GeekMagic",
+                model=model,
+                sw_version=firmware_version,
+            )
+        return DeviceInfo(
+            identifiers=identifiers,
+            name=name,
+            manufacturer="GeekMagic",
+            model=model,
+        )
